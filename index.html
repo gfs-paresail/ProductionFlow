@@ -365,6 +365,12 @@
                 <button type="button" class="plan-seg-btn active" data-view="week">주차</button>
               </div>
 
+              <!-- 재고 계산 기준 전환 (기본: 출고예정 기준) -->
+              <div class="plan-view-segmented" id="plan-stock-basis-switcher" role="group" aria-label="재고 계산 기준">
+                <button type="button" class="plan-seg-btn active" data-basis="forecast" title="재고 = 이전재고 + 생산 - 출고예정">출고예정 기준</button>
+                <button type="button" class="plan-seg-btn" data-basis="actual" title="재고 = 이전재고 + 생산 - 실출고">실출고 기준</button>
+              </div>
+
               <!-- 품목그룹 보기(ON/OFF) · 표시/숨김 · 색상 드롭다운 -->
               <div class="plan-dropdown-wrap" id="plan-item-group-dropdown-wrap">
                 <button type="button" class="btn btn-sm btn-outline" id="btn-plan-item-groups">품목그룹 ▾</button>

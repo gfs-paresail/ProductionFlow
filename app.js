@@ -266,6 +266,7 @@
     certFilterStatus: 'ALL',
     certFilterSearch: '',
     certMode: 'auto', // 'auto' | 'manual'
+    planStockBasis: 'forecast', // 'forecast' (출고예정 기준) | 'actual' (실출고 기준)
     certSelectedWeekId: 'W1',
     certAutoLineFilter: 'ALL',
     kfiDataMap: {},
@@ -5074,8 +5075,8 @@
     const pillSavedCount = document.getElementById('pill-cert-saved-count');
     if (pillSavedCount) {
       pillSavedCount.textContent = displayRows.length < filteredRows.length
-        ? `${displayRows.length} / ${filteredRows.length}건 (전체 ${allSaved.length}건)`
-        : `${filteredRows.length}건 (전체 ${allSaved.length}건)`;
+        ? `${displayRows.length} / ${filteredRows.length}건`
+        : `${filteredRows.length}건`;
     }
 
     const pillSavedQty = document.getElementById('pill-cert-saved-qty');
@@ -9397,11 +9398,16 @@
     return `--plan-grp-color:${hexColor};--plan-grp-bg:${blendOpaque(bgAlpha)};--plan-grp-fixed-bg:${blendOpaque(fixedAlpha)};--plan-grp-border:rgba(${r},${g},${b},${borderAlpha});--plan-grp-child-bg:${blendOpaque(childAlpha)};`;
   }
 
+  function getPlanStockBasis() {
+    return state.planStockBasis === 'actual' ? 'actual' : 'forecast';
+  }
+
   function getPlanCarryOverBaseStock(pd, targetYear, item, visitedYears = new Set()) {
     const yr = String(targetYear || pd.year || '2026');
     if (visitedYears.has(yr)) return item.baseStock || '';
     visitedYears.add(yr);
 
+    const basis = getPlanStockBasis();
     const prevYear = String(Number(yr) - 1);
     const prevYearRows = pd.rowsByYear && pd.rowsByYear[prevYear];
     if (prevYearRows && typeof prevYearRows === 'object' && Object.keys(prevYearRows).length > 0) {
@@ -9411,7 +9417,8 @@
       const prevWeeks = generateYearWeeks(prevYear);
       prevWeeks.forEach(w => {
         const wSaved = (prevSaved.weeks && prevSaved.weeks[w.id]) || {};
-        prevStock = prevStock + parsePlanNum(wSaved.prod) - parsePlanNum(wSaved.actual);
+        const outVal = basis === 'actual' ? parsePlanNum(wSaved.actual) : parsePlanNum(wSaved.forecast);
+        prevStock = prevStock + parsePlanNum(wSaved.prod) - outVal;
       });
       return String(prevStock);
     }
@@ -9476,7 +9483,8 @@
             diff = String(parsePlanNum(prod) - parsePlanNum(compare));
           }
 
-          const stock = prevStock + parsePlanNum(prod) - parsePlanNum(actual);
+          const outVal = getPlanStockBasis() === 'actual' ? parsePlanNum(actual) : parsePlanNum(forecast);
+          const stock = prevStock + parsePlanNum(prod) - outVal;
           prevStock = stock;
 
           if (periodWeeks.some(pw => pw.id === w.id)) {
@@ -10063,6 +10071,11 @@
     }
     const chkAutoG = document.getElementById('chk-plan-auto-green');
     if (chkAutoG) chkAutoG.checked = Boolean(pd.autoGreenOnMove);
+
+    const curBasis = getPlanStockBasis();
+    document.querySelectorAll('#plan-stock-basis-switcher .plan-seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.basis === curBasis);
+    });
 
     document.querySelectorAll('#plan-legend-filters .plan-legend-chip').forEach(ch => {
       ch.classList.toggle('active', ch.dataset.color === (pd.colorFilter || 'ALL'));
@@ -11584,6 +11597,19 @@
     document.getElementById('chk-plan-auto-green')?.addEventListener('change', (e) => {
       state.planData.autoGreenOnMove = e.target.checked;
       saveLocalPlanData();
+    });
+
+    document.getElementById('plan-stock-basis-switcher')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.plan-seg-btn');
+      if (!btn) return;
+      const nextBasis = btn.dataset.basis === 'actual' ? 'actual' : 'forecast';
+      if (getPlanStockBasis() === nextBasis) return;
+      state.planStockBasis = nextBasis;
+      renderPlanModule();
+      if (typeof syncDashboardHeaderControls === 'function') syncDashboardHeaderControls();
+      showToast(nextBasis === 'actual'
+        ? '재고 계산 기준이 [실출고 기준]으로 전환되었습니다.'
+        : '재고 계산 기준이 [출고예정 기준]으로 전환되었습니다.');
     });
 
     // 색상 범례 필터
@@ -23522,8 +23548,9 @@
 
     if (titleEl) titleEl.textContent = view === 'kpi' ? '생산계획 KPI 대시보드' : '현장 이슈 대시보드';
     if (subEl) {
+      const basisLabel = getPlanStockBasis() === 'actual' ? '실출고 기준' : '출고예정 기준';
       subEl.textContent = view === 'kpi'
-        ? `${state.dashboardKpiYear}년 ${state.dashboardKpiMonth}월 기준 · 연간/월간 생산량 추이, 증감률 및 계획 달성률`
+        ? `${state.dashboardKpiYear}년 ${state.dashboardKpiMonth}월 기준 · 재고: ${basisLabel} · 연간/월간 생산량 추이 및 달성률`
         : `${formatDashDateLabel(getTodayDateString())} · 오늘 확인 및 처리가 필요한 항목`;
     }
     if (issuesPane) issuesPane.style.display = view === 'issues' ? '' : 'none';
@@ -24105,7 +24132,8 @@
         const actual = parsePlanNum(wCell.actual) * mul;
         const compare = parsePlanNum(wCell.compare) * mul;
         const diff = prod - compare;
-        rollingStock = rollingStock + prod - actual;
+        const outVal = getPlanStockBasis() === 'actual' ? actual : forecast;
+        rollingStock = rollingStock + prod - outVal;
         if (minStock !== null && rollingStock < minStock) {
           hasRisk = true;
           if (!firstRiskWeek) {

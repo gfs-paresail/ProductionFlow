@@ -8114,9 +8114,15 @@ html.dark-mode tr.ig-color-9 td { color: #c084fc !important; }
   background-color: #eff6ff;
 }
 
+.rp-excel-table tbody tr:not(.is-rp-row-completed) td {
+  font-weight: 700;
+}
+
 .rp-excel-table tbody tr.is-rp-row-completed td,
 .rp-excel-table tbody tr.is-rp-row-completed td.rp-fixed-col {
-  background-color: #bbf7d0;
+  background-color: #e6f9ed !important;
+  color: #64748b !important;
+  font-weight: 400 !important;
 }
 
 html.dark-mode .rp-excel-table tbody tr.is-rp-row-registered td,
@@ -8131,7 +8137,9 @@ html.dark-mode .rp-excel-table tbody tr.is-rp-row-applied td.rp-fixed-col {
 
 html.dark-mode .rp-excel-table tbody tr.is-rp-row-completed td,
 html.dark-mode .rp-excel-table tbody tr.is-rp-row-completed td.rp-fixed-col {
-  background-color: #16422c;
+  background-color: #12261e !important;
+  color: #cbd5e1 !important;
+  font-weight: 400 !important;
 }
 
 .rp-excel-table tbody tr.is-rp-row-locked td:not(.rp-fixed-col) {
