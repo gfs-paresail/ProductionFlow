@@ -63,6 +63,8 @@
     // 품질검사 키
     QUALITY_ROWS: 'pms_quality_rows_v4',
     QUALITY_FILTER_DATE: 'pms_quality_filter_date_v4',
+    // 문서관리(가칭) 합격표시관리대장 테스트 키
+    DOC_PASS_LEDGER: 'pms_doc_pass_ledger_v1',
     // 생산계획 키
     PLAN_DATA: 'pms_plan_data_v4',
     // 일정계획 v2 & 생산일보 v2 키
@@ -273,7 +275,9 @@
     kfiRecords: [],
     csView: 'spec',
     csFilterYear: String(new Date().getFullYear()),
-    csFilterApplyTypes: [],
+    csFilterMonth: 'ALL',
+    csSpecApplyType: 'ALL',
+    csFilterApplyTypes: ['품질제품검사(형식)Ⅲ', '품질제품검사(형식)Ⅱ', '생산제품검사(형식)', '생산제품검사(성능)'],
     csFilterReceiptDate: 'ALL',
     departments: [],
     activeModalDraftRowId: null,
@@ -2749,6 +2753,8 @@
           renderAttendanceModule();
         } else if (tabId === 'tab-quality') {
           renderQualityTable();
+        } else if (tabId === 'tab-doc-manage') {
+          renderDocLedgerTable();
         } else if (tabId === 'tab-settings') {
           renderMasterData();
           renderCertMasterTable();
@@ -8180,24 +8186,24 @@
       if (typeof syncCustomSelect === 'function') syncCustomSelect('cs-filter-receipt-date');
     }
 
-    const selectedApplyTypes = Array.isArray(state.csFilterApplyTypes) ? state.csFilterApplyTypes : [];
-    const visibleApplyTypes = selectedApplyTypes.length > 0
-      ? CS_APPLY_TYPES.filter(t => selectedApplyTypes.includes(t))
-      : CS_APPLY_TYPES;
+    const selectedApplyTypes = Array.isArray(state.csFilterApplyTypes)
+      ? state.csFilterApplyTypes
+      : [...CS_APPLY_TYPES];
+    const visibleApplyTypes = CS_APPLY_TYPES.filter(t => selectedApplyTypes.includes(t));
 
     const chkAllApply = document.getElementById('chk-cs-apply-all');
-    if (chkAllApply) chkAllApply.checked = selectedApplyTypes.length === 0;
+    if (chkAllApply) chkAllApply.checked = selectedApplyTypes.length === CS_APPLY_TYPES.length;
     document.querySelectorAll('.chk-cs-apply-type').forEach(chk => {
       chk.checked = selectedApplyTypes.includes(chk.value);
     });
     const applyBtnLbl = document.getElementById('cs-apply-type-btn-label');
     if (applyBtnLbl) {
-      if (selectedApplyTypes.length === 0) applyBtnLbl.textContent = '신청구분 전체';
+      if (selectedApplyTypes.length === CS_APPLY_TYPES.length) applyBtnLbl.textContent = '신청구분 전체';
       else if (selectedApplyTypes.length === 1) applyBtnLbl.textContent = selectedApplyTypes[0];
-      else applyBtnLbl.textContent = `신청구분 (${selectedApplyTypes.length}개)`;
+      else applyBtnLbl.textContent = `신청구분 (${selectedApplyTypes.length}/${CS_APPLY_TYPES.length})`;
     }
 
-    // 뷰 전환 표시
+    // 뷰 전환 표시 및 탭별 상단 필터 구성
     const activeView = (state.csView === 'monthly' ? 'ledger' : state.csView) || 'spec';
     document.querySelectorAll('#cs-view-tabs .plan-seg-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.csView === activeView);
@@ -8210,18 +8216,45 @@
       }
     });
 
-    const fReceipt = state.csFilterReceiptDate || 'ALL';
-    const matchesApplyFilter = (t) => selectedApplyTypes.length === 0 || selectedApplyTypes.includes(t);
+    const wrapMonth = document.getElementById('cs-wrap-month');
+    const wrapSpecApply = document.getElementById('cs-wrap-spec-apply');
+    const wrapMultiApply = document.getElementById('cs-apply-type-dropdown-wrap');
+    const wrapReceipt = document.getElementById('cs-wrap-receipt');
+    if (wrapMonth) wrapMonth.style.display = (activeView === 'summary' || activeView === 'ledger') ? '' : 'none';
+    if (wrapSpecApply) wrapSpecApply.style.display = activeView === 'spec' ? '' : 'none';
+    if (wrapMultiApply) wrapMultiApply.style.display = activeView === 'summary' ? '' : 'none';
+    if (wrapReceipt) wrapReceipt.style.display = activeView === 'spec' ? '' : 'none';
 
-    // 1) 수수료 명세서 렌더링
+    const specApplySel = document.getElementById('cs-filter-spec-apply-type');
+    const specApplyVal = state.csSpecApplyType || 'ALL';
+    if (specApplySel) {
+      specApplySel.value = specApplyVal;
+      if (typeof syncCustomSelect === 'function') syncCustomSelect('cs-filter-spec-apply-type');
+    }
+    const monthSel = document.getElementById('cs-filter-month');
+    const selMonth = state.csFilterMonth || 'ALL';
+    if (monthSel) {
+      monthSel.value = selMonth;
+      if (typeof syncCustomSelect === 'function') syncCustomSelect('cs-filter-month');
+    }
+
+    const fReceipt = state.csFilterReceiptDate || 'ALL';
+    const matchesSummaryApplyFilter = (t) => selectedApplyTypes.includes(t);
+    const matchesMonthFilter = (r) => {
+      if (selMonth === 'ALL') return true;
+      const d = r.applyDate || r.receiptDate || r.inspectDate || '';
+      return !d || d.slice(5, 7) === selMonth;
+    };
+
+    // 1) 수수료 명세서 렌더링 (단일 신청구분 + 접수일자)
     const specRows = yearEntries.filter(e => {
-      if (!matchesApplyFilter(e.applyType)) return false;
+      if (specApplyVal !== 'ALL' && e.applyType !== specApplyVal) return false;
       if (fReceipt !== 'ALL' && e.receiptDate !== fReceipt) return false;
       return true;
     });
     const specTypeLbl = document.getElementById('cs-spec-type-label');
     const specRecLbl = document.getElementById('cs-spec-receipt-label');
-    if (specTypeLbl) specTypeLbl.textContent = `신청구분: ${selectedApplyTypes.length === 0 ? '전체' : visibleApplyTypes.join(', ')}`;
+    if (specTypeLbl) specTypeLbl.textContent = `신청구분: ${specApplyVal === 'ALL' ? '전체' : specApplyVal}`;
     if (specRecLbl) specRecLbl.textContent = `접수일자: ${fReceipt === 'ALL' ? '전체' : fReceipt}`;
 
     let specQty = 0, specSupply = 0, specVat = 0, specTotal = 0;
@@ -8271,9 +8304,9 @@
       }
     }
 
-    // 2) 명세서 집계표 렌더링
+    // 2) 명세서 집계표 렌더링 (연도 + 월 + 다중 신청구분)
     const byApplyDate = new Map();
-    yearEntries.filter(r => matchesApplyFilter(r.applyType)).forEach(r => {
+    yearEntries.filter(r => matchesMonthFilter(r) && matchesSummaryApplyFilter(r.applyType)).forEach(r => {
       const d = r.applyDate || '미지정';
       if (!byApplyDate.has(d)) {
         const init = {};
@@ -8330,8 +8363,8 @@
     setTxt('cs-sum-count', `${sumTotalCnt}건`);
     setTxt('cs-sum-fee', formatNumberDisplay(sumTotalFee));
 
-    // 3) 사용 정산서 (건별) 렌더링
-    const ledgerRows = yearEntries.filter(e => matchesApplyFilter(e.applyType));
+    // 3) 사용 정산서 (건별) 렌더링 (연도 + 월만 적용)
+    const ledgerRows = yearEntries.filter(e => matchesMonthFilter(e));
     let ledSupply = 0, ledVat = 0, ledTotal = 0;
     const ledTbody = document.getElementById('cs-ledger-tbody');
     if (ledTbody) {
@@ -8379,7 +8412,7 @@
       { no: 9, label: '생산제품검사', arr: Array(12).fill(0) }
     ];
 
-    yearEntries.filter(r => matchesApplyFilter(r.applyType)).forEach(r => {
+    yearEntries.filter(r => matchesMonthFilter(r)).forEach(r => {
       const d = r.applyDate || r.receiptDate || r.inspectDate || '';
       const mMatch = d.match(/^\d{4}-(\d{2})-/);
       if (!mMatch) return;
@@ -8426,12 +8459,19 @@
     }
     const { entries } = buildCertSettlementEntries();
     const selYear = state.csFilterYear || String(new Date().getFullYear());
-    const selectedApplyTypes = Array.isArray(state.csFilterApplyTypes) ? state.csFilterApplyTypes : [];
-    const visibleApplyTypes = selectedApplyTypes.length > 0
-      ? CS_APPLY_TYPES.filter(t => selectedApplyTypes.includes(t))
-      : CS_APPLY_TYPES;
-    const matchesApplyFilter = (t) => selectedApplyTypes.length === 0 || selectedApplyTypes.includes(t);
+    const selectedApplyTypes = Array.isArray(state.csFilterApplyTypes)
+      ? state.csFilterApplyTypes
+      : [...CS_APPLY_TYPES];
+    const visibleApplyTypes = CS_APPLY_TYPES.filter(t => selectedApplyTypes.includes(t));
+    const matchesApplyFilter = (t) => selectedApplyTypes.includes(t);
     const fReceipt = state.csFilterReceiptDate || 'ALL';
+    const specApplyVal = state.csSpecApplyType || 'ALL';
+    const selMonth = state.csFilterMonth || 'ALL';
+    const matchesMonthFilter = (r) => {
+      if (selMonth === 'ALL') return true;
+      const d = r.applyDate || r.receiptDate || r.inspectDate || '';
+      return !d || d.slice(5, 7) === selMonth;
+    };
 
     const yearEntries = entries.filter(e => {
       const d = e.applyDate || e.receiptDate || e.inspectDate || '';
@@ -8440,7 +8480,7 @@
 
     // 시트 1: 수수료 명세서
     const specRows = yearEntries.filter(e => {
-      if (!matchesApplyFilter(e.applyType)) return false;
+      if (specApplyVal !== 'ALL' && e.applyType !== specApplyVal) return false;
       if (fReceipt !== 'ALL' && e.receiptDate !== fReceipt) return false;
       return true;
     });
@@ -8529,7 +8569,7 @@
 
     // 시트 2: 명세서 집계표
     const byApplyDate = new Map();
-    yearEntries.filter(r => matchesApplyFilter(r.applyType)).forEach(r => {
+    yearEntries.filter(r => matchesMonthFilter(r)).forEach(r => {
       const d = r.applyDate || '미지정';
       if (!byApplyDate.has(d)) {
         const init = {};
@@ -8700,10 +8740,20 @@
 
   function initCertSettlementEvents() {
     enhanceSelectToCustomDropdown('cs-filter-year');
+    enhanceSelectToCustomDropdown('cs-filter-month');
+    enhanceSelectToCustomDropdown('cs-filter-spec-apply-type');
     enhanceSelectToCustomDropdown('cs-filter-receipt-date');
 
     document.getElementById('cs-filter-year')?.addEventListener('change', (e) => {
       state.csFilterYear = e.target.value;
+      renderCertSettlementModule();
+    });
+    document.getElementById('cs-filter-month')?.addEventListener('change', (e) => {
+      state.csFilterMonth = e.target.value || 'ALL';
+      renderCertSettlementModule();
+    });
+    document.getElementById('cs-filter-spec-apply-type')?.addEventListener('change', (e) => {
+      state.csSpecApplyType = e.target.value || 'ALL';
       renderCertSettlementModule();
     });
     document.getElementById('cs-filter-receipt-date')?.addEventListener('change', (e) => {
@@ -8722,11 +8772,9 @@
 
     document.getElementById('chk-cs-apply-all')?.addEventListener('change', (e) => {
       if (e.target.checked) {
-        state.csFilterApplyTypes = [];
+        state.csFilterApplyTypes = [...CS_APPLY_TYPES];
       } else {
-        // 개별 선택이 없으면 전체 선택 유지
-        const anyChecked = Array.from(document.querySelectorAll('.chk-cs-apply-type')).some(c => c.checked);
-        if (!anyChecked) e.target.checked = true;
+        state.csFilterApplyTypes = [];
       }
       renderCertSettlementModule();
     });
@@ -8737,13 +8785,8 @@
         const checkedVals = Array.from(document.querySelectorAll('.chk-cs-apply-type'))
           .filter(c => c.checked)
           .map(c => c.value);
-        if (checkedVals.length > 0) {
-          if (chkAll) chkAll.checked = false;
-          state.csFilterApplyTypes = checkedVals;
-        } else {
-          if (chkAll) chkAll.checked = true;
-          state.csFilterApplyTypes = [];
-        }
+        state.csFilterApplyTypes = checkedVals;
+        if (chkAll) chkAll.checked = checkedVals.length === CS_APPLY_TYPES.length;
         renderCertSettlementModule();
       });
     });
@@ -20006,7 +20049,7 @@
   // 15. 로그인 · 회원가입 승인 · 임시비밀번호 · 권한 관리 모듈
   // =========================================================================
   const AUTH_PERM_KEYS = [
-    'plan', 'receiverPlan', 'cert', 'inspection', 'production', 'workhours', 'attendance', 'quality', 'settings'
+    'plan', 'receiverPlan', 'cert', 'inspection', 'production', 'workhours', 'attendance', 'quality', 'docManage', 'settings'
   ];
 
   const DEFAULT_AUTH_DEPTS = ['감지기반', '유도등반', '수신기반', '생산관리', '품질', '제조기술', '기타'];
@@ -20016,35 +20059,35 @@
       label: '관리자', desc: '전체 메뉴 수정 및 가입·비밀번호 승인', short: 'A', cls: 'role-master', canApprove: true,
       permissions: {
         plan: 'edit', receiverPlan: 'edit', cert: 'edit', inspection: 'edit',
-        production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', settings: 'edit'
+        production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', docManage: 'edit', settings: 'edit'
       }
     },
     manager: {
       label: '생산/팀장', desc: '생산·일정·품질 전체 관리 및 설정 조회', short: 'M', cls: 'role-manager', canApprove: false,
       permissions: {
         plan: 'edit', receiverPlan: 'edit', cert: 'edit', inspection: 'edit',
-        production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', settings: 'view'
+        production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', docManage: 'edit', settings: 'view'
       }
     },
     leader: {
       label: '현장반장', desc: '생산일보 입력 및 계획·일정·품질 조회', short: 'L', cls: 'role-leader', canApprove: false,
       permissions: {
         plan: 'view', receiverPlan: 'view', cert: 'none', inspection: 'view',
-        production: 'edit', workhours: 'none', attendance: 'view', quality: 'view', settings: 'none'
+        production: 'edit', workhours: 'none', attendance: 'view', quality: 'view', docManage: 'view', settings: 'none'
       }
     },
     qa: {
       label: '품질/검정', desc: '검정현황·품질검사 입력 및 계획 조회', short: 'Q', cls: 'role-qa', canApprove: false,
       permissions: {
         plan: 'view', receiverPlan: 'view', cert: 'edit', inspection: 'view',
-        production: 'none', workhours: 'none', attendance: 'view', quality: 'edit', settings: 'none'
+        production: 'none', workhours: 'none', attendance: 'view', quality: 'edit', docManage: 'edit', settings: 'none'
       }
     },
     viewer: {
       label: '조회전용', desc: '설정 제외 전체 화면 조회만 가능', short: 'V', cls: 'role-viewer', canApprove: false,
       permissions: {
         plan: 'view', receiverPlan: 'view', cert: 'view', inspection: 'view',
-        production: 'view', workhours: 'view', attendance: 'view', quality: 'view', settings: 'none'
+        production: 'view', workhours: 'view', attendance: 'view', quality: 'view', docManage: 'view', settings: 'none'
       }
     }
   };
@@ -20282,6 +20325,7 @@
         workhours: 'view',
         attendance: 'view',
         quality: 'view',
+        docManage: 'view',
         settings: 'none'
       }
     };
@@ -20545,6 +20589,7 @@
       'tab-production': (prodPerm === 'none' && whPerm === 'none') ? 'none' : (prodPerm === 'edit' || whPerm === 'edit' ? 'edit' : 'view'),
       'tab-attendance': isAdminRole ? 'edit' : (perms.attendance || 'view'),
       'tab-quality': isAdminRole ? 'edit' : (perms.quality || 'view'),
+      'tab-doc-manage': isAdminRole ? 'edit' : (perms.docManage || 'view'),
       'tab-settings': settingsPerm
     };
 
@@ -20738,6 +20783,7 @@
           <td>${permSelectHtml(u.id, 'workhours', p.workhours)}</td>
           <td>${permSelectHtml(u.id, 'attendance', p.attendance)}</td>
           <td>${permSelectHtml(u.id, 'quality', p.quality)}</td>
+          <td>${permSelectHtml(u.id, 'docManage', p.docManage)}</td>
           <td>${permSelectHtml(u.id, 'settings', p.settings)}</td>
           <td style="text-align:center;">
             <div style="display:flex; gap:4px; justify-content:center;">
@@ -25049,6 +25095,554 @@
     syncRpGridHeight();
   }
 
+  // ============================================
+  // 문서관리(가칭) - 합격표시관리대장 테스트 모듈
+  // ============================================
+  let docLedgerRows = [];
+  let docSignTarget = null; // { rowIdx, field: 'receiverSign' | 'confirmerSign' }
+  let docSignHasStroke = false;
+
+  function escapeDocHtml(v) {
+    return String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function normalizeDocFormatNo(val) {
+    return String(val ?? '').replace(/\s+/g, '').trim();
+  }
+
+  function parseDocMfgRange(val) {
+    const s = String(val ?? '').replace(/,/g, '').trim();
+    const m = s.match(/^(\d+)\s*[-~]\s*(\d+)$/);
+    if (m) {
+      return { from: Number(m[1]), to: Number(m[2]), raw: `${m[1]}-${m[2]}` };
+    }
+    const single = s.match(/^(\d+)$/);
+    if (single) {
+      return { from: Number(single[1]), to: Number(single[1]), raw: `${single[1]}-${single[1]}` };
+    }
+    return null;
+  }
+
+  function buildDocLotLookup() {
+    const exactMap = new Map();
+    const byFormat = new Map();
+    const sources = [
+      ...(Array.isArray(state.certSavedRows) ? state.certSavedRows : []),
+      ...(Array.isArray(state.qualityRows) ? state.qualityRows : []),
+      ...(Array.isArray(state.certDraftRows) ? state.certDraftRows : [])
+    ];
+
+    sources.forEach(src => {
+      if (!src) return;
+      const fmt = normalizeDocFormatNo(src.formatNo);
+      const lot = String(src.lotNo ?? '').trim();
+      if (!fmt || !lot) return;
+
+      const fromStr = String(src.from ?? '').replace(/,/g, '').trim();
+      const toStr = String(src.to ?? '').replace(/,/g, '').trim();
+      if (!fromStr && !toStr) return;
+
+      const fromNum = Number(fromStr || toStr);
+      const toNum = Number(toStr || fromStr);
+      if (!Number.isFinite(fromNum) || !Number.isFinite(toNum)) return;
+
+      const key = `${fmt}__${fromNum}-${toNum}`;
+      if (!exactMap.has(key)) exactMap.set(key, lot);
+
+      if (!byFormat.has(fmt)) byFormat.set(fmt, []);
+      byFormat.get(fmt).push({ from: fromNum, to: toNum, lot });
+    });
+
+    return { exactMap, byFormat };
+  }
+
+  function autoMatchDocLedgerLots(showFeedback = false) {
+    if (!docLedgerRows.length) loadDocLedgerRows();
+    const { exactMap, byFormat } = buildDocLotLookup();
+    let newlyMatched = 0;
+
+    docLedgerRows.forEach(row => {
+      if (row.lotManual && row.lotNo) return;
+      const fmt = normalizeDocFormatNo(row.formatNo);
+      const range = parseDocMfgRange(row.mfgNo);
+      if (!fmt || !range) return;
+
+      let matchedLot = exactMap.get(`${fmt}__${range.from}-${range.to}`) || '';
+      if (!matchedLot && byFormat.has(fmt)) {
+        const candidates = byFormat.get(fmt);
+        const found = candidates.find(c => c.from <= range.from && c.to >= range.to)
+          || candidates.find(c => Math.max(c.from, range.from) <= Math.min(c.to, range.to));
+        if (found) matchedLot = found.lot;
+      }
+
+      if (matchedLot && row.lotNo !== matchedLot) {
+        row.lotNo = matchedLot;
+        row.lotAuto = true;
+        newlyMatched++;
+      } else if (matchedLot) {
+        row.lotAuto = true;
+      }
+    });
+
+    if (newlyMatched > 0) saveDocLedgerExtras();
+    renderDocLedgerTable(true);
+    if (showFeedback) {
+      const totalMatched = docLedgerRows.filter(r => String(r.lotNo || '').trim()).length;
+      showToast(`로트번호 자동 매칭 완료: 전체 ${totalMatched}건 매칭 (신규 ${newlyMatched}건)`);
+    }
+  }
+
+  function loadDocLedgerRows() {
+    const baseRows = (window.PMS_DOC_LEDGER_DEFAULTS && Array.isArray(window.PMS_DOC_LEDGER_DEFAULTS.PASS_LEDGER_ROWS))
+      ? window.PMS_DOC_LEDGER_DEFAULTS.PASS_LEDGER_ROWS
+      : [];
+    let savedMap = {};
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DOC_PASS_LEDGER);
+      if (raw) savedMap = JSON.parse(raw) || {};
+    } catch (e) { /* ignore */ }
+
+    docLedgerRows = baseRows.map(r => {
+      const extra = savedMap[String(r.no)] || {};
+      return {
+        ...r,
+        lotNo: extra.lotNo ?? (r.lotNo || ''),
+        lotManual: !!extra.lotManual,
+        lotAuto: !!extra.lotAuto,
+        receiveDate: extra.receiveDate ?? (r.receiveDate || ''),
+        receiveQty: extra.receiveQty ?? (r.receiveQty ?? ''),
+        receiverSign: extra.receiverSign ?? '',
+        confirmerSign: extra.confirmerSign ?? ''
+      };
+    });
+  }
+
+  function saveDocLedgerExtras() {
+    try {
+      const map = {};
+      docLedgerRows.forEach(r => {
+        if (r.lotNo || r.lotManual || r.receiveDate || r.receiveQty !== '' || r.receiverSign || r.confirmerSign) {
+          map[String(r.no)] = {
+            lotNo: r.lotNo || '',
+            lotManual: !!r.lotManual,
+            lotAuto: !!r.lotAuto,
+            receiveDate: r.receiveDate || '',
+            receiveQty: r.receiveQty ?? '',
+            receiverSign: r.receiverSign || '',
+            confirmerSign: r.confirmerSign || ''
+          };
+        }
+      });
+      localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(map));
+    } catch (e) {
+      console.error('합격표시관리대장 테스트 저장 실패:', e);
+    }
+  }
+
+  function renderDocLedgerTable(skipAutoMatch = false) {
+    const tbody = document.getElementById('doc-ledger-tbody');
+    const countEl = document.getElementById('doc-ledger-count');
+    const matchedEl = document.getElementById('doc-ledger-lot-matched');
+    if (!tbody) return;
+    if (!docLedgerRows.length) loadDocLedgerRows();
+    if (!skipAutoMatch) {
+      autoMatchDocLedgerLots(false);
+      return;
+    }
+
+    if (countEl) countEl.textContent = docLedgerRows.length.toLocaleString();
+    if (matchedEl) {
+      const matchedCount = docLedgerRows.filter(r => String(r.lotNo || '').trim()).length;
+      matchedEl.textContent = matchedCount.toLocaleString();
+    }
+
+    const html = docLedgerRows.map((row, idx) => {
+      const qtyText = Number.isFinite(Number(row.qty)) ? Number(row.qty).toLocaleString() : escapeDocHtml(row.qty);
+      const recvSignHtml = row.receiverSign
+        ? `<img src="${row.receiverSign}" alt="수령인 서명">`
+        : '서명';
+      const confSignHtml = row.confirmerSign
+        ? `<img src="${row.confirmerSign}" alt="확인자 서명">`
+        : '서명';
+      const lotAutoCls = (row.lotAuto && !row.lotManual && row.lotNo) ? 'is-lot-auto' : '';
+
+      return `
+        <tr data-doc-idx="${idx}">
+          <td class="text-center">${escapeDocHtml(row.no)}</td>
+          <td>${escapeDocHtml(row.applyType)}</td>
+          <td class="text-center">${escapeDocHtml(row.applyNo)}</td>
+          <td class="text-center">${escapeDocHtml(row.reqDate)}</td>
+          <td class="text-center">${escapeDocHtml(row.inspectDate)}</td>
+          <td class="text-center">${escapeDocHtml(row.receiptDate)}</td>
+          <td>${escapeDocHtml(row.item)}</td>
+          <td class="text-center">${escapeDocHtml(row.formatNo)}</td>
+          <td class="text-right">${qtyText}</td>
+          <td class="text-center">${escapeDocHtml(row.mfgNo)}</td>
+          <td class="text-center doc-ledger-passno">${escapeDocHtml(row.passNo)}</td>
+          <td class="doc-col-divider">
+            <input type="text" class="doc-ledger-input ${lotAutoCls}" data-doc-field="lotNo" data-doc-idx="${idx}" value="${escapeDocHtml(row.lotNo)}" placeholder="로트번호">
+          </td>
+          <td>
+            <input type="date" class="doc-ledger-input" data-doc-field="receiveDate" data-doc-idx="${idx}" value="${escapeDocHtml(row.receiveDate)}">
+          </td>
+          <td>
+            <input type="number" class="doc-ledger-input text-right" data-doc-field="receiveQty" data-doc-idx="${idx}" value="${escapeDocHtml(row.receiveQty)}" min="0" placeholder="0">
+          </td>
+          <td class="doc-sign-cell">
+            <button type="button" class="doc-sign-btn ${row.receiverSign ? 'is-signed' : ''}" data-sign-field="receiverSign" data-doc-idx="${idx}" title="클릭하여 수령인 전자서명">${recvSignHtml}</button>
+          </td>
+          <td class="doc-sign-cell">
+            <button type="button" class="doc-sign-btn ${row.confirmerSign ? 'is-signed' : ''}" data-sign-field="confirmerSign" data-doc-idx="${idx}" title="클릭하여 확인자 전자서명">${confSignHtml}</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.innerHTML = html;
+  }
+
+  function exportDocLedgerXlsx() {
+    if (!window.XLSXEngine || typeof window.XLSXEngine.exportMultiSheetWorkbook !== 'function') {
+      alert('엑셀 내보내기 엔진(XLSXEngine)이 로드되지 않았습니다.');
+      return;
+    }
+    if (!docLedgerRows.length) loadDocLedgerRows();
+    autoMatchDocLedgerLots(false);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const headers = [
+      'NO', '신청구분', '신청번호', '접수일자', '수검일자', '접수일자',
+      '품목', '형식번호', '수량', '제조번호', '합격표시번호',
+      '로트번호', '수령일자', '수량', '수령인', '확인자'
+    ];
+
+    const sheetRows = [
+      {
+        height: 28,
+        cells: [
+          { v: '합 격 표 시 관 리 대 장', style: 'Title', mergeAcross: 15 }
+        ]
+      },
+      {
+        height: 20,
+        cells: [
+          { v: `출력일자: ${today} / 총 ${docLedgerRows.length}건`, style: 'SubLabel', mergeAcross: 15 }
+        ]
+      },
+      {
+        height: 24,
+        cells: headers.map(h => ({ v: h, style: 'Th' }))
+      }
+    ];
+
+    docLedgerRows.forEach(r => {
+      const recvQtyNum = (r.receiveQty !== '' && r.receiveQty !== null && r.receiveQty !== undefined && Number.isFinite(Number(r.receiveQty)))
+        ? Number(r.receiveQty)
+        : '';
+      sheetRows.push({
+        height: 21,
+        cells: [
+          { v: Number(r.no) || r.no, t: 'Number', style: 'CellCenter' },
+          { v: r.applyType || '', style: 'CellText' },
+          { v: r.applyNo || '', style: 'CellCenter' },
+          { v: r.reqDate || '', style: 'CellCenter' },
+          { v: r.inspectDate || '', style: 'CellCenter' },
+          { v: r.receiptDate || '', style: 'CellCenter' },
+          { v: r.item || '', style: 'CellText' },
+          { v: r.formatNo || '', style: 'CellCenter' },
+          { v: Number(r.qty) || 0, t: 'Number', style: 'CellNum' },
+          { v: r.mfgNo || '', style: 'CellCenter' },
+          { v: String(r.passNo || '').replace(/\n/g, ' / '), style: 'CellCenter' },
+          { v: r.lotNo || '', style: 'CellCenter' },
+          { v: r.receiveDate || '', style: 'CellCenter' },
+          recvQtyNum === '' ? { v: '', style: 'CellNum' } : { v: recvQtyNum, t: 'Number', style: 'CellNum' },
+          { v: r.receiverSign ? '서명완료' : '', style: 'CellCenter' },
+          { v: r.confirmerSign ? '서명완료' : '', style: 'CellCenter' }
+        ]
+      });
+    });
+
+    const colWidths = [42, 130, 88, 82, 82, 82, 145, 78, 64, 108, 155, 95, 86, 68, 72, 72];
+    window.XLSXEngine.exportMultiSheetWorkbook(
+      [{ name: '합격표시관리대장', rows: sheetRows, colWidths }],
+      `합격표시관리대장_${today}.xls`
+    );
+  }
+
+  function printDocLedgerA3() {
+    const printArea = document.getElementById('doc-ledger-print-area');
+    if (!printArea) return;
+    if (!docLedgerRows.length) loadDocLedgerRows();
+    autoMatchDocLedgerLots(false);
+
+    const nowStr = new Date().toLocaleString('ko-KR');
+    const colWidths = [
+      '3%', '9.5%', '6.5%', '5.8%', '5.8%', '5.8%',
+      '10.5%', '5.5%', '4.5%', '7.8%', '10.8%',
+      '6.5%', '6.2%', '4.4%', '3.7%', '3.7%'
+    ];
+
+    const colgroupHtml = colWidths.map(w => `<col style="width:${w};">`).join('');
+    const rowsHtml = docLedgerRows.map(row => {
+      const qtyText = Number.isFinite(Number(row.qty)) ? Number(row.qty).toLocaleString() : escapeDocHtml(row.qty);
+      const recvQtyText = (row.receiveQty !== '' && row.receiveQty !== null && row.receiveQty !== undefined && Number.isFinite(Number(row.receiveQty)))
+        ? Number(row.receiveQty).toLocaleString()
+        : '';
+      const recvSign = row.receiverSign ? `<img class="doc-print-sign-img" src="${row.receiverSign}" alt="수령인">` : '';
+      const confSign = row.confirmerSign ? `<img class="doc-print-sign-img" src="${row.confirmerSign}" alt="확인자">` : '';
+
+      return `
+        <tr>
+          <td style="text-align:center;">${escapeDocHtml(row.no)}</td>
+          <td>${escapeDocHtml(row.applyType)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.applyNo)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.reqDate)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.inspectDate)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.receiptDate)}</td>
+          <td>${escapeDocHtml(row.item)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.formatNo)}</td>
+          <td style="text-align:right;">${qtyText}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.mfgNo)}</td>
+          <td class="doc-print-passno" style="text-align:center;">${escapeDocHtml(row.passNo)}</td>
+          <td class="doc-print-divider" style="text-align:center;">${escapeDocHtml(row.lotNo)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.receiveDate)}</td>
+          <td style="text-align:right;">${recvQtyText}</td>
+          <td style="text-align:center;">${recvSign}</td>
+          <td style="text-align:center;">${confSign}</td>
+        </tr>
+      `;
+    }).join('');
+
+    printArea.innerHTML = `
+      <div class="doc-print-header">
+        <div class="doc-print-title-block">
+          <h1 class="doc-print-title">합 격 표 시 관 리 대 장</h1>
+          <div class="doc-print-meta">출력일시: ${escapeDocHtml(nowStr)} &nbsp;|&nbsp; 총 ${docLedgerRows.length}건 &nbsp;|&nbsp; 규격: A3 가로</div>
+        </div>
+        <table class="doc-print-approval">
+          <thead>
+            <tr>
+              <th rowspan="2" style="width:26px;">결<br>재</th>
+              <th>담 당</th>
+              <th>검 토</th>
+              <th>승 인</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td></td>
+              <td></td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <table class="doc-print-table">
+        <colgroup>${colgroupHtml}</colgroup>
+        <thead>
+          <tr>
+            <th>NO</th>
+            <th>신청구분</th>
+            <th>신청번호</th>
+            <th>접수일자</th>
+            <th>수검일자</th>
+            <th>접수일자</th>
+            <th>품목</th>
+            <th>형식번호</th>
+            <th>수량</th>
+            <th>제조번호</th>
+            <th>합격표시번호</th>
+            <th class="doc-print-divider">로트번호</th>
+            <th>수령일자</th>
+            <th>수량</th>
+            <th>수령인</th>
+            <th>확인자</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+
+    const existingPageStyle = document.getElementById('doc-ledger-page-style');
+    if (existingPageStyle) existingPageStyle.remove();
+    const pageStyle = document.createElement('style');
+    pageStyle.id = 'doc-ledger-page-style';
+    pageStyle.textContent = '@media print { @page { size: A3 landscape; margin: 10mm; } }';
+    document.head.appendChild(pageStyle);
+
+    document.body.classList.add('is-printing-doc-ledger');
+    const cleanup = () => {
+      document.body.classList.remove('is-printing-doc-ledger');
+      const st = document.getElementById('doc-ledger-page-style');
+      if (st) st.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    setTimeout(() => {
+      window.print();
+    }, 60);
+  }
+
+  function initDocLedgerModule() {
+    loadDocLedgerRows();
+
+    const tbody = document.getElementById('doc-ledger-tbody');
+    const modal = document.getElementById('modal-doc-signature');
+    const canvas = document.getElementById('doc-sign-canvas');
+    const placeholder = document.getElementById('doc-sign-placeholder');
+    const titleEl = document.getElementById('doc-sign-modal-title');
+    const infoEl = document.getElementById('doc-sign-target-info');
+    const btnClose = document.getElementById('btn-doc-sign-close');
+    const btnClear = document.getElementById('btn-doc-sign-clear');
+    const btnDelete = document.getElementById('btn-doc-sign-delete');
+    const btnSave = document.getElementById('btn-doc-sign-save');
+
+    if (tbody) {
+      tbody.addEventListener('change', (e) => {
+        const input = e.target.closest('.doc-ledger-input');
+        if (!input) return;
+        const idx = Number(input.dataset.docIdx);
+        const field = input.dataset.docField;
+        if (!Number.isInteger(idx) || !docLedgerRows[idx] || !field) return;
+        docLedgerRows[idx][field] = input.value;
+        if (field === 'lotNo') {
+          docLedgerRows[idx].lotManual = !!String(input.value || '').trim();
+          docLedgerRows[idx].lotAuto = false;
+          input.classList.remove('is-lot-auto');
+          const matchedEl = document.getElementById('doc-ledger-lot-matched');
+          if (matchedEl) {
+            matchedEl.textContent = docLedgerRows.filter(r => String(r.lotNo || '').trim()).length.toLocaleString();
+          }
+        }
+        saveDocLedgerExtras();
+      });
+
+      tbody.addEventListener('click', (e) => {
+        const btn = e.target.closest('.doc-sign-btn');
+        if (!btn) return;
+        const idx = Number(btn.dataset.docIdx);
+        const field = btn.dataset.signField;
+        if (!Number.isInteger(idx) || !docLedgerRows[idx] || !field) return;
+        openDocSignModal(idx, field);
+      });
+    }
+
+    const btnAutoLot = document.getElementById('btn-doc-auto-lot');
+    const btnExportXlsx = document.getElementById('btn-doc-export-xlsx');
+    const btnPrintA3 = document.getElementById('btn-doc-print-a3');
+    if (btnAutoLot) btnAutoLot.addEventListener('click', () => autoMatchDocLedgerLots(true));
+    if (btnExportXlsx) btnExportXlsx.addEventListener('click', exportDocLedgerXlsx);
+    if (btnPrintA3) btnPrintA3.addEventListener('click', printDocLedgerA3);
+
+    if (!modal || !canvas) return;
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+
+    function resetCanvas(existingDataUrl) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#0f172a';
+      docSignHasStroke = false;
+      if (placeholder) placeholder.style.display = existingDataUrl ? 'none' : 'flex';
+      if (existingDataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          docSignHasStroke = true;
+        };
+        img.src = existingDataUrl;
+      }
+    }
+
+    function openDocSignModal(idx, field) {
+      const row = docLedgerRows[idx];
+      docSignTarget = { idx, field };
+      const roleLabel = field === 'receiverSign' ? '수령인' : '확인자';
+      if (titleEl) titleEl.textContent = `${roleLabel} 전자서명`;
+      if (infoEl) {
+        infoEl.innerHTML = `<strong>NO.${escapeDocHtml(row.no)}</strong> · 신청번호 ${escapeDocHtml(row.applyNo)} · ${escapeDocHtml(row.item)} (${escapeDocHtml(row.formatNo)})`;
+      }
+      resetCanvas(row[field] || '');
+      modal.style.display = 'flex';
+    }
+
+    function closeDocSignModal() {
+      modal.style.display = 'none';
+      docSignTarget = null;
+      drawing = false;
+    }
+
+    function getCanvasPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY
+      };
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      const pos = getCanvasPos(e);
+      drawing = true;
+      docSignHasStroke = true;
+      if (placeholder) placeholder.style.display = 'none';
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      const pos = getCanvasPos(e);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+    });
+
+    canvas.addEventListener('pointerup', () => { drawing = false; });
+    canvas.addEventListener('pointercancel', () => { drawing = false; });
+
+    if (btnClear) btnClear.addEventListener('click', () => resetCanvas(''));
+    if (btnClose) btnClose.addEventListener('click', closeDocSignModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeDocSignModal();
+    });
+
+    if (btnDelete) {
+      btnDelete.addEventListener('click', () => {
+        if (!docSignTarget) return;
+        const { idx, field } = docSignTarget;
+        docLedgerRows[idx][field] = '';
+        saveDocLedgerExtras();
+        renderDocLedgerTable();
+        closeDocSignModal();
+      });
+    }
+
+    if (btnSave) {
+      btnSave.addEventListener('click', () => {
+        if (!docSignTarget) return;
+        const { idx, field } = docSignTarget;
+        if (!docSignHasStroke) {
+          alert('서명을 입력해 주세요.');
+          return;
+        }
+        docLedgerRows[idx][field] = canvas.toDataURL('image/png');
+        saveDocLedgerExtras();
+        renderDocLedgerTable();
+        closeDocSignModal();
+      });
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     // 새로고침 시 마지막에 보던 하위 모드 및 탭을 가장 먼저 복원 (초기 깜빡임 방지)
     let savedTabToRestore = null;
@@ -25100,6 +25694,7 @@
     initReportTemplateModule();
     initAdminDataManagement();
     initDashboardModule();
+    initDocLedgerModule();
     initBottomStatusBar();
     initGlobalCustomDropdowns();
     startClock();

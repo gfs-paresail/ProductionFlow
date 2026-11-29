@@ -167,6 +167,16 @@
           <span class="badge" id="badge-quality-req-count"></span>
         </button>
 
+        <!-- 6-2. 문서관리 (가칭 - 합격표시관리대장 테스트) -->
+        <button class="nav-tab" data-tab="tab-doc-manage" role="tab" aria-selected="false">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <path d="M9 15l2 2 4-4"></path>
+          </svg>
+          <span>문서관리</span>
+        </button>
+
         <!-- 7. 설정 -->
         <button class="nav-tab" data-tab="tab-settings" role="tab" aria-selected="false">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1469,7 +1479,33 @@
               <select id="cs-filter-year" class="form-select form-select-sm font-bold" title="정산 연도">
                 <option value="2026">2026년</option>
               </select>
-              <div class="plan-dropdown-wrap" id="cs-apply-type-dropdown-wrap">
+              <span id="cs-wrap-month" style="display:none;">
+                <select id="cs-filter-month" class="form-select form-select-sm font-bold" title="정산 월" style="min-width: 96px;">
+                  <option value="ALL">월 전체</option>
+                  <option value="01">1월</option>
+                  <option value="02">2월</option>
+                  <option value="03">3월</option>
+                  <option value="04">4월</option>
+                  <option value="05">5월</option>
+                  <option value="06">6월</option>
+                  <option value="07">7월</option>
+                  <option value="08">8월</option>
+                  <option value="09">9월</option>
+                  <option value="10">10월</option>
+                  <option value="11">11월</option>
+                  <option value="12">12월</option>
+                </select>
+              </span>
+              <span id="cs-wrap-spec-apply">
+                <select id="cs-filter-spec-apply-type" class="form-select form-select-sm font-bold" title="신청구분 필터 (단일 선택)" style="min-width: 155px;">
+                  <option value="ALL">신청구분 전체</option>
+                  <option value="품질제품검사(형식)Ⅲ">품질제품검사(형식)Ⅲ</option>
+                  <option value="품질제품검사(형식)Ⅱ">품질제품검사(형식)Ⅱ</option>
+                  <option value="생산제품검사(형식)">생산제품검사(형식)</option>
+                  <option value="생산제품검사(성능)">생산제품검사(성능)</option>
+                </select>
+              </span>
+              <div class="plan-dropdown-wrap" id="cs-apply-type-dropdown-wrap" style="display:none;">
                 <button type="button" class="btn btn-sm btn-outline" id="btn-cs-apply-type-menu" style="min-width: 145px; display:inline-flex; justify-content:space-between; align-items:center; gap:6px;">
                   <span id="cs-apply-type-btn-label">신청구분 전체</span>
                   <span>▾</span>
@@ -1480,26 +1516,28 @@
                     <span>전체 선택</span>
                   </label>
                   <label class="plan-opt-item">
-                    <input type="checkbox" class="chk-cs-apply-type" value="품질제품검사(형식)Ⅲ">
+                    <input type="checkbox" class="chk-cs-apply-type" value="품질제품검사(형식)Ⅲ" checked>
                     <span>품질제품검사(형식)Ⅲ</span>
                   </label>
                   <label class="plan-opt-item">
-                    <input type="checkbox" class="chk-cs-apply-type" value="품질제품검사(형식)Ⅱ">
+                    <input type="checkbox" class="chk-cs-apply-type" value="품질제품검사(형식)Ⅱ" checked>
                     <span>품질제품검사(형식)Ⅱ</span>
                   </label>
                   <label class="plan-opt-item">
-                    <input type="checkbox" class="chk-cs-apply-type" value="생산제품검사(형식)">
+                    <input type="checkbox" class="chk-cs-apply-type" value="생산제품검사(형식)" checked>
                     <span>생산제품검사(형식)</span>
                   </label>
                   <label class="plan-opt-item">
-                    <input type="checkbox" class="chk-cs-apply-type" value="생산제품검사(성능)">
+                    <input type="checkbox" class="chk-cs-apply-type" value="생산제품검사(성능)" checked>
                     <span>생산제품검사(성능)</span>
                   </label>
                 </div>
               </div>
-              <select id="cs-filter-receipt-date" class="form-select form-select-sm font-bold text-primary" title="접수일자 필터 (수수료 명세서 기준)" style="min-width: 145px;">
-                <option value="ALL">접수일자 전체</option>
-              </select>
+              <span id="cs-wrap-receipt">
+                <select id="cs-filter-receipt-date" class="form-select form-select-sm font-bold text-primary" title="접수일자 필터 (수수료 명세서 기준)" style="min-width: 145px;">
+                  <option value="ALL">접수일자 전체</option>
+                </select>
+              </span>
             </div>
 
             <div class="plan-toolbar-right" style="flex-wrap: wrap; gap: 8px;">
@@ -2052,6 +2090,63 @@
       </section>
 
       <!-- ============================================ -->
+      <!-- 탭 6-2: [문서관리] (합격표시관리대장 테스트) -->
+      <!-- ============================================ -->
+      <section id="tab-doc-manage" class="tab-pane" role="tabpanel">
+        <div class="certification-view-layout">
+          <div class="table-section-card doc-ledger-card">
+            <div class="table-section-header">
+              <div class="section-title-wrap">
+                <span class="section-indicator" style="background-color: #2563eb;"></span>
+                <span class="section-badge" style="background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;">테스트 양식</span>
+                <h3 class="section-title">합격표시관리대장</h3>
+                <span class="section-desc">형식번호·제조번호 기준 로트번호 자동매칭 · A3 인쇄 · 엑셀 내려받기 (총 <strong id="doc-ledger-count">0</strong>건 · 매칭 <strong id="doc-ledger-lot-matched">0</strong>건)</span>
+              </div>
+              <div class="toolbar-group" style="gap: 6px;">
+                <button type="button" class="btn btn-sm btn-outline" id="btn-doc-auto-lot" title="검정현황·품질검사 등록 데이터를 기준으로 로트번호를 자동 매칭합니다">
+                  로트번호 자동매칭
+                </button>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-doc-export-xlsx" title="합격표시관리대장을 엑셀(.xls) 파일로 내려받습니다">
+                  엑셀 내려받기
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-doc-print-a3" title="A3 가로 서식으로 합격표시관리대장을 인쇄합니다">
+                  A3 인쇄
+                </button>
+              </div>
+            </div>
+
+            <div class="table-container doc-ledger-scroll-container">
+              <table class="grid-table certification-table doc-ledger-table" id="doc-ledger-table">
+                <thead>
+                  <tr class="header-row-primary">
+                    <th style="width: 48px; text-align: center;">NO</th>
+                    <th style="width: 145px;">신청구분</th>
+                    <th style="width: 105px; text-align: center;">신청번호</th>
+                    <th style="width: 98px; text-align: center;">접수일자</th>
+                    <th style="width: 98px; text-align: center;">수검일자</th>
+                    <th style="width: 98px; text-align: center;">접수일자</th>
+                    <th style="width: 165px;">품목</th>
+                    <th style="width: 92px; text-align: center;">형식번호</th>
+                    <th style="width: 72px; text-align: right;">수량</th>
+                    <th style="width: 130px; text-align: center;">제조번호</th>
+                    <th style="width: 170px; text-align: center;">합격표시번호</th>
+                    <th class="doc-col-divider" style="width: 115px; text-align: center;">로트번호</th>
+                    <th style="width: 120px; text-align: center;">수령일자</th>
+                    <th style="width: 82px; text-align: right;">수량</th>
+                    <th style="width: 105px; text-align: center;">수령인<span class="doc-sign-hint">전자서명</span></th>
+                    <th style="width: 105px; text-align: center;">확인자<span class="doc-sign-hint">전자서명</span></th>
+                  </tr>
+                </thead>
+                <tbody id="doc-ledger-tbody">
+                  <!-- 동적 렌더링 -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================ -->
       <!-- 탭 7: [설정] (기타작업 등록 / 작업자 관리 / 품목정보) -->
       <!-- ============================================ -->
       <section id="tab-settings" class="tab-pane" role="tabpanel">
@@ -2519,6 +2614,7 @@
                             <th style="min-width:68px; text-align:center;">공수집계</th>
                             <th style="min-width:68px; text-align:center;">근태관리</th>
                             <th style="min-width:68px; text-align:center;">품질검사</th>
+                            <th style="min-width:68px; text-align:center;">문서관리</th>
                             <th style="min-width:62px; text-align:center;">설정</th>
                             <th style="min-width:115px; text-align:center;">관리</th>
                           </tr>
@@ -3427,6 +3523,30 @@
     </div>
   </div>
 
+  <!-- 전자서명 입력 모달 (문서관리 테스트) -->
+  <div class="cert-modal-overlay" id="modal-doc-signature" style="display:none; z-index:2200;">
+    <div class="cert-modal-box" style="width: 440px; max-width: 94vw;">
+      <div class="cert-modal-head">
+        <h3 id="doc-sign-modal-title">전자서명 입력</h3>
+        <button type="button" class="btn-close-modal" id="btn-doc-sign-close">×</button>
+      </div>
+      <div style="padding: 16px; display:flex; flex-direction:column; gap:12px;">
+        <div id="doc-sign-target-info" class="doc-sign-target-info"></div>
+        <div class="doc-sign-pad-wrap">
+          <canvas id="doc-sign-canvas" width="400" height="170"></canvas>
+          <span class="doc-sign-placeholder" id="doc-sign-placeholder">이 영역에 마우스 또는 터치로 서명해 주세요</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <button type="button" class="btn btn-sm btn-outline" id="btn-doc-sign-clear">지우기</button>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-sm btn-outline" id="btn-doc-sign-delete" style="color:#dc2626; border-color:#fca5a5;">서명 삭제</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-doc-sign-save">서명 완료</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- XLSX Engine (오프라인 엑셀 파서 & 생성기) -->
   <script src="xlsx-engine.js"></script>
   <!-- pdf-lib & pdf.js (PDF 양식 미리보기 · 위치 지정 · 바로 인쇄) -->
@@ -3436,11 +3556,15 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <!-- 검정현황 & 신규 품목정보 마스터 기본 데이터셋 -->
   <script src="cert-data.js?v=4.3"></script>
+  <!-- 문서관리(가칭) 합격표시관리대장 테스트 데이터 -->
+  <script src="doc-ledger-data.js?v=1.0"></script>
   <!-- Firebase App 및 Cloud Firestore SDK (Compat v10) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script src="app.js?v=12.0"></script>
   <!-- 수신기계획 명판 인쇄 전용 컨테이너 -->
   <div id="rp-label-print-area" aria-hidden="true"></div>
+  <!-- 문서관리(가칭) 합격표시관리대장 A3 인쇄 전용 컨테이너 -->
+  <div id="doc-ledger-print-area" aria-hidden="true"></div>
 </body>
 </html>

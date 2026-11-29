@@ -11891,3 +11891,336 @@ html.dark-mode .dash-target-banner {
     max-height: 240px;
   }
 }
+
+/* ============================================
+   문서관리(가칭) - 합격표시관리대장 & 전자서명
+   ============================================ */
+.doc-ledger-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: calc(100vh - 125px);
+}
+
+.doc-ledger-scroll-container {
+  flex: 1 1 auto;
+  overflow: auto;
+  max-height: none;
+}
+
+.doc-ledger-table th,
+.doc-ledger-table td {
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 5px 7px;
+  vertical-align: middle;
+}
+
+.doc-ledger-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+
+.doc-ledger-table th.doc-col-divider,
+.doc-ledger-table td.doc-col-divider {
+  border-left: 2px solid #94a3b8 !important;
+}
+
+.doc-sign-hint {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  color: #2563eb;
+  margin-top: 1px;
+}
+
+.doc-ledger-passno {
+  white-space: pre-line !important;
+  line-height: 1.35;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px !important;
+}
+
+.doc-ledger-input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  font-size: 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-main);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.doc-ledger-input:hover {
+  border-color: var(--border-color);
+  background: var(--bg-subtle);
+}
+
+.doc-ledger-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: var(--bg-card);
+}
+
+.doc-sign-cell {
+  padding: 2px 4px !important;
+  text-align: center;
+  cursor: pointer;
+}
+
+.doc-sign-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 92px;
+  height: 32px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 5px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.doc-sign-btn:hover {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.doc-sign-btn.is-signed {
+  border-style: solid;
+  border-color: #93c5fd;
+  background: #ffffff;
+}
+
+.doc-sign-btn img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.doc-sign-target-info {
+  font-size: 12.5px;
+  color: var(--text-main);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  padding: 8px 10px;
+  line-height: 1.5;
+}
+
+.doc-sign-pad-wrap {
+  position: relative;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#doc-sign-canvas {
+  display: block;
+  width: 100%;
+  height: 170px;
+  cursor: crosshair;
+}
+
+.doc-sign-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  color: #94a3b8;
+  pointer-events: none;
+  user-select: none;
+}
+
+html.dark-mode .doc-ledger-table th.doc-col-divider,
+html.dark-mode .doc-ledger-table td.doc-col-divider {
+  border-left-color: #475569 !important;
+}
+
+html.dark-mode .doc-sign-hint {
+  color: #60a5fa;
+}
+
+html.dark-mode .doc-sign-btn {
+  background: #1e293b;
+  border-color: #475569;
+  color: #94a3b8;
+}
+
+html.dark-mode .doc-sign-btn:hover {
+  border-color: #60a5fa;
+  background: #1e3a8a;
+  color: #bfdbfe;
+}
+
+html.dark-mode .doc-sign-btn.is-signed {
+  background: #ffffff;
+  border-color: #60a5fa;
+}
+
+/* ============================================
+   문서관리(가칭) 합격표시관리대장 A3 가로 인쇄 서식
+   ============================================ */
+#doc-ledger-print-area {
+  display: none;
+}
+
+.doc-ledger-input.is-lot-auto {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+html.dark-mode .doc-ledger-input.is-lot-auto {
+  color: #60a5fa;
+}
+
+@media print {
+  body.is-printing-doc-ledger {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.is-printing-doc-ledger > *:not(#doc-ledger-print-area) {
+    display: none !important;
+  }
+
+  body.is-printing-doc-ledger #doc-ledger-print-area {
+    display: block !important;
+    width: 100%;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'Malgun Gothic', 'Pretendard', sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .doc-print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid #000000;
+  }
+
+  .doc-print-title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .doc-print-title {
+    font-size: 20pt;
+    font-weight: 800;
+    letter-spacing: 4px;
+    color: #000000;
+    margin: 0;
+  }
+
+  .doc-print-meta {
+    font-size: 8.5pt;
+    color: #334155;
+  }
+
+  .doc-print-approval {
+    border-collapse: collapse;
+    table-layout: fixed;
+    border: 1.5px solid #000000;
+    font-size: 8.5pt;
+  }
+
+  .doc-print-approval th,
+  .doc-print-approval td {
+    border: 1px solid #000000;
+    text-align: center;
+    vertical-align: middle;
+    color: #000000;
+  }
+
+  .doc-print-approval th {
+    background: #f1f5f9 !important;
+    font-weight: 700;
+    height: 18px;
+    padding: 2px 6px;
+    width: 64px;
+  }
+
+  .doc-print-approval td {
+    height: 44px;
+    padding: 2px;
+  }
+
+  .doc-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    border: 1.5px solid #000000;
+    font-size: 8pt;
+    color: #000000;
+  }
+
+  .doc-print-table thead {
+    display: table-header-group;
+  }
+
+  .doc-print-table tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .doc-print-table th,
+  .doc-print-table td {
+    border: 1px solid #475569;
+    padding: 3px 4px;
+    vertical-align: middle;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    line-height: 1.25;
+  }
+
+  .doc-print-table thead th {
+    background: #e2e8f0 !important;
+    color: #000000;
+    font-weight: 700;
+    text-align: center;
+    border-bottom: 1.5px solid #000000;
+    height: 26px;
+  }
+
+  .doc-print-table tbody td {
+    height: 28px;
+  }
+
+  .doc-print-table th.doc-print-divider,
+  .doc-print-table td.doc-print-divider {
+    border-left: 1.8px solid #000000;
+  }
+
+  .doc-print-sign-img {
+    max-width: 100%;
+    max-height: 24px;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto;
+  }
+
+  .doc-print-passno {
+    white-space: pre-line;
+    font-size: 7.5pt;
+  }
+}
