@@ -2106,7 +2106,11 @@
                 <button type="button" class="btn btn-sm btn-outline" id="btn-doc-auto-lot" title="검정현황·품질검사 등록 데이터를 기준으로 로트번호를 자동 매칭합니다">
                   로트번호 자동매칭
                 </button>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-doc-export-xlsx" title="합격표시관리대장을 엑셀(.xls) 파일로 내려받습니다">
+                <button type="button" class="btn btn-sm btn-save-success" id="btn-doc-save-db" title="입력한 로트번호, 수령정보 및 전자서명을 DB에 저장합니다">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                  저장
+                </button>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-doc-export-xlsx" title="서명 이미지가 포함된 엑셀(.xlsx) 파일로 내려받습니다">
                   엑셀 내려받기
                 </button>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-doc-print-a3" title="A3 가로 서식으로 합격표시관리대장을 인쇄합니다">
@@ -3549,6 +3553,8 @@
 
   <!-- XLSX Engine (오프라인 엑셀 파서 & 생성기) -->
   <script src="xlsx-engine.js"></script>
+  <!-- ExcelJS (전자서명 이미지 포함 .xlsx 생성기) -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <!-- pdf-lib & pdf.js (PDF 양식 미리보기 · 위치 지정 · 바로 인쇄) -->
   <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>

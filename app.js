@@ -4017,14 +4017,15 @@
     if (!isFirestoreActive || !db) return;
     try {
       const metaRef = db.collection('pms_metadata');
-      const [masterDoc, kfiDoc, kfiRecsDoc, deptDoc, savedDoc, qualDoc, attDoc] = await Promise.all([
+      const [masterDoc, kfiDoc, kfiRecsDoc, deptDoc, savedDoc, qualDoc, attDoc, docLedgerDoc] = await Promise.all([
         metaRef.doc('cert_master_items').get(),
         metaRef.doc('cert_kfi_map').get(),
         metaRef.doc('cert_kfi_records').get(),
         metaRef.doc('departments').get(),
         metaRef.doc('cert_saved_rows').get(),
         metaRef.doc('quality_rows').get(),
-        metaRef.doc('attendance_data').get()
+        metaRef.doc('attendance_data').get(),
+        metaRef.doc('doc_pass_ledger').get()
       ]);
 
       if (masterDoc.exists && Array.isArray(masterDoc.data().items)) {
@@ -4075,6 +4076,18 @@
           records: state.attendanceRecords || [],
           holidays: state.attendanceHolidays || {}
         });
+      }
+
+      if (docLedgerDoc && docLedgerDoc.exists && docLedgerDoc.data()?.entries) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(docLedgerDoc.data().entries));
+          if (typeof loadDocLedgerRows === 'function') {
+            loadDocLedgerRows();
+            if (state.currentTab === 'tab-doc-manage' && typeof renderDocLedgerTable === 'function') {
+              renderDocLedgerTable();
+            }
+          }
+        } catch (e) { /* ignore */ }
       }
 
       saveLocalCertData();
@@ -25222,25 +25235,56 @@
     });
   }
 
+  function buildDocLedgerExtraMap() {
+    const map = {};
+    docLedgerRows.forEach(r => {
+      if (r.lotNo || r.lotManual || r.receiveDate || r.receiveQty !== '' || r.receiverSign || r.confirmerSign) {
+        map[String(r.no)] = {
+          lotNo: r.lotNo || '',
+          lotManual: !!r.lotManual,
+          lotAuto: !!r.lotAuto,
+          receiveDate: r.receiveDate || '',
+          receiveQty: r.receiveQty ?? '',
+          receiverSign: r.receiverSign || '',
+          confirmerSign: r.confirmerSign || ''
+        };
+      }
+    });
+    return map;
+  }
+
   function saveDocLedgerExtras() {
     try {
-      const map = {};
-      docLedgerRows.forEach(r => {
-        if (r.lotNo || r.lotManual || r.receiveDate || r.receiveQty !== '' || r.receiverSign || r.confirmerSign) {
-          map[String(r.no)] = {
-            lotNo: r.lotNo || '',
-            lotManual: !!r.lotManual,
-            lotAuto: !!r.lotAuto,
-            receiveDate: r.receiveDate || '',
-            receiveQty: r.receiveQty ?? '',
-            receiverSign: r.receiverSign || '',
-            confirmerSign: r.confirmerSign || ''
-          };
-        }
-      });
-      localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(map));
+      localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(buildDocLedgerExtraMap()));
     } catch (e) {
       console.error('합격표시관리대장 테스트 저장 실패:', e);
+    }
+  }
+
+  async function saveDocLedgerToDb() {
+    if (isGuestReadOnly(true)) return;
+    if (!docLedgerRows.length) loadDocLedgerRows();
+    saveDocLedgerExtras();
+
+    if (!isFirestoreActive || !db) {
+      showToast('로컬에 저장되었습니다 (오프라인 모드)');
+      return;
+    }
+
+    const btn = document.getElementById('btn-doc-save-db');
+    if (btn) btn.disabled = true;
+    try {
+      await db.collection('pms_metadata').doc('doc_pass_ledger').set({
+        entries: buildDocLedgerExtraMap(),
+        updatedAt: new Date().toISOString(),
+        updatedBy: state.currentUser ? `${state.currentUser.name}(${state.currentUser.loginId})` : ''
+      });
+      showToast('합격표시관리대장이 DB에 저장되었습니다.');
+    } catch (err) {
+      console.error('합격표시관리대장 DB 저장 실패:', err);
+      alert('DB 저장 중 오류가 발생했습니다. 로컬에는 임시 저장되었습니다.');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -25306,11 +25350,7 @@
     tbody.innerHTML = html;
   }
 
-  function exportDocLedgerXlsx() {
-    if (!window.XLSXEngine || typeof window.XLSXEngine.exportMultiSheetWorkbook !== 'function') {
-      alert('엑셀 내보내기 엔진(XLSXEngine)이 로드되지 않았습니다.');
-      return;
-    }
+  async function exportDocLedgerXlsx() {
     if (!docLedgerRows.length) loadDocLedgerRows();
     autoMatchDocLedgerLots(false);
 
@@ -25320,6 +25360,136 @@
       '품목', '형식번호', '수량', '제조번호', '합격표시번호',
       '로트번호', '수령일자', '수량', '수령인', '확인자'
     ];
+
+    if (window.ExcelJS && typeof window.ExcelJS.Workbook === 'function') {
+      try {
+        const wb = new window.ExcelJS.Workbook();
+        const ws = wb.addWorksheet('합격표시관리대장', {
+          pageSetup: { paperSize: 8, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+        });
+
+        const colWidthsPx = [48, 145, 96, 88, 88, 88, 155, 86, 68, 118, 170, 105, 96, 72, 92, 92];
+        ws.columns = colWidthsPx.map(px => ({ width: Math.round((px / 7) * 10) / 10 }));
+
+        // 제목 행
+        ws.mergeCells('A1:P1');
+        const titleCell = ws.getCell('A1');
+        titleCell.value = '합 격 표 시 관 리 대 장';
+        titleCell.font = { name: '맑은 고딕', size: 16, bold: true };
+        titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        ws.getRow(1).height = 30;
+
+        // 메타 행
+        ws.mergeCells('A2:P2');
+        const metaCell = ws.getCell('A2');
+        metaCell.value = `출력일자: ${today}   |   총 ${docLedgerRows.length}건`;
+        metaCell.font = { name: '맑은 고딕', size: 10, bold: true, color: { argb: 'FF475569' } };
+        metaCell.alignment = { horizontal: 'right', vertical: 'middle' };
+        ws.getRow(2).height = 20;
+
+        // 헤더 행
+        const headerRow = ws.addRow(headers);
+        headerRow.height = 24;
+        headerRow.eachCell((cell, colNumber) => {
+          cell.font = { name: '맑은 고딕', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+          cell.border = {
+            top: { style: 'medium', color: { argb: 'FF334155' } },
+            bottom: { style: 'medium', color: { argb: 'FF334155' } },
+            left: { style: colNumber === 12 ? 'medium' : 'thin', color: { argb: colNumber === 12 ? 'FF334155' : 'FFCBD5E1' } },
+            right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+          };
+        });
+
+        // 데이터 행 + 전자서명 이미지 삽입
+        docLedgerRows.forEach((r) => {
+          const qtyNum = Number(r.qty) || 0;
+          const recvQtyNum = (r.receiveQty !== '' && r.receiveQty !== null && r.receiveQty !== undefined && Number.isFinite(Number(r.receiveQty)))
+            ? Number(r.receiveQty)
+            : '';
+
+          const excelRow = ws.addRow([
+            Number(r.no) || r.no,
+            r.applyType || '',
+            r.applyNo || '',
+            r.reqDate || '',
+            r.inspectDate || '',
+            r.receiptDate || '',
+            r.item || '',
+            r.formatNo || '',
+            qtyNum,
+            r.mfgNo || '',
+            String(r.passNo || ''),
+            r.lotNo || '',
+            r.receiveDate || '',
+            recvQtyNum,
+            '',
+            ''
+          ]);
+
+          excelRow.height = 28;
+          const rowNum = excelRow.number;
+
+          excelRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+            cell.font = { name: '맑은 고딕', size: 9.5 };
+            const isLeft = colNumber === 2 || colNumber === 7;
+            const isRight = colNumber === 9 || colNumber === 14;
+            cell.alignment = {
+              horizontal: isLeft ? 'left' : (isRight ? 'right' : 'center'),
+              vertical: 'middle',
+              wrapText: colNumber === 11
+            };
+            if (colNumber === 9 || (colNumber === 14 && recvQtyNum !== '')) {
+              cell.numFmt = '#,##0';
+            }
+            cell.border = {
+              top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+              bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+              left: { style: colNumber === 12 ? 'medium' : 'thin', color: { argb: colNumber === 12 ? 'FF334155' : 'FFCBD5E1' } },
+              right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+            };
+          });
+
+          if (r.receiverSign && String(r.receiverSign).startsWith('data:image/')) {
+            const imgId = wb.addImage({ base64: r.receiverSign, extension: 'png' });
+            ws.addImage(imgId, {
+              tl: { col: 14.08, row: rowNum - 1 + 0.08 },
+              ext: { width: 76, height: 26 },
+              editAs: 'oneCell'
+            });
+          }
+          if (r.confirmerSign && String(r.confirmerSign).startsWith('data:image/')) {
+            const imgId = wb.addImage({ base64: r.confirmerSign, extension: 'png' });
+            ws.addImage(imgId, {
+              tl: { col: 15.08, row: rowNum - 1 + 0.08 },
+              ext: { width: 76, height: 26 },
+              editAs: 'oneCell'
+            });
+          }
+        });
+
+        const buffer = await wb.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `합격표시관리대장_${today}.xlsx`;
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(() => {
+          URL.revokeObjectURL(link.href);
+          link.remove();
+        }, 1000);
+        return;
+      } catch (err) {
+        console.error('ExcelJS .xlsx 생성 오류:', err);
+      }
+    }
+
+    if (!window.XLSXEngine || typeof window.XLSXEngine.exportMultiSheetWorkbook !== 'function') {
+      alert('엑셀 내보내기 엔진이 로드되지 않았습니다.');
+      return;
+    }
 
     const sheetRows = [
       {
@@ -25533,9 +25703,11 @@
     }
 
     const btnAutoLot = document.getElementById('btn-doc-auto-lot');
+    const btnSaveDb = document.getElementById('btn-doc-save-db');
     const btnExportXlsx = document.getElementById('btn-doc-export-xlsx');
     const btnPrintA3 = document.getElementById('btn-doc-print-a3');
     if (btnAutoLot) btnAutoLot.addEventListener('click', () => autoMatchDocLedgerLots(true));
+    if (btnSaveDb) btnSaveDb.addEventListener('click', saveDocLedgerToDb);
     if (btnExportXlsx) btnExportXlsx.addEventListener('click', exportDocLedgerXlsx);
     if (btnPrintA3) btnPrintA3.addEventListener('click', printDocLedgerA3);
 
