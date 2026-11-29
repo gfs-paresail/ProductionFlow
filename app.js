@@ -867,6 +867,7 @@
         await loadInspectionSchedulesFromDb();
         await loadInspectionDataFromDb(state.inspectionTargetDate);
         await loadCertDataFromDb();
+        if (typeof startDocLedgerRealtimeSync === 'function') startDocLedgerRealtimeSync();
         if (typeof syncAllInspectionV2FromDb === 'function') await syncAllInspectionV2FromDb();
         await loadPlanDataFromDb();
         await loadReceiverPlanDataFromDb();
@@ -25261,30 +25262,60 @@
     }
   }
 
-  async function saveDocLedgerToDb() {
-    if (isGuestReadOnly(true)) return;
+  let docLedgerUnsubscribe = null;
+
+  function startDocLedgerRealtimeSync() {
+    if (!isFirestoreActive || !db || docLedgerUnsubscribe) return;
+    try {
+      docLedgerUnsubscribe = db.collection('pms_metadata').doc('doc_pass_ledger')
+        .onSnapshot((snap) => {
+          if (!snap.exists) return;
+          if (snap.metadata && snap.metadata.hasPendingWrites) return;
+          const data = snap.data() || {};
+          if (!data.entries || typeof data.entries !== 'object') return;
+
+          const nextJson = JSON.stringify(data.entries);
+          const prevJson = localStorage.getItem(STORAGE_KEYS.DOC_PASS_LEDGER) || '';
+          if (nextJson === prevJson) return;
+
+          localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, nextJson);
+          loadDocLedgerRows();
+          if (state.currentTab === 'tab-doc-manage') {
+            renderDocLedgerTable();
+            showToast('합격표시관리대장이 실시간 동기화되었습니다.');
+          }
+        }, (err) => {
+          console.warn('합격표시관리대장 실시간 동기화 오류:', err);
+        });
+    } catch (err) {
+      console.warn('합격표시관리대장 실시간 리스너 등록 실패:', err);
+    }
+  }
+
+  async function saveDocLedgerToDb(silent = false) {
+    if (isGuestReadOnly(!silent)) return;
     if (!docLedgerRows.length) loadDocLedgerRows();
     saveDocLedgerExtras();
 
     if (!isFirestoreActive || !db) {
-      showToast('로컬에 저장되었습니다 (오프라인 모드)');
+      if (!silent) showToast('로컬에 저장되었습니다 (오프라인 모드)');
       return;
     }
 
     const btn = document.getElementById('btn-doc-save-db');
-    if (btn) btn.disabled = true;
+    if (btn && !silent) btn.disabled = true;
     try {
       await db.collection('pms_metadata').doc('doc_pass_ledger').set({
         entries: buildDocLedgerExtraMap(),
         updatedAt: new Date().toISOString(),
         updatedBy: state.currentUser ? `${state.currentUser.name}(${state.currentUser.loginId})` : ''
       });
-      showToast('합격표시관리대장이 DB에 저장되었습니다.');
+      if (!silent) showToast('합격표시관리대장이 DB에 저장되었습니다.');
     } catch (err) {
       console.error('합격표시관리대장 DB 저장 실패:', err);
-      alert('DB 저장 중 오류가 발생했습니다. 로컬에는 임시 저장되었습니다.');
+      if (!silent) alert('DB 저장 중 오류가 발생했습니다. 로컬에는 임시 저장되었습니다.');
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn && !silent) btn.disabled = false;
     }
   }
 
@@ -25347,7 +25378,16 @@
       `;
     }).join('');
 
+    const scrollWrap = tbody.closest('.doc-ledger-scroll-container');
+    const prevScrollTop = scrollWrap ? scrollWrap.scrollTop : 0;
+    const prevScrollLeft = scrollWrap ? scrollWrap.scrollLeft : 0;
+
     tbody.innerHTML = html;
+
+    if (scrollWrap) {
+      scrollWrap.scrollTop = prevScrollTop;
+      scrollWrap.scrollLeft = prevScrollLeft;
+    }
   }
 
   async function exportDocLedgerXlsx() {
@@ -25707,7 +25747,7 @@
     const btnExportXlsx = document.getElementById('btn-doc-export-xlsx');
     const btnPrintA3 = document.getElementById('btn-doc-print-a3');
     if (btnAutoLot) btnAutoLot.addEventListener('click', () => autoMatchDocLedgerLots(true));
-    if (btnSaveDb) btnSaveDb.addEventListener('click', saveDocLedgerToDb);
+    if (btnSaveDb) btnSaveDb.addEventListener('click', () => saveDocLedgerToDb(false));
     if (btnExportXlsx) btnExportXlsx.addEventListener('click', exportDocLedgerXlsx);
     if (btnPrintA3) btnPrintA3.addEventListener('click', printDocLedgerA3);
 
@@ -25796,6 +25836,7 @@
         saveDocLedgerExtras();
         renderDocLedgerTable();
         closeDocSignModal();
+        saveDocLedgerToDb(true);
       });
     }
 
@@ -25811,6 +25852,7 @@
         saveDocLedgerExtras();
         renderDocLedgerTable();
         closeDocSignModal();
+        saveDocLedgerToDb(true);
       });
     }
   }
