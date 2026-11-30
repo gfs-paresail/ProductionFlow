@@ -4079,9 +4079,14 @@
         });
       }
 
-      if (docLedgerDoc && docLedgerDoc.exists && docLedgerDoc.data()?.entries) {
+      if (docLedgerDoc && docLedgerDoc.exists) {
         try {
-          localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(docLedgerDoc.data().entries));
+          const dl = docLedgerDoc.data() || {};
+          const payload = {
+            entries: (dl.entries && typeof dl.entries === 'object') ? dl.entries : {},
+            importedRows: Array.isArray(dl.importedRows) ? dl.importedRows : []
+          };
+          localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(payload));
           if (typeof loadDocLedgerRows === 'function') {
             loadDocLedgerRows();
             if (state.currentTab === 'tab-doc-manage' && typeof renderDocLedgerTable === 'function') {
@@ -7961,7 +7966,7 @@
           idxReceiptDate = cand.findIndex(h => h.includes('접수일자'));
           idxReceiptNo = cand.findIndex(h => h.includes('접수번호'));
           idxItem = cand.findIndex(h => h === '품목' || h.includes('품목'));
-          idxInspectDate = cand.findIndex(h => h.includes('검사예정일'));
+          idxInspectDate = cand.findIndex(h => h.includes('검사예정일') || h.includes('수검희망일') || h.includes('수검일자'));
           idxQty = cand.findIndex(h => h === '수량' || h.includes('수량'));
           idxSupply = cand.findIndex(h => h.includes('공급가액'));
           idxVat = cand.findIndex(h => h.includes('부가세'));
@@ -25110,11 +25115,22 @@
   }
 
   // ============================================
-  // 문서관리(가칭) - 합격표시관리대장 테스트 모듈
+  // 문서관리(가칭) - 합격표시관리대장 (22열 재설계)
   // ============================================
   let docLedgerRows = [];
-  let docSignTarget = null; // { rowIdx, field: 'receiverSign' | 'confirmerSign' }
+  let docSignTarget = null; // { rowKey, field }
   let docSignHasStroke = false;
+  let docLedgerYear = String(new Date().getFullYear());
+  let docLedgerReqDate = 'ALL';
+  let docLedgerSearch = '';
+
+  const DOC_SIGN_LABELS = {
+    receiptSign: '수령확인 > 확인',
+    handoverSign: '증지불출 > 인계확인',
+    takeoverSign: '증지불출 > 인수확인',
+    attachSign: '합격표시 부착확인',
+    returnSign: '반납 > 확인'
+  };
 
   function escapeDocHtml(v) {
     return String(v ?? '')
@@ -25133,18 +25149,60 @@
     const s = String(val ?? '').replace(/,/g, '').trim();
     const m = s.match(/^(\d+)\s*[-~]\s*(\d+)$/);
     if (m) {
-      return { from: Number(m[1]), to: Number(m[2]), raw: `${m[1]}-${m[2]}` };
+      return { from: Number(m[1]), to: Number(m[2]) };
     }
     const single = s.match(/^(\d+)$/);
     if (single) {
-      return { from: Number(single[1]), to: Number(single[1]), raw: `${single[1]}-${single[1]}` };
+      return { from: Number(single[1]), to: Number(single[1]) };
     }
     return null;
   }
 
-  function buildDocLotLookup() {
+  function getDocRowKey(row) {
+    return String(row.receiptNo || `${row.formatNo || ''}_${row.mfgNo || ''}_${row.no || ''}`).trim();
+  }
+
+  function normalizeShortDocDate(val) {
+    const s = String(val ?? '').trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const yr = String(new Date().getFullYear());
+
+    let m = s.match(/^(\d{1,2})\s*[-./]\s*(\d{1,2})$/);
+    if (m) {
+      const mm = String(Math.min(12, Math.max(1, Number(m[1])))).padStart(2, '0');
+      const dd = String(Math.min(31, Math.max(1, Number(m[2])))).padStart(2, '0');
+      return `${yr}-${mm}-${dd}`;
+    }
+
+    m = s.match(/^(\d{2})(\d{2})$/);
+    if (m) {
+      const mm = String(Math.min(12, Math.max(1, Number(m[1])))).padStart(2, '0');
+      const dd = String(Math.min(31, Math.max(1, Number(m[2])))).padStart(2, '0');
+      return `${yr}-${mm}-${dd}`;
+    }
+
+    m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m) {
+      return `${m[1]}-${m[2]}-${m[3]}`;
+    }
+
+    return s;
+  }
+
+  function buildDocCertLookup() {
     const exactMap = new Map();
     const byFormat = new Map();
+    const masterByFormat = new Map();
+
+    (Array.isArray(state.certMasterItems) ? state.certMasterItems : []).forEach(m => {
+      const fmt = normalizeDocFormatNo(m?.formatNo);
+      if (!fmt || fmt === '-') return;
+      if (!masterByFormat.has(fmt)) {
+        masterByFormat.set(fmt, { name: String(m.name || '').trim(), spec: String(m.spec || '').trim() });
+      }
+    });
+
     const sources = [
       ...(Array.isArray(state.certSavedRows) ? state.certSavedRows : []),
       ...(Array.isArray(state.qualityRows) ? state.qualityRows : []),
@@ -25154,9 +25212,11 @@
     sources.forEach(src => {
       if (!src) return;
       const fmt = normalizeDocFormatNo(src.formatNo);
-      const lot = String(src.lotNo ?? '').trim();
-      if (!fmt || !lot) return;
+      if (!fmt) return;
 
+      const lot = String(src.lotNo ?? '').trim();
+      const spec = String(src.spec ?? '').trim();
+      const name = String(src.name ?? '').trim();
       const fromStr = String(src.from ?? '').replace(/,/g, '').trim();
       const toStr = String(src.to ?? '').replace(/,/g, '').trim();
       if (!fromStr && !toStr) return;
@@ -25165,49 +25225,65 @@
       const toNum = Number(toStr || fromStr);
       if (!Number.isFinite(fromNum) || !Number.isFinite(toNum)) return;
 
+      const info = { from: fromNum, to: toNum, lot, spec, name };
       const key = `${fmt}__${fromNum}-${toNum}`;
-      if (!exactMap.has(key)) exactMap.set(key, lot);
+      if (!exactMap.has(key)) {
+        exactMap.set(key, info);
+      } else {
+        const prev = exactMap.get(key);
+        if (!prev.lot && lot) prev.lot = lot;
+        if (!prev.spec && spec) prev.spec = spec;
+        if (!prev.name && name) prev.name = name;
+      }
 
       if (!byFormat.has(fmt)) byFormat.set(fmt, []);
-      byFormat.get(fmt).push({ from: fromNum, to: toNum, lot });
+      byFormat.get(fmt).push(info);
     });
 
-    return { exactMap, byFormat };
+    return { exactMap, byFormat, masterByFormat };
   }
 
-  function autoMatchDocLedgerLots(showFeedback = false) {
+  function autoMatchDocLedgerCertInfo(showFeedback = false) {
     if (!docLedgerRows.length) loadDocLedgerRows();
-    const { exactMap, byFormat } = buildDocLotLookup();
-    let newlyMatched = 0;
+    const { exactMap, byFormat, masterByFormat } = buildDocCertLookup();
+    let newlyMatchedLot = 0;
 
     docLedgerRows.forEach(row => {
-      if (row.lotManual && row.lotNo) return;
       const fmt = normalizeDocFormatNo(row.formatNo);
       const range = parseDocMfgRange(row.mfgNo);
-      if (!fmt || !range) return;
+      let matched = null;
 
-      let matchedLot = exactMap.get(`${fmt}__${range.from}-${range.to}`) || '';
-      if (!matchedLot && byFormat.has(fmt)) {
-        const candidates = byFormat.get(fmt);
-        const found = candidates.find(c => c.from <= range.from && c.to >= range.to)
-          || candidates.find(c => Math.max(c.from, range.from) <= Math.min(c.to, range.to));
-        if (found) matchedLot = found.lot;
+      if (fmt && range) {
+        matched = exactMap.get(`${fmt}__${range.from}-${range.to}`) || null;
+        if (!matched && byFormat.has(fmt)) {
+          const candidates = byFormat.get(fmt);
+          matched = candidates.find(c => c.from <= range.from && c.to >= range.to)
+            || candidates.find(c => Math.max(c.from, range.from) <= Math.min(c.to, range.to))
+            || null;
+        }
       }
 
-      if (matchedLot && row.lotNo !== matchedLot) {
-        row.lotNo = matchedLot;
-        row.lotAuto = true;
-        newlyMatched++;
-      } else if (matchedLot) {
-        row.lotAuto = true;
+      const masterFallback = fmt ? masterByFormat.get(fmt) : null;
+      row.matchedSpec = (matched && matched.spec) || (masterFallback && masterFallback.spec) || '';
+      row.matchedName = (matched && matched.name) || (masterFallback && masterFallback.name) || row.item || '';
+
+      if (matched && matched.lot && !(row.lotManual && row.lotNo)) {
+        if (row.lotNo !== matched.lot) {
+          row.lotNo = matched.lot;
+          row.lotAuto = true;
+          newlyMatchedLot++;
+        } else {
+          row.lotAuto = true;
+        }
       }
     });
 
-    if (newlyMatched > 0) saveDocLedgerExtras();
+    if (newlyMatchedLot > 0) saveDocLedgerExtras();
     renderDocLedgerTable(true);
     if (showFeedback) {
-      const totalMatched = docLedgerRows.filter(r => String(r.lotNo || '').trim()).length;
-      showToast(`로트번호 자동 매칭 완료: 전체 ${totalMatched}건 매칭 (신규 ${newlyMatched}건)`);
+      const totalLot = docLedgerRows.filter(r => String(r.lotNo || '').trim()).length;
+      const totalSpec = docLedgerRows.filter(r => String(r.matchedSpec || '').trim()).length;
+      showToast(`자동 매칭 완료: 로트 ${totalLot}건 (신규 ${newlyMatchedLot}건) · 규격 ${totalSpec}건`);
     }
   }
 
@@ -25215,50 +25291,130 @@
     const baseRows = (window.PMS_DOC_LEDGER_DEFAULTS && Array.isArray(window.PMS_DOC_LEDGER_DEFAULTS.PASS_LEDGER_ROWS))
       ? window.PMS_DOC_LEDGER_DEFAULTS.PASS_LEDGER_ROWS
       : [];
-    let savedMap = {};
+
+    let savedPayload = {};
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.DOC_PASS_LEDGER);
-      if (raw) savedMap = JSON.parse(raw) || {};
+      if (raw) savedPayload = JSON.parse(raw) || {};
     } catch (e) { /* ignore */ }
 
-    docLedgerRows = baseRows.map(r => {
-      const extra = savedMap[String(r.no)] || {};
+    const entriesMap = (savedPayload && savedPayload.entries && typeof savedPayload.entries === 'object')
+      ? savedPayload.entries
+      : (savedPayload && typeof savedPayload === 'object' && !savedPayload.importedRows ? savedPayload : {});
+    const importedRows = Array.isArray(savedPayload.importedRows) ? savedPayload.importedRows : [];
+
+    const rowMap = new Map();
+    baseRows.forEach(r => {
+      const k = getDocRowKey(r);
+      rowMap.set(k, { ...r });
+    });
+    importedRows.forEach(r => {
+      if (!r) return;
+      const k = getDocRowKey(r);
+      if (rowMap.has(k)) {
+        const prev = rowMap.get(k);
+        rowMap.set(k, {
+          ...prev,
+          ...r,
+          passNo: r.passNo || prev.passNo || ''
+        });
+      } else {
+        rowMap.set(k, { ...r });
+      }
+    });
+
+    docLedgerRows = Array.from(rowMap.values()).map((r, i) => {
+      const k = getDocRowKey(r);
+      const extra = entriesMap[k] || entriesMap[String(r.no)] || {};
       return {
-        ...r,
+        no: r.no || (i + 1),
+        reqDate: r.reqDate || '',
+        item: r.item || '',
+        formatNo: r.formatNo || '',
+        receiptNo: r.receiptNo || '',
+        inspectDate: r.inspectDate || '',
+        passNo: r.passNo || '',
+        qty: Number(r.qty) || 0,
+        mfgNo: r.mfgNo || '',
         lotNo: extra.lotNo ?? (r.lotNo || ''),
         lotManual: !!extra.lotManual,
         lotAuto: !!extra.lotAuto,
-        receiveDate: extra.receiveDate ?? (r.receiveDate || ''),
-        receiveQty: extra.receiveQty ?? (r.receiveQty ?? ''),
-        receiverSign: extra.receiverSign ?? '',
-        confirmerSign: extra.confirmerSign ?? ''
+        matchedSpec: '',
+        matchedName: r.item || '',
+        receiptDate: extra.receiptDate ?? '',
+        receiptSign: extra.receiptSign ?? '',
+        issueDate: extra.issueDate ?? '',
+        issueQty: extra.issueQty ?? '',
+        handoverSign: extra.handoverSign ?? '',
+        takeoverSign: extra.takeoverSign ?? '',
+        attachSign: extra.attachSign ?? '',
+        returnDate: extra.returnDate ?? '',
+        returnQty: extra.returnQty ?? '',
+        returnSign: extra.returnSign ?? '',
+        returnReason: extra.returnReason ?? '',
+        _fromKfiUpload: !!r._fromKfiUpload
       };
     });
   }
 
-  function buildDocLedgerExtraMap() {
-    const map = {};
+  function buildDocLedgerPayload() {
+    const entries = {};
+    const importedRows = [];
+    const baseKeySet = new Set(
+      ((window.PMS_DOC_LEDGER_DEFAULTS && Array.isArray(window.PMS_DOC_LEDGER_DEFAULTS.PASS_LEDGER_ROWS))
+        ? window.PMS_DOC_LEDGER_DEFAULTS.PASS_LEDGER_ROWS
+        : []
+      ).map(r => getDocRowKey(r))
+    );
+
     docLedgerRows.forEach(r => {
-      if (r.lotNo || r.lotManual || r.receiveDate || r.receiveQty !== '' || r.receiverSign || r.confirmerSign) {
-        map[String(r.no)] = {
+      const k = getDocRowKey(r);
+      if (
+        r.lotNo || r.lotManual || r.receiptDate || r.receiptSign ||
+        r.issueDate || r.issueQty !== '' || r.handoverSign || r.takeoverSign ||
+        r.attachSign || r.returnDate || r.returnQty !== '' || r.returnSign || r.returnReason
+      ) {
+        entries[k] = {
           lotNo: r.lotNo || '',
           lotManual: !!r.lotManual,
           lotAuto: !!r.lotAuto,
-          receiveDate: r.receiveDate || '',
-          receiveQty: r.receiveQty ?? '',
-          receiverSign: r.receiverSign || '',
-          confirmerSign: r.confirmerSign || ''
+          receiptDate: r.receiptDate || '',
+          receiptSign: r.receiptSign || '',
+          issueDate: r.issueDate || '',
+          issueQty: r.issueQty ?? '',
+          handoverSign: r.handoverSign || '',
+          takeoverSign: r.takeoverSign || '',
+          attachSign: r.attachSign || '',
+          returnDate: r.returnDate || '',
+          returnQty: r.returnQty ?? '',
+          returnSign: r.returnSign || '',
+          returnReason: r.returnReason || ''
         };
       }
+      if (!baseKeySet.has(k) || r._fromKfiUpload) {
+        importedRows.push({
+          no: r.no,
+          reqDate: r.reqDate,
+          item: r.item,
+          formatNo: r.formatNo,
+          receiptNo: r.receiptNo,
+          inspectDate: r.inspectDate,
+          passNo: r.passNo,
+          qty: r.qty,
+          mfgNo: r.mfgNo,
+          _fromKfiUpload: !!r._fromKfiUpload
+        });
+      }
     });
-    return map;
+
+    return { entries, importedRows };
   }
 
   function saveDocLedgerExtras() {
     try {
-      localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(buildDocLedgerExtraMap()));
+      localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(buildDocLedgerPayload()));
     } catch (e) {
-      console.error('합격표시관리대장 테스트 저장 실패:', e);
+      console.error('합격표시관리대장 로컬 저장 실패:', e);
     }
   }
 
@@ -25272,9 +25428,12 @@
           if (!snap.exists) return;
           if (snap.metadata && snap.metadata.hasPendingWrites) return;
           const data = snap.data() || {};
-          if (!data.entries || typeof data.entries !== 'object') return;
+          const payload = {
+            entries: (data.entries && typeof data.entries === 'object') ? data.entries : {},
+            importedRows: Array.isArray(data.importedRows) ? data.importedRows : []
+          };
 
-          const nextJson = JSON.stringify(data.entries);
+          const nextJson = JSON.stringify(payload);
           const prevJson = localStorage.getItem(STORAGE_KEYS.DOC_PASS_LEDGER) || '';
           if (nextJson === prevJson) return;
 
@@ -25295,7 +25454,10 @@
   async function saveDocLedgerToDb(silent = false) {
     if (isGuestReadOnly(!silent)) return;
     if (!docLedgerRows.length) loadDocLedgerRows();
-    saveDocLedgerExtras();
+    const payload = buildDocLedgerPayload();
+    try {
+      localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(payload));
+    } catch (e) { /* ignore */ }
 
     if (!isFirestoreActive || !db) {
       if (!silent) showToast('로컬에 저장되었습니다 (오프라인 모드)');
@@ -25306,7 +25468,8 @@
     if (btn && !silent) btn.disabled = true;
     try {
       await db.collection('pms_metadata').doc('doc_pass_ledger').set({
-        entries: buildDocLedgerExtraMap(),
+        entries: payload.entries,
+        importedRows: payload.importedRows,
         updatedAt: new Date().toISOString(),
         updatedBy: state.currentUser ? `${state.currentUser.name}(${state.currentUser.loginId})` : ''
       });
@@ -25319,6 +25482,69 @@
     }
   }
 
+  function populateDocLedgerYearSelect() {
+    const sel = document.getElementById('doc-ledger-year');
+    if (!sel) return;
+    const years = new Set([String(new Date().getFullYear())]);
+    docLedgerRows.forEach(r => {
+      const m = String(r.reqDate || r.inspectDate || '').match(/^(\d{4})/);
+      if (m) years.add(m[1]);
+    });
+    const sortedYears = Array.from(years).sort((a, b) => b.localeCompare(a));
+    if (docLedgerYear !== 'ALL' && !years.has(docLedgerYear)) {
+      docLedgerYear = sortedYears[0] || 'ALL';
+    }
+    sel.innerHTML = `<option value="ALL">전체 연도</option>` +
+      sortedYears.map(y => `<option value="${y}">${y}년</option>`).join('');
+    sel.value = docLedgerYear;
+  }
+
+  function populateDocLedgerReqDateSelect() {
+    const sel = document.getElementById('doc-ledger-reqdate');
+    if (!sel) return;
+    const dateCounts = new Map();
+    docLedgerRows.forEach(r => {
+      const d = String(r.reqDate || '').trim();
+      if (!d) return;
+      if (docLedgerYear && docLedgerYear !== 'ALL' && !d.startsWith(docLedgerYear)) return;
+      dateCounts.set(d, (dateCounts.get(d) || 0) + 1);
+    });
+    const sortedDates = Array.from(dateCounts.keys()).sort((a, b) => b.localeCompare(a));
+    if (docLedgerReqDate !== 'ALL' && !dateCounts.has(docLedgerReqDate)) {
+      docLedgerReqDate = 'ALL';
+    }
+    sel.innerHTML = `<option value="ALL">전체 신청일</option>` +
+      sortedDates.map(d => `<option value="${escapeDocHtml(d)}">${escapeDocHtml(d)} (${dateCounts.get(d)})</option>`).join('');
+    sel.value = docLedgerReqDate;
+  }
+
+  function getFilteredDocLedgerRows() {
+    const kw = String(docLedgerSearch || '').trim().toLowerCase();
+    return docLedgerRows.filter(r => {
+      if (docLedgerYear && docLedgerYear !== 'ALL') {
+        const y = String(r.reqDate || r.inspectDate || '').slice(0, 4);
+        if (y && y !== docLedgerYear) return false;
+      }
+      if (docLedgerReqDate && docLedgerReqDate !== 'ALL') {
+        if (String(r.reqDate || '').trim() !== docLedgerReqDate) return false;
+      }
+      if (!kw) return true;
+      const hay = [
+        r.no, r.reqDate, r.item, r.matchedName, r.matchedSpec,
+        r.formatNo, r.receiptNo, r.inspectDate, r.lotNo,
+        r.passNo, r.mfgNo, r.returnReason
+      ].join(' ').toLowerCase();
+      return hay.includes(kw);
+    });
+  }
+
+  function calcDocRemainQty(row) {
+    if (row.issueQty === '' || row.issueQty === null || row.issueQty === undefined) return '';
+    const total = Number(row.qty) || 0;
+    const issued = Number(row.issueQty) || 0;
+    return Math.max(0, total - issued);
+  }
+
   function renderDocLedgerTable(skipAutoMatch = false) {
     const tbody = document.getElementById('doc-ledger-tbody');
     const countEl = document.getElementById('doc-ledger-count');
@@ -25326,53 +25552,87 @@
     if (!tbody) return;
     if (!docLedgerRows.length) loadDocLedgerRows();
     if (!skipAutoMatch) {
-      autoMatchDocLedgerLots(false);
+      autoMatchDocLedgerCertInfo(false);
       return;
     }
 
-    if (countEl) countEl.textContent = docLedgerRows.length.toLocaleString();
+    populateDocLedgerYearSelect();
+    populateDocLedgerReqDateSelect();
+    const filtered = getFilteredDocLedgerRows();
+
+    if (countEl) countEl.textContent = filtered.length.toLocaleString();
     if (matchedEl) {
-      const matchedCount = docLedgerRows.filter(r => String(r.lotNo || '').trim()).length;
+      const matchedCount = filtered.filter(r => String(r.lotNo || '').trim()).length;
       matchedEl.textContent = matchedCount.toLocaleString();
     }
 
-    const html = docLedgerRows.map((row, idx) => {
+    const renderSignBtn = (rowKey, field, val, label) => {
+      const inner = val ? `<img src="${val}" alt="${label}">` : '서명';
+      return `<button type="button" class="doc-sign-btn ${val ? 'is-signed' : ''}" data-sign-field="${field}" data-doc-key="${escapeDocHtml(rowKey)}" title="클릭하여 ${label} 전자서명">${inner}</button>`;
+    };
+
+    const html = filtered.map((row) => {
+      const rowKey = getDocRowKey(row);
       const qtyText = Number.isFinite(Number(row.qty)) ? Number(row.qty).toLocaleString() : escapeDocHtml(row.qty);
-      const recvSignHtml = row.receiverSign
-        ? `<img src="${row.receiverSign}" alt="수령인 서명">`
-        : '서명';
-      const confSignHtml = row.confirmerSign
-        ? `<img src="${row.confirmerSign}" alt="확인자 서명">`
-        : '서명';
+      const remain = calcDocRemainQty(row);
+      const remainText = remain === '' ? '' : Number(remain).toLocaleString();
       const lotAutoCls = (row.lotAuto && !row.lotManual && row.lotNo) ? 'is-lot-auto' : '';
 
       return `
-        <tr data-doc-idx="${idx}">
-          <td class="text-center">${escapeDocHtml(row.no)}</td>
-          <td>${escapeDocHtml(row.applyType)}</td>
-          <td class="text-center">${escapeDocHtml(row.applyNo)}</td>
-          <td class="text-center">${escapeDocHtml(row.reqDate)}</td>
-          <td class="text-center">${escapeDocHtml(row.inspectDate)}</td>
-          <td class="text-center">${escapeDocHtml(row.receiptDate)}</td>
-          <td>${escapeDocHtml(row.item)}</td>
+        <tr data-doc-key="${escapeDocHtml(rowKey)}">
+          <td class="text-center doc-sticky-col doc-sticky-c1">${escapeDocHtml(row.no)}</td>
+          <td class="text-center doc-sticky-col doc-sticky-c2">${escapeDocHtml(row.reqDate)}</td>
+          <td class="doc-sticky-col doc-sticky-c3 doc-sticky-end">${escapeDocHtml(row.item)}</td>
           <td class="text-center">${escapeDocHtml(row.formatNo)}</td>
+          <td class="text-center">${escapeDocHtml(row.receiptNo)}</td>
+          <td class="text-center">${escapeDocHtml(row.inspectDate)}</td>
+          <td>
+            <input type="text" class="doc-ledger-input text-center ${lotAutoCls}" data-doc-field="lotNo" data-doc-key="${escapeDocHtml(rowKey)}" value="${escapeDocHtml(row.lotNo)}">
+          </td>
+          <td class="text-center doc-ledger-passno">${escapeDocHtml(row.passNo)}</td>
           <td class="text-right">${qtyText}</td>
           <td class="text-center">${escapeDocHtml(row.mfgNo)}</td>
-          <td class="text-center doc-ledger-passno">${escapeDocHtml(row.passNo)}</td>
+
+          <!-- 수령확인 -->
           <td class="doc-col-divider">
-            <input type="text" class="doc-ledger-input ${lotAutoCls}" data-doc-field="lotNo" data-doc-idx="${idx}" value="${escapeDocHtml(row.lotNo)}" placeholder="로트번호">
-          </td>
-          <td>
-            <input type="date" class="doc-ledger-input" data-doc-field="receiveDate" data-doc-idx="${idx}" value="${escapeDocHtml(row.receiveDate)}">
-          </td>
-          <td>
-            <input type="number" class="doc-ledger-input text-right" data-doc-field="receiveQty" data-doc-idx="${idx}" value="${escapeDocHtml(row.receiveQty)}" min="0" placeholder="0">
+            <input type="text" class="doc-ledger-input text-center doc-date-input" data-doc-field="receiptDate" data-doc-key="${escapeDocHtml(rowKey)}" value="${escapeDocHtml(row.receiptDate)}">
           </td>
           <td class="doc-sign-cell">
-            <button type="button" class="doc-sign-btn ${row.receiverSign ? 'is-signed' : ''}" data-sign-field="receiverSign" data-doc-idx="${idx}" title="클릭하여 수령인 전자서명">${recvSignHtml}</button>
+            ${renderSignBtn(rowKey, 'receiptSign', row.receiptSign, '수령확인')}
+          </td>
+
+          <!-- 증지불출 -->
+          <td class="doc-col-divider">
+            <input type="text" class="doc-ledger-input text-center doc-date-input" data-doc-field="issueDate" data-doc-key="${escapeDocHtml(rowKey)}" value="${escapeDocHtml(row.issueDate)}">
+          </td>
+          <td>
+            <input type="text" inputmode="numeric" class="doc-ledger-input text-right doc-qty-input" data-doc-field="issueQty" data-doc-key="${escapeDocHtml(rowKey)}" value="${escapeDocHtml(row.issueQty)}">
+          </td>
+          <td class="text-right doc-remain-cell">${remainText}</td>
+          <td class="doc-sign-cell">
+            ${renderSignBtn(rowKey, 'handoverSign', row.handoverSign, '인계확인')}
           </td>
           <td class="doc-sign-cell">
-            <button type="button" class="doc-sign-btn ${row.confirmerSign ? 'is-signed' : ''}" data-sign-field="confirmerSign" data-doc-idx="${idx}" title="클릭하여 확인자 전자서명">${confSignHtml}</button>
+            ${renderSignBtn(rowKey, 'takeoverSign', row.takeoverSign, '인수확인')}
+          </td>
+
+          <!-- 합격표시 부착확인 -->
+          <td class="doc-col-divider doc-sign-cell">
+            ${renderSignBtn(rowKey, 'attachSign', row.attachSign, '합격표시 부착확인')}
+          </td>
+
+          <!-- 반납 -->
+          <td class="doc-col-divider">
+            <input type="text" class="doc-ledger-input text-center doc-date-input" data-doc-field="returnDate" data-doc-key="${escapeDocHtml(rowKey)}" value="${escapeDocHtml(row.returnDate)}">
+          </td>
+          <td>
+            <input type="text" inputmode="numeric" class="doc-ledger-input text-right doc-qty-input" data-doc-field="returnQty" data-doc-key="${escapeDocHtml(rowKey)}" value="${escapeDocHtml(row.returnQty)}">
+          </td>
+          <td class="doc-sign-cell">
+            ${renderSignBtn(rowKey, 'returnSign', row.returnSign, '반납확인')}
+          </td>
+          <td>
+            <input type="text" class="doc-ledger-input" data-doc-field="returnReason" data-doc-key="${escapeDocHtml(rowKey)}" value="${escapeDocHtml(row.returnReason)}">
           </td>
         </tr>
       `;
@@ -25382,7 +25642,7 @@
     const prevScrollTop = scrollWrap ? scrollWrap.scrollTop : 0;
     const prevScrollLeft = scrollWrap ? scrollWrap.scrollLeft : 0;
 
-    tbody.innerHTML = html;
+    tbody.innerHTML = html || '<tr><td colspan="22" class="text-center" style="padding:24px; color:var(--text-sub);">조회된 데이터가 없습니다.</td></tr>';
 
     if (scrollWrap) {
       scrollWrap.scrollTop = prevScrollTop;
@@ -25390,16 +25650,142 @@
     }
   }
 
+  async function handleDocKfiExcelUpload(e) {
+    const file = e.target && e.target.files ? e.target.files[0] : null;
+    if (!file) return;
+    try {
+      let rows = [];
+      if (window.XLSXEngine && typeof window.XLSXEngine.parseSpreadsheetFile === 'function') {
+        const parsed = await window.XLSXEngine.parseSpreadsheetFile(file);
+        rows = parsed && Array.isArray(parsed.data) ? parsed.data : [];
+      } else {
+        const text = await readFileAsTextOrArray(file);
+        rows = parseCsvOrSpreadsheet(text, file.name);
+      }
+
+      if (rows.length < 2) {
+        alert('유효한 검사신청목록 데이터가 없습니다.');
+        e.target.value = '';
+        return;
+      }
+
+      let headerRowIdx = -1;
+      let idxReqDate = -1, idxItem = -1, idxFormat = -1, idxReceiptNo = -1,
+          idxInspectDate = -1, idxPass = -1, idxQty = -1, idxMfg = -1, idxApplyNo = -1;
+
+      for (let rIdx = 0; rIdx < Math.min(rows.length, 30); rIdx++) {
+        const cand = (rows[rIdx] || []).map(h => String(h ?? '').replace(/\s+/g, '').trim());
+        const fIdx = cand.findIndex(h => h.includes('인증번호') || h.includes('형식번호'));
+        const mIdx = cand.findIndex(h => h.includes('제조번호'));
+        const rNoIdx = cand.findIndex(h => h.includes('접수번호'));
+        if (fIdx >= 0 && (mIdx >= 0 || rNoIdx >= 0)) {
+          headerRowIdx = rIdx;
+          idxFormat = fIdx;
+          idxMfg = mIdx;
+          idxReceiptNo = rNoIdx;
+          idxApplyNo = cand.findIndex(h => h.includes('신청번호'));
+          idxReqDate = cand.findIndex(h => h.includes('신청일자'));
+          idxItem = cand.findIndex(h => h === '품목' || h.includes('품목'));
+          idxInspectDate = cand.findIndex(h => h.includes('수검희망일') || h.includes('수검일자') || h.includes('검사예정일'));
+          idxPass = cand.findIndex(h => h.includes('합격표시번호'));
+          idxQty = cand.findIndex(h => h === '수량' || h.includes('수량'));
+          break;
+        }
+      }
+
+      if (headerRowIdx < 0) {
+        alert('검사신청목록 헤더(형식번호/인증번호, 제조번호/접수번호)를 찾을 수 없습니다.');
+        e.target.value = '';
+        return;
+      }
+
+      if (!docLedgerRows.length) loadDocLedgerRows();
+      const rowMap = new Map();
+      docLedgerRows.forEach(r => rowMap.set(getDocRowKey(r), r));
+
+      let addedCount = 0;
+      let updatedCount = 0;
+
+      for (let i = headerRowIdx + 1; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r || r.length === 0) continue;
+        const formatNo = idxFormat >= 0 ? String(r[idxFormat] ?? '').trim() : '';
+        let mfgNo = idxMfg >= 0 ? String(r[idxMfg] ?? '').replace(/\s+/g, ' ').trim() : '';
+        const rm = mfgNo.match(/^(\d+)\s*[-~]\s*(\d+)$/);
+        if (rm) mfgNo = `${rm[1]} - ${rm[2]}`;
+
+        const receiptNo = idxReceiptNo >= 0 ? String(r[idxReceiptNo] ?? '').trim() : (idxApplyNo >= 0 ? String(r[idxApplyNo] ?? '').trim() : '');
+        if (!formatNo && !receiptNo) continue;
+
+        const reqDate = idxReqDate >= 0 ? normalizeShortDocDate(r[idxReqDate]) : '';
+        const item = idxItem >= 0 ? String(r[idxItem] ?? '').trim() : '';
+        const inspectDate = idxInspectDate >= 0 ? normalizeShortDocDate(r[idxInspectDate]) : '';
+        const passNo = idxPass >= 0
+          ? String(r[idxPass] ?? '').split(/\r?\n+/).map(s => s.trim()).filter(Boolean).join('\n')
+          : '';
+        const qty = idxQty >= 0 ? (Number(String(r[idxQty] ?? '').replace(/,/g, '').trim()) || 0) : 0;
+
+        const key = receiptNo || `${formatNo}_${mfgNo}_${i}`;
+        if (rowMap.has(key)) {
+          const prev = rowMap.get(key);
+          if (reqDate) prev.reqDate = reqDate;
+          if (item) prev.item = item;
+          if (formatNo) prev.formatNo = formatNo;
+          if (inspectDate) prev.inspectDate = inspectDate;
+          if (passNo) prev.passNo = passNo;
+          if (qty) prev.qty = qty;
+          if (mfgNo) prev.mfgNo = mfgNo;
+          prev._fromKfiUpload = true;
+          updatedCount++;
+        } else {
+          rowMap.set(key, {
+            no: rowMap.size + 1,
+            reqDate,
+            item,
+            formatNo,
+            receiptNo: key,
+            inspectDate,
+            passNo,
+            qty,
+            mfgNo,
+            lotNo: '',
+            lotManual: false,
+            lotAuto: false,
+            matchedSpec: '',
+            matchedName: item,
+            receiptDate: '',
+            receiptSign: '',
+            issueDate: '',
+            issueQty: '',
+            handoverSign: '',
+            takeoverSign: '',
+            attachSign: '',
+            returnDate: '',
+            returnQty: '',
+            returnSign: '',
+            returnReason: '',
+            _fromKfiUpload: true
+          });
+          addedCount++;
+        }
+      }
+
+      docLedgerRows = Array.from(rowMap.values()).map((r, idx) => ({ ...r, no: idx + 1 }));
+      saveDocLedgerExtras();
+      autoMatchDocLedgerCertInfo(false);
+      showToast(`검사신청목록 반영 완료 (신규 ${addedCount}건, 갱신 ${updatedCount}건)`);
+    } catch (err) {
+      console.error('문서관리 검사신청목록 엑셀 첨부 오류:', err);
+      alert('엑셀 파일 파싱에 실패했습니다.');
+    }
+    e.target.value = '';
+  }
+
   async function exportDocLedgerXlsx() {
     if (!docLedgerRows.length) loadDocLedgerRows();
-    autoMatchDocLedgerLots(false);
-
+    autoMatchDocLedgerCertInfo(false);
+    const filtered = getFilteredDocLedgerRows();
     const today = new Date().toISOString().slice(0, 10);
-    const headers = [
-      'NO', '신청구분', '신청번호', '접수일자', '수검일자', '접수일자',
-      '품목', '형식번호', '수량', '제조번호', '합격표시번호',
-      '로트번호', '수령일자', '수량', '수령인', '확인자'
-    ];
 
     if (window.ExcelJS && typeof window.ExcelJS.Workbook === 'function') {
       try {
@@ -25408,105 +25794,131 @@
           pageSetup: { paperSize: 8, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
         });
 
-        const colWidthsPx = [48, 145, 96, 88, 88, 88, 155, 86, 68, 118, 170, 105, 96, 72, 92, 92];
+        const colWidthsPx = [40, 82, 130, 80, 76, 82, 92, 150, 58, 105, 82, 82, 82, 66, 66, 82, 82, 86, 82, 62, 82, 120];
         ws.columns = colWidthsPx.map(px => ({ width: Math.round((px / 7) * 10) / 10 }));
 
-        // 제목 행
-        ws.mergeCells('A1:P1');
+        ws.mergeCells('A1:V1');
         const titleCell = ws.getCell('A1');
         titleCell.value = '합 격 표 시 관 리 대 장';
         titleCell.font = { name: '맑은 고딕', size: 16, bold: true };
         titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
         ws.getRow(1).height = 30;
 
-        // 메타 행
-        ws.mergeCells('A2:P2');
+        ws.mergeCells('A2:V2');
         const metaCell = ws.getCell('A2');
-        metaCell.value = `출력일자: ${today}   |   총 ${docLedgerRows.length}건`;
+        metaCell.value = `조회연도: ${docLedgerYear === 'ALL' ? '전체' : docLedgerYear + '년'}   |   출력일자: ${today}   |   총 ${filtered.length}건`;
         metaCell.font = { name: '맑은 고딕', size: 10, bold: true, color: { argb: 'FF475569' } };
         metaCell.alignment = { horizontal: 'right', vertical: 'middle' };
         ws.getRow(2).height = 20;
 
-        // 헤더 행
-        const headerRow = ws.addRow(headers);
-        headerRow.height = 24;
-        headerRow.eachCell((cell, colNumber) => {
-          cell.font = { name: '맑은 고딕', size: 10, bold: true, color: { argb: 'FF0F172A' } };
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-          cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-          cell.border = {
-            top: { style: 'medium', color: { argb: 'FF334155' } },
-            bottom: { style: 'medium', color: { argb: 'FF334155' } },
-            left: { style: colNumber === 12 ? 'medium' : 'thin', color: { argb: colNumber === 12 ? 'FF334155' : 'FFCBD5E1' } },
-            right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
-          };
+        const hRow1 = ws.addRow([
+          'NO', '신청일자', '품목', '형식번호', '접수번호', '수검일자', '로트번호', '합격표시번호', '수량', '제조번호',
+          '수령확인', '', '증지불출', '', '', '', '', '합격표시 부착확인', '반납', '', '', ''
+        ]);
+        const hRow2 = ws.addRow([
+          '', '', '', '', '', '', '', '', '', '',
+          '일자', '확인', '불출일', '불출수량', '잔여수량', '인계확인', '인수확인', '', '일자', '수량', '확인', '반납사유'
+        ]);
+        hRow1.height = 22;
+        hRow2.height = 22;
+
+        ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'R'].forEach(col => {
+          ws.mergeCells(`${col}3:${col}4`);
+        });
+        ws.mergeCells('K3:L3');
+        ws.mergeCells('M3:Q3');
+        ws.mergeCells('S3:V3');
+
+        [hRow1, hRow2].forEach(hr => {
+          hr.eachCell({ includeEmpty: true }, (cell) => {
+            cell.font = { name: '맑은 고딕', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+            cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+            cell.border = {
+              top: { style: 'thin', color: { argb: 'FF64748B' } },
+              bottom: { style: 'thin', color: { argb: 'FF64748B' } },
+              left: { style: 'thin', color: { argb: 'FF64748B' } },
+              right: { style: 'thin', color: { argb: 'FF64748B' } }
+            };
+          });
         });
 
-        // 데이터 행 + 전자서명 이미지 삽입
-        docLedgerRows.forEach((r) => {
+        const signColIdxMap = [
+          { field: 'receiptSign', col: 11 },
+          { field: 'handoverSign', col: 15 },
+          { field: 'takeoverSign', col: 16 },
+          { field: 'attachSign', col: 17 },
+          { field: 'returnSign', col: 20 }
+        ];
+
+        filtered.forEach((r) => {
           const qtyNum = Number(r.qty) || 0;
-          const recvQtyNum = (r.receiveQty !== '' && r.receiveQty !== null && r.receiveQty !== undefined && Number.isFinite(Number(r.receiveQty)))
-            ? Number(r.receiveQty)
-            : '';
+          const issueQtyNum = (r.issueQty !== '' && r.issueQty !== null && r.issueQty !== undefined && Number.isFinite(Number(r.issueQty)))
+            ? Number(r.issueQty) : '';
+          const remainNum = calcDocRemainQty(r);
+          const returnQtyNum = (r.returnQty !== '' && r.returnQty !== null && r.returnQty !== undefined && Number.isFinite(Number(r.returnQty)))
+            ? Number(r.returnQty) : '';
 
           const excelRow = ws.addRow([
             Number(r.no) || r.no,
-            r.applyType || '',
-            r.applyNo || '',
             r.reqDate || '',
-            r.inspectDate || '',
-            r.receiptDate || '',
             r.item || '',
             r.formatNo || '',
+            r.receiptNo || '',
+            r.inspectDate || '',
+            r.lotNo || '',
+            String(r.passNo || ''),
             qtyNum,
             r.mfgNo || '',
-            String(r.passNo || ''),
-            r.lotNo || '',
-            r.receiveDate || '',
-            recvQtyNum,
+            r.receiptDate || '',
             '',
-            ''
+            r.issueDate || '',
+            issueQtyNum,
+            remainNum === '' ? '' : remainNum,
+            '',
+            '',
+            '',
+            r.returnDate || '',
+            returnQtyNum,
+            '',
+            r.returnReason || ''
           ]);
 
           excelRow.height = 28;
           const rowNum = excelRow.number;
 
           excelRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-            cell.font = { name: '맑은 고딕', size: 9.5 };
-            const isLeft = colNumber === 2 || colNumber === 7;
-            const isRight = colNumber === 9 || colNumber === 14;
+            cell.font = { name: '맑은 고딕', size: 9 };
+            const isLeft = colNumber === 3 || colNumber === 22;
+            const isRight = colNumber === 9 || colNumber === 14 || colNumber === 15 || colNumber === 20;
             cell.alignment = {
               horizontal: isLeft ? 'left' : (isRight ? 'right' : 'center'),
               vertical: 'middle',
-              wrapText: colNumber === 11
+              wrapText: colNumber === 8 || colNumber === 22
             };
-            if (colNumber === 9 || (colNumber === 14 && recvQtyNum !== '')) {
+            if (isRight && typeof cell.value === 'number') {
               cell.numFmt = '#,##0';
             }
+            const isDivider = colNumber === 11 || colNumber === 13 || colNumber === 18 || colNumber === 19;
             cell.border = {
               top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
               bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-              left: { style: colNumber === 12 ? 'medium' : 'thin', color: { argb: colNumber === 12 ? 'FF334155' : 'FFCBD5E1' } },
+              left: { style: isDivider ? 'medium' : 'thin', color: { argb: isDivider ? 'FF334155' : 'FFCBD5E1' } },
               right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
             };
           });
 
-          if (r.receiverSign && String(r.receiverSign).startsWith('data:image/')) {
-            const imgId = wb.addImage({ base64: r.receiverSign, extension: 'png' });
-            ws.addImage(imgId, {
-              tl: { col: 14.08, row: rowNum - 1 + 0.08 },
-              ext: { width: 76, height: 26 },
-              editAs: 'oneCell'
-            });
-          }
-          if (r.confirmerSign && String(r.confirmerSign).startsWith('data:image/')) {
-            const imgId = wb.addImage({ base64: r.confirmerSign, extension: 'png' });
-            ws.addImage(imgId, {
-              tl: { col: 15.08, row: rowNum - 1 + 0.08 },
-              ext: { width: 76, height: 26 },
-              editAs: 'oneCell'
-            });
-          }
+          signColIdxMap.forEach(({ field, col }) => {
+            const val = r[field];
+            if (val && String(val).startsWith('data:image/')) {
+              const imgId = wb.addImage({ base64: val, extension: 'png' });
+              ws.addImage(imgId, {
+                tl: { col: col + 0.08, row: rowNum - 1 + 0.08 },
+                ext: { width: 68, height: 24 },
+                editAs: 'oneCell'
+              });
+            }
+          });
         });
 
         const buffer = await wb.xlsx.writeBuffer();
@@ -25526,104 +25938,58 @@
       }
     }
 
-    if (!window.XLSXEngine || typeof window.XLSXEngine.exportMultiSheetWorkbook !== 'function') {
-      alert('엑셀 내보내기 엔진이 로드되지 않았습니다.');
-      return;
-    }
-
-    const sheetRows = [
-      {
-        height: 28,
-        cells: [
-          { v: '합 격 표 시 관 리 대 장', style: 'Title', mergeAcross: 15 }
-        ]
-      },
-      {
-        height: 20,
-        cells: [
-          { v: `출력일자: ${today} / 총 ${docLedgerRows.length}건`, style: 'SubLabel', mergeAcross: 15 }
-        ]
-      },
-      {
-        height: 24,
-        cells: headers.map(h => ({ v: h, style: 'Th' }))
-      }
-    ];
-
-    docLedgerRows.forEach(r => {
-      const recvQtyNum = (r.receiveQty !== '' && r.receiveQty !== null && r.receiveQty !== undefined && Number.isFinite(Number(r.receiveQty)))
-        ? Number(r.receiveQty)
-        : '';
-      sheetRows.push({
-        height: 21,
-        cells: [
-          { v: Number(r.no) || r.no, t: 'Number', style: 'CellCenter' },
-          { v: r.applyType || '', style: 'CellText' },
-          { v: r.applyNo || '', style: 'CellCenter' },
-          { v: r.reqDate || '', style: 'CellCenter' },
-          { v: r.inspectDate || '', style: 'CellCenter' },
-          { v: r.receiptDate || '', style: 'CellCenter' },
-          { v: r.item || '', style: 'CellText' },
-          { v: r.formatNo || '', style: 'CellCenter' },
-          { v: Number(r.qty) || 0, t: 'Number', style: 'CellNum' },
-          { v: r.mfgNo || '', style: 'CellCenter' },
-          { v: String(r.passNo || '').replace(/\n/g, ' / '), style: 'CellCenter' },
-          { v: r.lotNo || '', style: 'CellCenter' },
-          { v: r.receiveDate || '', style: 'CellCenter' },
-          recvQtyNum === '' ? { v: '', style: 'CellNum' } : { v: recvQtyNum, t: 'Number', style: 'CellNum' },
-          { v: r.receiverSign ? '서명완료' : '', style: 'CellCenter' },
-          { v: r.confirmerSign ? '서명완료' : '', style: 'CellCenter' }
-        ]
-      });
-    });
-
-    const colWidths = [42, 130, 88, 82, 82, 82, 145, 78, 64, 108, 155, 95, 86, 68, 72, 72];
-    window.XLSXEngine.exportMultiSheetWorkbook(
-      [{ name: '합격표시관리대장', rows: sheetRows, colWidths }],
-      `합격표시관리대장_${today}.xls`
-    );
+    alert('ExcelJS 라이브러리가 로드되지 않아 .xlsx 이미지 내보내기를 실행할 수 없습니다.');
   }
 
   function printDocLedgerA3() {
     const printArea = document.getElementById('doc-ledger-print-area');
     if (!printArea) return;
     if (!docLedgerRows.length) loadDocLedgerRows();
-    autoMatchDocLedgerLots(false);
+    autoMatchDocLedgerCertInfo(false);
+    const filtered = getFilteredDocLedgerRows();
 
     const nowStr = new Date().toLocaleString('ko-KR');
     const colWidths = [
-      '3%', '9.5%', '6.5%', '5.8%', '5.8%', '5.8%',
-      '10.5%', '5.5%', '4.5%', '7.8%', '10.8%',
-      '6.5%', '6.2%', '4.4%', '3.7%', '3.7%'
+      '2.5%', '4.8%', '7.2%', '4.5%', '4.5%', '4.8%', '5.0%', '7.8%', '3.5%', '5.8%',
+      '4.6%', '4.3%', '4.6%', '3.8%', '3.8%', '4.3%', '4.3%', '4.6%', '4.6%', '3.5%', '4.3%', '7.9%'
     ];
-
     const colgroupHtml = colWidths.map(w => `<col style="width:${w};">`).join('');
-    const rowsHtml = docLedgerRows.map(row => {
+
+    const imgOrEmpty = (v) => v ? `<img class="doc-print-sign-img" src="${v}" alt="서명">` : '';
+
+    const rowsHtml = filtered.map(row => {
       const qtyText = Number.isFinite(Number(row.qty)) ? Number(row.qty).toLocaleString() : escapeDocHtml(row.qty);
-      const recvQtyText = (row.receiveQty !== '' && row.receiveQty !== null && row.receiveQty !== undefined && Number.isFinite(Number(row.receiveQty)))
-        ? Number(row.receiveQty).toLocaleString()
-        : '';
-      const recvSign = row.receiverSign ? `<img class="doc-print-sign-img" src="${row.receiverSign}" alt="수령인">` : '';
-      const confSign = row.confirmerSign ? `<img class="doc-print-sign-img" src="${row.confirmerSign}" alt="확인자">` : '';
+      const issueQtyText = (row.issueQty !== '' && row.issueQty !== null && row.issueQty !== undefined && Number.isFinite(Number(row.issueQty)))
+        ? Number(row.issueQty).toLocaleString() : '';
+      const remain = calcDocRemainQty(row);
+      const remainText = remain === '' ? '' : Number(remain).toLocaleString();
+      const returnQtyText = (row.returnQty !== '' && row.returnQty !== null && row.returnQty !== undefined && Number.isFinite(Number(row.returnQty)))
+        ? Number(row.returnQty).toLocaleString() : '';
 
       return `
         <tr>
           <td style="text-align:center;">${escapeDocHtml(row.no)}</td>
-          <td>${escapeDocHtml(row.applyType)}</td>
-          <td style="text-align:center;">${escapeDocHtml(row.applyNo)}</td>
           <td style="text-align:center;">${escapeDocHtml(row.reqDate)}</td>
-          <td style="text-align:center;">${escapeDocHtml(row.inspectDate)}</td>
-          <td style="text-align:center;">${escapeDocHtml(row.receiptDate)}</td>
           <td>${escapeDocHtml(row.item)}</td>
           <td style="text-align:center;">${escapeDocHtml(row.formatNo)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.receiptNo)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.inspectDate)}</td>
+          <td style="text-align:center;">${escapeDocHtml(row.lotNo)}</td>
+          <td class="doc-print-passno" style="text-align:center;">${escapeDocHtml(row.passNo)}</td>
           <td style="text-align:right;">${qtyText}</td>
           <td style="text-align:center;">${escapeDocHtml(row.mfgNo)}</td>
-          <td class="doc-print-passno" style="text-align:center;">${escapeDocHtml(row.passNo)}</td>
-          <td class="doc-print-divider" style="text-align:center;">${escapeDocHtml(row.lotNo)}</td>
-          <td style="text-align:center;">${escapeDocHtml(row.receiveDate)}</td>
-          <td style="text-align:right;">${recvQtyText}</td>
-          <td style="text-align:center;">${recvSign}</td>
-          <td style="text-align:center;">${confSign}</td>
+          <td class="doc-print-divider" style="text-align:center;">${escapeDocHtml(row.receiptDate)}</td>
+          <td style="text-align:center;">${imgOrEmpty(row.receiptSign)}</td>
+          <td class="doc-print-divider" style="text-align:center;">${escapeDocHtml(row.issueDate)}</td>
+          <td style="text-align:right;">${issueQtyText}</td>
+          <td style="text-align:right;">${remainText}</td>
+          <td style="text-align:center;">${imgOrEmpty(row.handoverSign)}</td>
+          <td style="text-align:center;">${imgOrEmpty(row.takeoverSign)}</td>
+          <td class="doc-print-divider" style="text-align:center;">${imgOrEmpty(row.attachSign)}</td>
+          <td class="doc-print-divider" style="text-align:center;">${escapeDocHtml(row.returnDate)}</td>
+          <td style="text-align:right;">${returnQtyText}</td>
+          <td style="text-align:center;">${imgOrEmpty(row.returnSign)}</td>
+          <td>${escapeDocHtml(row.returnReason)}</td>
         </tr>
       `;
     }).join('');
@@ -25632,7 +25998,7 @@
       <div class="doc-print-header">
         <div class="doc-print-title-block">
           <h1 class="doc-print-title">합 격 표 시 관 리 대 장</h1>
-          <div class="doc-print-meta">출력일시: ${escapeDocHtml(nowStr)} &nbsp;|&nbsp; 총 ${docLedgerRows.length}건 &nbsp;|&nbsp; 규격: A3 가로</div>
+          <div class="doc-print-meta">조회연도: ${docLedgerYear === 'ALL' ? '전체' : docLedgerYear + '년'} &nbsp;|&nbsp; 출력일시: ${escapeDocHtml(nowStr)} &nbsp;|&nbsp; 총 ${filtered.length}건 &nbsp;|&nbsp; 규격: A3 가로</div>
         </div>
         <table class="doc-print-approval">
           <thead>
@@ -25656,22 +26022,33 @@
         <colgroup>${colgroupHtml}</colgroup>
         <thead>
           <tr>
-            <th>NO</th>
-            <th>신청구분</th>
-            <th>신청번호</th>
-            <th>접수일자</th>
-            <th>수검일자</th>
-            <th>접수일자</th>
-            <th>품목</th>
-            <th>형식번호</th>
+            <th rowspan="2">NO</th>
+            <th rowspan="2">신청일자</th>
+            <th rowspan="2">품목</th>
+            <th rowspan="2">형식번호</th>
+            <th rowspan="2">접수번호</th>
+            <th rowspan="2">수검일자</th>
+            <th rowspan="2">로트번호</th>
+            <th rowspan="2">합격표시번호</th>
+            <th rowspan="2">수량</th>
+            <th rowspan="2">제조번호</th>
+            <th colspan="2" class="doc-print-divider">수령확인</th>
+            <th colspan="5" class="doc-print-divider">증지불출</th>
+            <th rowspan="2" class="doc-print-divider">합격표시<br>부착확인</th>
+            <th colspan="4" class="doc-print-divider">반납</th>
+          </tr>
+          <tr>
+            <th class="doc-print-divider">일자</th>
+            <th>확인</th>
+            <th class="doc-print-divider">불출일</th>
+            <th>불출수량</th>
+            <th>잔여수량</th>
+            <th>인계확인</th>
+            <th>인수확인</th>
+            <th class="doc-print-divider">일자</th>
             <th>수량</th>
-            <th>제조번호</th>
-            <th>합격표시번호</th>
-            <th class="doc-print-divider">로트번호</th>
-            <th>수령일자</th>
-            <th>수량</th>
-            <th>수령인</th>
-            <th>확인자</th>
+            <th>확인</th>
+            <th>반납사유</th>
           </tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
@@ -25682,7 +26059,7 @@
     if (existingPageStyle) existingPageStyle.remove();
     const pageStyle = document.createElement('style');
     pageStyle.id = 'doc-ledger-page-style';
-    pageStyle.textContent = '@media print { @page { size: A3 landscape; margin: 10mm; } }';
+    pageStyle.textContent = '@media print { @page { size: A3 landscape; margin: 8mm; } }';
     document.head.appendChild(pageStyle);
 
     document.body.classList.add('is-printing-doc-ledger');
@@ -25698,10 +26075,27 @@
     }, 60);
   }
 
+  function compressDocSignCanvas(srcCanvas) {
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = 220;
+    outCanvas.height = 102;
+    const outCtx = outCanvas.getContext('2d');
+    outCtx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+    outCtx.drawImage(srcCanvas, 0, 0, outCanvas.width, outCanvas.height);
+    return outCanvas.toDataURL('image/png');
+  }
+
   function initDocLedgerModule() {
     loadDocLedgerRows();
 
     const tbody = document.getElementById('doc-ledger-tbody');
+    const yearSel = document.getElementById('doc-ledger-year');
+    const reqDateSel = document.getElementById('doc-ledger-reqdate');
+    const searchInput = document.getElementById('doc-ledger-search');
+    const kfiFileInput = document.getElementById('doc-ledger-kfi-file');
+    const btnUploadKfi = document.getElementById('btn-doc-upload-kfi');
+    const hoverTip = document.getElementById('doc-row-hover-tooltip');
+
     const modal = document.getElementById('modal-doc-signature');
     const canvas = document.getElementById('doc-sign-canvas');
     const placeholder = document.getElementById('doc-sign-placeholder');
@@ -25712,21 +26106,124 @@
     const btnDelete = document.getElementById('btn-doc-sign-delete');
     const btnSave = document.getElementById('btn-doc-sign-save');
 
+    if (yearSel) {
+      yearSel.addEventListener('change', () => {
+        docLedgerYear = yearSel.value || 'ALL';
+        docLedgerReqDate = 'ALL';
+        renderDocLedgerTable(true);
+      });
+    }
+
+    if (reqDateSel) {
+      reqDateSel.addEventListener('change', () => {
+        docLedgerReqDate = reqDateSel.value || 'ALL';
+        renderDocLedgerTable(true);
+      });
+    }
+
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        docLedgerSearch = searchInput.value || '';
+        renderDocLedgerTable(true);
+      });
+    }
+
+    if (btnUploadKfi && kfiFileInput) {
+      btnUploadKfi.addEventListener('click', () => kfiFileInput.click());
+      kfiFileInput.addEventListener('change', handleDocKfiExcelUpload);
+    }
+
     if (tbody) {
+      // 수량 칸 포커스 시 기존 값 전체 선택 -> 새 숫자 입력 시 바로 덮어쓰기
+      tbody.addEventListener('focusin', (e) => {
+        const qtyInput = e.target.closest('.doc-qty-input');
+        if (!qtyInput) return;
+        setTimeout(() => {
+          try { qtyInput.select(); } catch (err) { /* ignore */ }
+        }, 0);
+      });
+
       tbody.addEventListener('change', (e) => {
         const input = e.target.closest('.doc-ledger-input');
         if (!input) return;
-        const idx = Number(input.dataset.docIdx);
+        const rowKey = input.dataset.docKey;
         const field = input.dataset.docField;
-        if (!Number.isInteger(idx) || !docLedgerRows[idx] || !field) return;
-        docLedgerRows[idx][field] = input.value;
+        const row = docLedgerRows.find(r => getDocRowKey(r) === rowKey);
+        if (!row || !field) return;
+
+        if (input.classList.contains('doc-date-input')) {
+          const normalized = normalizeShortDocDate(input.value);
+          input.value = normalized;
+          row[field] = normalized;
+          saveDocLedgerExtras();
+          return;
+        }
+
+        if (field === 'issueQty') {
+          const raw = String(input.value ?? '').replace(/,/g, '').trim();
+          if (raw === '') {
+            input.classList.remove('is-invalid-qty');
+            row.issueQty = '';
+            const tr = input.closest('tr');
+            const remCell = tr ? tr.querySelector('.doc-remain-cell') : null;
+            if (remCell) remCell.textContent = '';
+            saveDocLedgerExtras();
+            return;
+          }
+          const num = Number(raw);
+          const maxQty = Number(row.qty) || 0;
+          if (!/^\d+$/.test(raw) || !Number.isFinite(num) || num < 0 || num > maxQty) {
+            input.classList.add('is-invalid-qty');
+            input.value = row.issueQty !== '' ? row.issueQty : '';
+            showToast(`불출수량은 0 ~ ${maxQty.toLocaleString()} 범위만 입력 가능합니다.`);
+            setTimeout(() => input.classList.remove('is-invalid-qty'), 2200);
+            return;
+          }
+          input.classList.remove('is-invalid-qty');
+          input.value = String(num);
+          row.issueQty = num;
+          const tr = input.closest('tr');
+          const remCell = tr ? tr.querySelector('.doc-remain-cell') : null;
+          if (remCell) {
+            const rem = calcDocRemainQty(row);
+            remCell.textContent = rem === '' ? '' : Number(rem).toLocaleString();
+          }
+          saveDocLedgerExtras();
+          return;
+        }
+
+        if (field === 'returnQty') {
+          const raw = String(input.value ?? '').replace(/,/g, '').trim();
+          if (raw === '') {
+            input.classList.remove('is-invalid-qty');
+            row.returnQty = '';
+            saveDocLedgerExtras();
+            return;
+          }
+          const num = Number(raw);
+          const maxQty = Number(row.qty) || 0;
+          if (!/^\d+$/.test(raw) || !Number.isFinite(num) || num < 0 || num > maxQty) {
+            input.classList.add('is-invalid-qty');
+            input.value = row.returnQty !== '' ? row.returnQty : '';
+            showToast(`반납수량은 0 ~ ${maxQty.toLocaleString()} 범위만 입력 가능합니다.`);
+            setTimeout(() => input.classList.remove('is-invalid-qty'), 2200);
+            return;
+          }
+          input.classList.remove('is-invalid-qty');
+          input.value = String(num);
+          row.returnQty = num;
+          saveDocLedgerExtras();
+          return;
+        }
+
+        row[field] = input.value;
         if (field === 'lotNo') {
-          docLedgerRows[idx].lotManual = !!String(input.value || '').trim();
-          docLedgerRows[idx].lotAuto = false;
+          row.lotManual = !!String(input.value || '').trim();
+          row.lotAuto = false;
           input.classList.remove('is-lot-auto');
           const matchedEl = document.getElementById('doc-ledger-lot-matched');
           if (matchedEl) {
-            matchedEl.textContent = docLedgerRows.filter(r => String(r.lotNo || '').trim()).length.toLocaleString();
+            matchedEl.textContent = getFilteredDocLedgerRows().filter(r => String(r.lotNo || '').trim()).length.toLocaleString();
           }
         }
         saveDocLedgerExtras();
@@ -25735,18 +26232,55 @@
       tbody.addEventListener('click', (e) => {
         const btn = e.target.closest('.doc-sign-btn');
         if (!btn) return;
-        const idx = Number(btn.dataset.docIdx);
+        const rowKey = btn.dataset.docKey;
         const field = btn.dataset.signField;
-        if (!Number.isInteger(idx) || !docLedgerRows[idx] || !field) return;
-        openDocSignModal(idx, field);
+        const row = docLedgerRows.find(r => getDocRowKey(r) === rowKey);
+        if (!row || !field) return;
+        openDocSignModal(rowKey, field);
       });
+
+      if (hoverTip) {
+        tbody.addEventListener('mousemove', (e) => {
+          const tr = e.target.closest('tr[data-doc-key]');
+          if (!tr) {
+            hoverTip.style.display = 'none';
+            return;
+          }
+          const rowKey = tr.dataset.docKey;
+          const row = docLedgerRows.find(r => getDocRowKey(r) === rowKey);
+          if (!row) return;
+
+          hoverTip.innerHTML = `
+            <div class="doc-tt-row"><span class="doc-tt-lbl">품명</span><span class="doc-tt-val">${escapeDocHtml(row.matchedName || row.item || '-')}</span></div>
+            <div class="doc-tt-row"><span class="doc-tt-lbl">규격</span><span class="doc-tt-val">${escapeDocHtml(row.matchedSpec || '검정현황 미매칭')}</span></div>
+            <div class="doc-tt-row"><span class="doc-tt-lbl">형식번호</span><span class="doc-tt-val">${escapeDocHtml(row.formatNo || '-')}</span></div>
+            <div class="doc-tt-row"><span class="doc-tt-lbl">제조번호</span><span class="doc-tt-val">${escapeDocHtml(row.mfgNo || '-')}</span></div>
+          `;
+          hoverTip.style.display = 'block';
+          const pad = 14;
+          let x = e.clientX + pad;
+          let y = e.clientY + pad;
+          if (x + hoverTip.offsetWidth > window.innerWidth - 10) {
+            x = Math.max(10, e.clientX - hoverTip.offsetWidth - pad);
+          }
+          if (y + hoverTip.offsetHeight > window.innerHeight - 10) {
+            y = Math.max(10, e.clientY - hoverTip.offsetHeight - pad);
+          }
+          hoverTip.style.left = `${x}px`;
+          hoverTip.style.top = `${y}px`;
+        });
+
+        tbody.addEventListener('mouseleave', () => {
+          hoverTip.style.display = 'none';
+        });
+      }
     }
 
     const btnAutoLot = document.getElementById('btn-doc-auto-lot');
     const btnSaveDb = document.getElementById('btn-doc-save-db');
     const btnExportXlsx = document.getElementById('btn-doc-export-xlsx');
     const btnPrintA3 = document.getElementById('btn-doc-print-a3');
-    if (btnAutoLot) btnAutoLot.addEventListener('click', () => autoMatchDocLedgerLots(true));
+    if (btnAutoLot) btnAutoLot.addEventListener('click', () => autoMatchDocLedgerCertInfo(true));
     if (btnSaveDb) btnSaveDb.addEventListener('click', () => saveDocLedgerToDb(false));
     if (btnExportXlsx) btnExportXlsx.addEventListener('click', exportDocLedgerXlsx);
     if (btnPrintA3) btnPrintA3.addEventListener('click', printDocLedgerA3);
@@ -25757,7 +26291,7 @@
 
     function resetCanvas(existingDataUrl) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 3.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.strokeStyle = '#0f172a';
@@ -25773,13 +26307,19 @@
       }
     }
 
-    function openDocSignModal(idx, field) {
-      const row = docLedgerRows[idx];
-      docSignTarget = { idx, field };
-      const roleLabel = field === 'receiverSign' ? '수령인' : '확인자';
+    function openDocSignModal(rowKey, field) {
+      const row = docLedgerRows.find(r => getDocRowKey(r) === rowKey);
+      if (!row) return;
+      docSignTarget = { rowKey, field };
+      const roleLabel = DOC_SIGN_LABELS[field] || '전자서명';
       if (titleEl) titleEl.textContent = `${roleLabel} 전자서명`;
       if (infoEl) {
-        infoEl.innerHTML = `<strong>NO.${escapeDocHtml(row.no)}</strong> · 신청번호 ${escapeDocHtml(row.applyNo)} · ${escapeDocHtml(row.item)} (${escapeDocHtml(row.formatNo)})`;
+        infoEl.innerHTML = `
+          <div><strong>NO.${escapeDocHtml(row.no)}</strong> · 접수번호 ${escapeDocHtml(row.receiptNo)} · 수량 ${Number(row.qty || 0).toLocaleString()}</div>
+          <div style="margin-top:3px; color:var(--text-sub); font-size:11.5px;">
+            품명: ${escapeDocHtml(row.matchedName || row.item)} · 규격: ${escapeDocHtml(row.matchedSpec || '-')} · 형식: ${escapeDocHtml(row.formatNo)} · 제조번호: ${escapeDocHtml(row.mfgNo)}
+          </div>
+        `;
       }
       resetCanvas(row[field] || '');
       modal.style.display = 'flex';
@@ -25831,28 +26371,30 @@
     if (btnDelete) {
       btnDelete.addEventListener('click', () => {
         if (!docSignTarget) return;
-        const { idx, field } = docSignTarget;
-        docLedgerRows[idx][field] = '';
+        const { rowKey, field } = docSignTarget;
+        const row = docLedgerRows.find(r => getDocRowKey(r) === rowKey);
+        if (!row) return;
+        row[field] = '';
         saveDocLedgerExtras();
-        renderDocLedgerTable();
+        renderDocLedgerTable(true);
         closeDocSignModal();
-        saveDocLedgerToDb(true);
       });
     }
 
     if (btnSave) {
       btnSave.addEventListener('click', () => {
         if (!docSignTarget) return;
-        const { idx, field } = docSignTarget;
+        const { rowKey, field } = docSignTarget;
+        const row = docLedgerRows.find(r => getDocRowKey(r) === rowKey);
+        if (!row) return;
         if (!docSignHasStroke) {
           alert('서명을 입력해 주세요.');
           return;
         }
-        docLedgerRows[idx][field] = canvas.toDataURL('image/png');
+        row[field] = compressDocSignCanvas(canvas);
         saveDocLedgerExtras();
-        renderDocLedgerTable();
+        renderDocLedgerTable(true);
         closeDocSignModal();
-        saveDocLedgerToDb(true);
       });
     }
   }

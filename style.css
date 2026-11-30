@@ -11924,7 +11924,7 @@ html.dark-mode .dash-target-banner {
 
 .doc-ledger-table th.doc-col-divider,
 .doc-ledger-table td.doc-col-divider {
-  border-left: 2px solid #94a3b8 !important;
+  border-left: 1px solid #cbd5e1 !important;
 }
 
 .doc-sign-hint {
@@ -12029,7 +12029,7 @@ html.dark-mode .dash-target-banner {
 #doc-sign-canvas {
   display: block;
   width: 100%;
-  height: 170px;
+  height: 280px;
   cursor: crosshair;
 }
 
@@ -12047,7 +12047,7 @@ html.dark-mode .dash-target-banner {
 
 html.dark-mode .doc-ledger-table th.doc-col-divider,
 html.dark-mode .doc-ledger-table td.doc-col-divider {
-  border-left-color: #475569 !important;
+  border-left-color: #334155 !important;
 }
 
 html.dark-mode .doc-sign-hint {
@@ -12083,8 +12083,114 @@ html.dark-mode .doc-sign-btn.is-signed {
   font-weight: 600;
 }
 
+.doc-ledger-input.is-invalid-qty {
+  border: 2px solid #dc2626 !important;
+  border-radius: 8px !important;
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+  font-weight: 700;
+}
+
 html.dark-mode .doc-ledger-input.is-lot-auto {
   color: #60a5fa;
+}
+
+html.dark-mode .doc-ledger-input.is-invalid-qty {
+  background: rgba(220, 38, 38, 0.2) !important;
+  color: #fca5a5 !important;
+}
+
+/* 2단 헤더 및 좌측 3열 고정 (NO, 신청일자, 품목) */
+.doc-ledger-table thead tr.doc-head-row1 th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: 28px;
+}
+
+.doc-ledger-table thead tr.doc-head-row2 th {
+  position: sticky;
+  top: 28px;
+  z-index: 4;
+  height: 30px;
+}
+
+.doc-ledger-table .doc-sticky-col {
+  position: sticky !important;
+  z-index: 2;
+  background-color: var(--bg-card, #ffffff);
+}
+
+.doc-ledger-table thead th.doc-sticky-col {
+  z-index: 6 !important;
+  background-color: var(--bg-subtle, #f1f5f9);
+}
+
+.doc-ledger-table tbody tr:hover td.doc-sticky-col {
+  background-color: #f8fafc;
+}
+
+html.dark-mode .doc-ledger-table .doc-sticky-col {
+  background-color: #0f172a;
+}
+
+html.dark-mode .doc-ledger-table thead th.doc-sticky-col {
+  background-color: #1e293b;
+}
+
+html.dark-mode .doc-ledger-table tbody tr:hover td.doc-sticky-col {
+  background-color: #1e293b;
+}
+
+.doc-sticky-c1 { left: 0; }
+.doc-sticky-c2 { left: 44px; }
+.doc-sticky-c3 { left: 136px; }
+
+.doc-sticky-end {
+  box-shadow: 3px 0 6px -2px rgba(15, 23, 42, 0.14);
+  border-right: 1.5px solid #94a3b8 !important;
+}
+
+.doc-remain-cell {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+html.dark-mode .doc-remain-cell {
+  color: #e2e8f0;
+}
+
+/* 행 마우스 오버 플로팅 정보 툴팁 */
+.doc-row-hover-tooltip {
+  position: fixed;
+  z-index: 2500;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+  max-width: 380px;
+}
+
+.doc-row-hover-tooltip .doc-tt-row {
+  display: flex;
+  gap: 6px;
+}
+
+.doc-row-hover-tooltip .doc-tt-lbl {
+  color: #94a3b8;
+  min-width: 54px;
+  font-weight: 600;
+}
+
+.doc-row-hover-tooltip .doc-tt-val {
+  color: #ffffff;
+  font-weight: 500;
+  word-break: break-word;
 }
 
 @media print {
@@ -12170,7 +12276,7 @@ html.dark-mode .doc-ledger-input.is-lot-auto {
     border-collapse: collapse;
     table-layout: fixed;
     border: 1.5px solid #000000;
-    font-size: 8pt;
+    font-size: 6.8pt;
     color: #000000;
   }
 
@@ -12186,11 +12292,11 @@ html.dark-mode .doc-ledger-input.is-lot-auto {
   .doc-print-table th,
   .doc-print-table td {
     border: 1px solid #475569;
-    padding: 3px 4px;
+    padding: 2px 3px;
     vertical-align: middle;
     word-break: break-word;
     overflow-wrap: break-word;
-    line-height: 1.25;
+    line-height: 1.2;
   }
 
   .doc-print-table thead th {
@@ -12199,7 +12305,7 @@ html.dark-mode .doc-ledger-input.is-lot-auto {
     font-weight: 700;
     text-align: center;
     border-bottom: 1.5px solid #000000;
-    height: 26px;
+    height: 20px;
   }
 
   .doc-print-table tbody td {

@@ -2090,31 +2090,43 @@
       </section>
 
       <!-- ============================================ -->
-      <!-- 탭 6-2: [문서관리] (합격표시관리대장 테스트) -->
+      <!-- 탭 6-2: [문서관리] (합격표시관리대장) -->
       <!-- ============================================ -->
       <section id="tab-doc-manage" class="tab-pane" role="tabpanel">
         <div class="certification-view-layout">
           <div class="table-section-card doc-ledger-card">
-            <div class="table-section-header">
-              <div class="section-title-wrap">
-                <span class="section-indicator" style="background-color: #2563eb;"></span>
-                <span class="section-badge" style="background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;">테스트 양식</span>
-                <h3 class="section-title">합격표시관리대장</h3>
-                <span class="section-desc">형식번호·제조번호 기준 로트번호 자동매칭 · A3 인쇄 · 엑셀 내려받기 (총 <strong id="doc-ledger-count">0</strong>건 · 매칭 <strong id="doc-ledger-lot-matched">0</strong>건)</span>
+            <div class="table-section-header" style="flex-wrap: wrap; gap: 8px; justify-content: space-between;">
+              <div class="toolbar-group" style="gap: 8px; flex-wrap: wrap;">
+                <div class="section-title-wrap" style="margin-right: 4px;">
+                  <span class="section-indicator" style="background-color: #2563eb;"></span>
+                  <h3 class="section-title">합격표시관리대장</h3>
+                </div>
+                <select id="doc-ledger-year" class="form-select form-select-sm font-bold" title="연도별 조회" style="min-width: 92px;">
+                  <option value="ALL">전체 연도</option>
+                </select>
+                <select id="doc-ledger-reqdate" class="form-select form-select-sm font-bold" title="신청일자별 필터" style="min-width: 122px;">
+                  <option value="ALL">전체 신청일</option>
+                </select>
+                <input type="text" id="doc-ledger-search" class="form-input form-input-sm" placeholder="통합검색 (품목, 형식, 접수번호, 로트, 합격표시, 제조번호...)" style="width: 250px;">
+                <span class="section-desc">총 <strong id="doc-ledger-count">0</strong>건 · 로트매칭 <strong id="doc-ledger-lot-matched">0</strong>건</span>
               </div>
-              <div class="toolbar-group" style="gap: 6px;">
-                <button type="button" class="btn btn-sm btn-outline" id="btn-doc-auto-lot" title="검정현황·품질검사 등록 데이터를 기준으로 로트번호를 자동 매칭합니다">
-                  로트번호 자동매칭
+              <div class="toolbar-group" style="gap: 6px; flex-wrap: wrap;">
+                <input type="file" id="doc-ledger-kfi-file" accept=".xlsx,.xls,.csv" style="display:none;">
+                <button type="button" class="btn btn-sm btn-outline" id="btn-doc-upload-kfi" title="KFI 검사신청목록 엑셀을 첨부하여 내역을 추가/갱신합니다 (기존 서명 유지)">
+                  검사신청목록 첨부
                 </button>
-                <button type="button" class="btn btn-sm btn-save-success" id="btn-doc-save-db" title="입력한 로트번호, 수령정보 및 전자서명을 DB에 저장합니다">
-                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
-                  저장
+                <button type="button" class="btn btn-sm btn-outline" id="btn-doc-auto-lot" title="검정현황 데이터를 기준으로 로트번호 및 규격을 자동 매칭합니다">
+                  로트·규격 매칭
                 </button>
                 <button type="button" class="btn btn-sm btn-outline" id="btn-doc-export-xlsx" title="서명 이미지가 포함된 엑셀(.xlsx) 파일로 내려받습니다">
                   엑셀 내려받기
                 </button>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-doc-print-a3" title="A3 가로 서식으로 합격표시관리대장을 인쇄합니다">
-                  A3 인쇄
+                  인쇄
+                </button>
+                <button type="button" class="btn btn-sm btn-save-success" id="btn-doc-save-db" title="입력한 수령·불출·반납 정보 및 전자서명을 DB에 저장합니다">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                  저장
                 </button>
               </div>
             </div>
@@ -2122,23 +2134,34 @@
             <div class="table-container doc-ledger-scroll-container">
               <table class="grid-table certification-table doc-ledger-table" id="doc-ledger-table">
                 <thead>
-                  <tr class="header-row-primary">
-                    <th style="width: 48px; text-align: center;">NO</th>
-                    <th style="width: 145px;">신청구분</th>
-                    <th style="width: 105px; text-align: center;">신청번호</th>
-                    <th style="width: 98px; text-align: center;">접수일자</th>
-                    <th style="width: 98px; text-align: center;">수검일자</th>
-                    <th style="width: 98px; text-align: center;">접수일자</th>
-                    <th style="width: 165px;">품목</th>
-                    <th style="width: 92px; text-align: center;">형식번호</th>
-                    <th style="width: 72px; text-align: right;">수량</th>
-                    <th style="width: 130px; text-align: center;">제조번호</th>
-                    <th style="width: 170px; text-align: center;">합격표시번호</th>
-                    <th class="doc-col-divider" style="width: 115px; text-align: center;">로트번호</th>
-                    <th style="width: 120px; text-align: center;">수령일자</th>
-                    <th style="width: 82px; text-align: right;">수량</th>
-                    <th style="width: 105px; text-align: center;">수령인<span class="doc-sign-hint">전자서명</span></th>
-                    <th style="width: 105px; text-align: center;">확인자<span class="doc-sign-hint">전자서명</span></th>
+                  <tr class="header-row-primary doc-head-row1">
+                    <th rowspan="2" class="doc-sticky-col doc-sticky-c1" style="width: 44px; min-width: 44px; text-align: center;">NO</th>
+                    <th rowspan="2" class="doc-sticky-col doc-sticky-c2" style="width: 92px; min-width: 92px; text-align: center;">신청일자</th>
+                    <th rowspan="2" class="doc-sticky-col doc-sticky-c3 doc-sticky-end" style="width: 155px; min-width: 155px;">품목</th>
+                    <th rowspan="2" style="width: 88px; min-width: 88px; text-align: center;">형식번호</th>
+                    <th rowspan="2" style="width: 86px; min-width: 86px; text-align: center;">접수번호</th>
+                    <th rowspan="2" style="width: 92px; min-width: 92px; text-align: center;">수검일자</th>
+                    <th rowspan="2" style="width: 105px; min-width: 105px; text-align: center;">로트번호</th>
+                    <th rowspan="2" style="width: 165px; min-width: 165px; text-align: center;">합격표시번호</th>
+                    <th rowspan="2" style="width: 68px; min-width: 68px; text-align: right;">수량</th>
+                    <th rowspan="2" style="width: 122px; min-width: 122px; text-align: center;">제조번호</th>
+                    <th colspan="2" class="doc-col-divider" style="text-align: center;">수령확인</th>
+                    <th colspan="5" class="doc-col-divider" style="text-align: center;">증지불출</th>
+                    <th rowspan="2" class="doc-col-divider" style="width: 96px; min-width: 96px; text-align: center;">합격표시<br>부착확인<span class="doc-sign-hint">전자서명</span></th>
+                    <th colspan="4" class="doc-col-divider" style="text-align: center;">반납</th>
+                  </tr>
+                  <tr class="header-row-primary doc-head-row2">
+                    <th class="doc-col-divider" style="width: 94px; min-width: 94px; text-align: center;">일자</th>
+                    <th style="width: 96px; min-width: 96px; text-align: center;">확인<span class="doc-sign-hint">전자서명</span></th>
+                    <th class="doc-col-divider" style="width: 94px; min-width: 94px; text-align: center;">불출일</th>
+                    <th style="width: 78px; min-width: 78px; text-align: right;">불출수량</th>
+                    <th style="width: 78px; min-width: 78px; text-align: right;">잔여수량</th>
+                    <th style="width: 96px; min-width: 96px; text-align: center;">인계확인<span class="doc-sign-hint">전자서명</span></th>
+                    <th style="width: 96px; min-width: 96px; text-align: center;">인수확인<span class="doc-sign-hint">전자서명</span></th>
+                    <th class="doc-col-divider" style="width: 94px; min-width: 94px; text-align: center;">일자</th>
+                    <th style="width: 74px; min-width: 74px; text-align: right;">수량</th>
+                    <th style="width: 96px; min-width: 96px; text-align: center;">확인<span class="doc-sign-hint">전자서명</span></th>
+                    <th style="width: 140px; min-width: 140px;">반납사유</th>
                   </tr>
                 </thead>
                 <tbody id="doc-ledger-tbody">
@@ -2146,6 +2169,7 @@
                 </tbody>
               </table>
             </div>
+            <div id="doc-row-hover-tooltip" class="doc-row-hover-tooltip" style="display:none;"></div>
           </div>
         </div>
       </section>
@@ -3529,7 +3553,7 @@
 
   <!-- 전자서명 입력 모달 (문서관리 테스트) -->
   <div class="cert-modal-overlay" id="modal-doc-signature" style="display:none; z-index:2200;">
-    <div class="cert-modal-box" style="width: 440px; max-width: 94vw;">
+    <div class="cert-modal-box" style="width: 640px; max-width: 95vw;">
       <div class="cert-modal-head">
         <h3 id="doc-sign-modal-title">전자서명 입력</h3>
         <button type="button" class="btn-close-modal" id="btn-doc-sign-close">×</button>
@@ -3537,7 +3561,7 @@
       <div style="padding: 16px; display:flex; flex-direction:column; gap:12px;">
         <div id="doc-sign-target-info" class="doc-sign-target-info"></div>
         <div class="doc-sign-pad-wrap">
-          <canvas id="doc-sign-canvas" width="400" height="170"></canvas>
+          <canvas id="doc-sign-canvas" width="600" height="280"></canvas>
           <span class="doc-sign-placeholder" id="doc-sign-placeholder">이 영역에 마우스 또는 터치로 서명해 주세요</span>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
