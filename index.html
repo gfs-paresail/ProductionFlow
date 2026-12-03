@@ -344,8 +344,8 @@
               </div>
 
               <div class="plan-filter-group">
-                <label class="plan-inline-label" for="plan-start-date">시작일</label>
-                <input type="date" id="plan-start-date" class="form-input form-input-sm" style="width: 132px;">
+                <label class="plan-inline-label" for="plan-year-select">연도</label>
+                <select id="plan-year-select" class="form-select form-select-sm" style="width: 92px;" title="생산계획 연도 선택 (구글 캘린더 주차 기준)"></select>
               </div>
 
               <div class="plan-filter-group">
@@ -497,6 +497,10 @@
               </div>
               <input type="file" id="input-plan-unified-files" accept=".xlsx,.xls,.csv,.tsv" multiple style="display:none;">
 
+              <button type="button" class="btn btn-sm btn-outline" id="btn-plan-history-toggle" title="변경이력 우측 사이드바 펼침/숨김">
+                변경이력 <span class="plan-history-badge" id="plan-history-count-badge" style="display:none;">0</span>
+              </button>
+
               <button type="button" class="btn btn-sm btn-save-success" id="btn-plan-save" title="생산계획 저장 (DB 및 로컬)">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
                 저장
@@ -532,15 +536,41 @@
             </div>
           </div>
 
-          <!-- 메인 엑셀형 그리드 -->
-          <div class="plan-grid-card card">
-            <div class="plan-grid-scroll-wrap" id="plan-grid-scroll-wrap" tabindex="0">
-              <table class="plan-excel-table" id="plan-excel-table">
-                <thead id="plan-grid-thead"></thead>
-                <tbody id="plan-grid-tbody"></tbody>
-                <tfoot id="plan-grid-tfoot"></tfoot>
-              </table>
+          <!-- 메인 엑셀형 그리드 + 우측 변경이력 사이드바 -->
+          <div class="plan-main-body">
+            <div class="plan-grid-card card">
+              <div class="plan-grid-scroll-wrap" id="plan-grid-scroll-wrap" tabindex="0">
+                <table class="plan-excel-table" id="plan-excel-table">
+                  <thead id="plan-grid-thead"></thead>
+                  <tbody id="plan-grid-tbody"></tbody>
+                  <tfoot id="plan-grid-tfoot"></tfoot>
+                </table>
+              </div>
             </div>
+
+            <aside class="plan-history-sidebar card is-collapsed" id="plan-history-sidebar" aria-label="생산계획 변경이력">
+              <div class="plan-history-header">
+                <div class="plan-history-title-row">
+                  <h3>변경이력</h3>
+                  <div style="display:flex; align-items:center; gap:4px;">
+                    <button type="button" class="btn btn-xs btn-ghost" id="btn-plan-history-clear-all" title="모든 변경이력 삭제" style="color:#dc2626;">전체삭제</button>
+                    <button type="button" class="plan-history-close-btn" id="btn-plan-history-close" title="사이드바 숨기기">×</button>
+                  </div>
+                </div>
+                <div class="plan-history-filters">
+                  <div class="plan-seg-group" id="plan-history-filter-group">
+                    <button type="button" class="plan-seg-btn active" data-filter="ALL">전체</button>
+                    <button type="button" class="plan-seg-btn" data-filter="DOWN">감소</button>
+                    <button type="button" class="plan-seg-btn" data-filter="UP">증가</button>
+                    <button type="button" class="plan-seg-btn" data-filter="UPLOAD">출고예정</button>
+                  </div>
+                </div>
+                <input type="text" id="plan-history-search" class="form-input form-input-sm" placeholder="품명·코드·주차 검색...">
+              </div>
+              <div class="plan-history-list" id="plan-history-list">
+                <div class="plan-history-empty">저장된 변경이력이 없습니다.</div>
+              </div>
+            </aside>
           </div>
         </div>
 
@@ -2012,6 +2042,17 @@
                 <select id="quality-filter-week" class="form-select form-select-sm font-bold" title="생산주차별 필터" style="min-width: 140px;">
                   <option value="ALL">전체 주차</option>
                 </select>
+                <select id="quality-filter-status" class="form-select form-select-sm font-bold" title="상태별 필터" style="min-width: 105px;">
+                  <option value="ALL">전체 상태</option>
+                  <option value="waiting">검사대기</option>
+                  <option value="done">실적완료</option>
+                </select>
+                <select id="quality-filter-group" class="form-select form-select-sm font-bold" title="작업반별 필터" style="min-width: 105px;">
+                  <option value="ALL">전체 작업반</option>
+                  <option value="감지기반">감지기반</option>
+                  <option value="유도등반">유도등반</option>
+                  <option value="수신기반">수신기반</option>
+                </select>
 
                 <!-- 조회 구분 (대기중 / 합격완료) -->
                 <div class="plan-view-segmented" id="quality-view-mode-group" role="group" aria-label="품질검사 조회 구분">
@@ -2041,8 +2082,8 @@
 
               <div class="toolbar-group">
                 <div class="section-summary-pills">
-                  <span class="summary-pill">품검 대상: <strong id="pill-quality-count">0건</strong></span>
-                  <span class="summary-pill pill-primary">검사합계: <strong id="pill-quality-qty">0</strong></span>
+                  <span class="summary-pill" id="pill-quality-waiting-wrap">검사대기: <strong id="pill-quality-waiting-count">0건</strong></span>
+                  <span class="summary-pill" id="pill-quality-done-wrap" style="background:#fdf2f8; color:#be185d; border:1px solid #f9a8d4;">실적완료: <strong id="pill-quality-done-count">0건</strong></span>
                 </div>
               </div>
             </div>
@@ -2066,6 +2107,7 @@
                     <th class="col-cert-check" style="width: 40px; text-align: center;"><input type="checkbox" id="check-all-quality" title="전체 선택"></th>
                     <th class="col-cert-no" style="width: 45px; text-align: center;">No</th>
                     <th class="col-cert-status" style="width: 85px; text-align: center;">상태</th>
+                    <th class="col-cert-passdate" id="th-quality-passdate" style="width: 105px; text-align: center; display: none;">검사일자</th>
                     <th class="col-cert-type" style="width: 70px; text-align: center;">구분</th>
                     <th class="col-cert-group" style="width: 80px; text-align: center;">작업반</th>
                     <th class="col-cert-code" style="width: 120px;">품목코드</th>
@@ -2093,7 +2135,7 @@
                 </tbody>
                 <tfoot>
                   <tr class="summary-row" id="quality-tfoot">
-                    <td colspan="12" class="summary-label" style="text-align: right; padding-right: 12px;">품질검사 합계:</td>
+                    <td colspan="12" id="quality-tfoot-left-td" class="summary-label" style="text-align: right; padding-right: 12px;">품질검사 합계:</td>
                     <td class="num-cell font-bold text-primary" id="sum-quality-qty" style="text-align: right; padding-right: 8px;">0</td>
                     <td colspan="10" class="summary-empty"></td>
                   </tr>
@@ -2608,6 +2650,7 @@
                     <input type="text" id="cert-master-search" class="form-input form-input-sm" placeholder="품목코드/품명 검색..." style="width: 150px;">
 
                     <button type="button" class="btn btn-sm btn-outline" id="btn-cert-selected-edit">편집</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="btn-cert-inline-add-row" style="display:none;">+ 행 추가</button>
                     <button type="button" class="btn btn-sm btn-save-success" id="btn-cert-inline-save" style="display:none;">
                       <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
                       저장
@@ -3870,37 +3913,6 @@
       <button type="button" class="plan-color-item rpt-ctx-move-btn" data-move-group="유도등반">유도등반으로 이동</button>
       <button type="button" class="plan-color-item rpt-ctx-move-btn" data-move-group="수신기반">수신기반으로 이동</button>
       <button type="button" class="plan-color-item rpt-ctx-move-btn" data-move-group="분류대기">분류대기로 이동</button>
-    </div>
-  </div>
-
-  <!-- 공정검사보고서 인쇄 전 불량수량 입력 모달 -->
-  <div class="cert-modal-overlay" id="modal-rpt-defect-input" style="display:none; z-index:2150;">
-    <div class="cert-modal-box" style="width: 420px; max-width: 94vw;">
-      <div class="cert-modal-head">
-        <h3>공정검사보고서 인쇄 — 불량수량 입력</h3>
-        <button type="button" class="btn-close-modal" id="btn-rpt-defect-close">×</button>
-      </div>
-      <form id="form-rpt-defect-input" style="padding: 16px; display:flex; flex-direction:column; gap:12px;">
-        <div id="rpt-defect-item-info" style="font-size:12.5px; color:var(--text-main); background:var(--bg-subtle); border:1px solid var(--border-light); border-radius:6px; padding:8px 10px; line-height:1.5;"></div>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-          <div>
-            <label style="display:block; font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">로트수량</label>
-            <input type="text" id="rpt-defect-lot-qty" class="form-input" readonly style="background:var(--bg-subtle); color:var(--text-main); font-weight:700; text-align:right;">
-          </div>
-          <div>
-            <label for="rpt-defect-qty-input" style="display:block; font-size:12px; font-weight:600; color:#ef4444; margin-bottom:4px;">불량수량 *</label>
-            <input type="number" id="rpt-defect-qty-input" class="form-input" min="0" step="1" value="0" required style="font-weight:700; text-align:right;">
-          </div>
-        </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; background:var(--primary-light); border:1px solid var(--primary-border); border-radius:6px; padding:10px 12px;">
-          <span style="font-size:12.5px; font-weight:700; color:var(--primary);">검사수량 (로트수량 + 불량수량)</span>
-          <span id="rpt-defect-inspect-qty" style="font-size:16px; font-weight:800; color:var(--primary);">0</span>
-        </div>
-        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
-          <button type="button" class="btn btn-sm btn-outline" id="btn-rpt-defect-cancel">취소</button>
-          <button type="submit" class="btn btn-sm btn-primary">인쇄하기</button>
-        </div>
-      </form>
     </div>
   </div>
 
