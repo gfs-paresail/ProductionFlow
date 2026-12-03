@@ -710,6 +710,7 @@ html.dark-mode .user-role-circle.role-viewer {
   justify-content: center;
   gap: 6px;
   padding: 6px 12px;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 600;
   border-radius: var(--radius-md);
@@ -721,8 +722,10 @@ html.dark-mode .user-role-circle.role-viewer {
 }
 
 .btn-sm {
-  padding: 5px 9px;
+  height: 28px;
+  padding: 0 9px;
   font-size: 11.5px;
+  line-height: 1;
 }
 
 .btn-icon {
@@ -984,6 +987,15 @@ html.dark-mode .user-role-circle.role-viewer {
 }
 
 .table-section-header.header-process {
+  border-left: 4px solid var(--primary);
+}
+.table-section-header.header-line-detector {
+  border-left: 4px solid #ef4444;
+}
+.table-section-header.header-line-guide {
+  border-left: 4px solid #10b981;
+}
+.table-section-header.header-line-receiver {
   border-left: 4px solid var(--primary);
 }
 
@@ -2075,6 +2087,12 @@ html.dark-mode .user-role-circle.role-viewer {
 
 .btn-save-success:hover {
   background-color: #059669;
+}
+
+.btn-save-success:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .dirty-indicator-dot {
@@ -3327,6 +3345,61 @@ html.dark-mode tr.quality-row-prod-done:hover td {
   color: #be185d;
   border: 1px solid #f9a8d4;
 }
+.quality-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-subtle, #f8fafc);
+}
+.quality-page-size-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #64748b);
+}
+.quality-page-range-info {
+  font-size: 12px;
+  color: var(--text-main, #334155);
+  font-weight: 600;
+}
+.quality-page-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.quality-page-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 6px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #334155);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.quality-page-btn:hover:not(:disabled) {
+  border-color: #3b82f6;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.quality-page-btn.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.quality-page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 .plan-history-delta.is-move {
   background: #dcfce7;
@@ -4417,6 +4490,7 @@ html.dark-mode .plan-excel-table tbody td .plan-split-mark {
   gap: 6px;
   height: 30px;
   padding: 0 10px;
+  font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
   color: #1e293b;
@@ -4431,6 +4505,49 @@ html.dark-mode .plan-excel-table tbody td .plan-split-mark {
 .ui-custom-select-btn:hover {
   border-color: #94a3b8;
   background: #f8fafc;
+}
+
+.btn.btn-sm.ui-custom-select-btn {
+  justify-content: space-between;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  border-radius: var(--radius-md);
+}
+
+.btn.btn-outline.ui-custom-select-btn {
+  color: var(--text-sub);
+  background-color: #ffffff;
+  border-color: var(--border-light);
+}
+
+.btn.btn-outline.ui-custom-select-btn:hover {
+  background-color: var(--bg-subtle);
+  color: var(--text-main);
+  border-color: #cbd5e1;
+}
+
+.plan-dropdown-wrap > .btn .dropdown-arrow-icon {
+  flex-shrink: 0;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.plan-dropdown-wrap > .btn:hover:not(:disabled) .dropdown-arrow-icon,
+.plan-dropdown-wrap.is-open > .btn .dropdown-arrow-icon {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.ui-custom-select-btn:disabled,
+.ui-custom-select-wrap.is-disabled .ui-custom-select-btn {
+  opacity: 0.48;
+  cursor: not-allowed;
+  background: #f1f5f9;
+  pointer-events: none;
 }
 
 .grid-table td .ui-custom-select-wrap,
@@ -6762,6 +6879,13 @@ html.dark-mode .ui-custom-select-btn:hover {
   border-color: #475569;
 }
 
+html.dark-mode .ui-custom-select-btn:disabled,
+html.dark-mode .ui-custom-select-wrap.is-disabled .ui-custom-select-btn {
+  background-color: #0f172a;
+  color: #64748b;
+  border-color: #1e293b;
+}
+
 html.dark-mode .ui-custom-select-menu,
 html.dark-mode .plan-dropdown-menu {
   background-color: #1e293b;
@@ -6778,6 +6902,7 @@ html.dark-mode .plan-dropdown-item:hover {
 }
 
 html.dark-mode .btn-outline,
+html.dark-mode .btn-outline.ui-custom-select-btn:not(:disabled),
 html.dark-mode .btn-ghost,
 html.dark-mode .btn-plan-refresh {
   background-color: #1e293b;
@@ -6786,6 +6911,7 @@ html.dark-mode .btn-plan-refresh {
 }
 
 html.dark-mode .btn-outline:hover,
+html.dark-mode .btn-outline.ui-custom-select-btn:hover:not(:disabled),
 html.dark-mode .btn-ghost:hover,
 html.dark-mode .btn-plan-refresh:hover {
   background-color: #273549;
@@ -10605,8 +10731,15 @@ html.dark-mode .rpt-dropzone.is-dragover {
   position: relative;
 }
 .insp-v2-date-cell.is-limit-error {
-  box-shadow: inset 0 0 0 1.8px #dc2626 !important;
-  background-color: rgba(254, 226, 226, 0.35);
+  box-shadow: none !important;
+  background-color: transparent !important;
+}
+.insp-v2-date-cell.is-limit-error input.insp-inline-num,
+.insp-v2-date-cell.is-limit-error input.insp-inline-num:focus,
+.insp-v2-date-cell.is-limit-error input.insp-inline-num:hover {
+  border: 1.5px solid #dc2626 !important;
+  background: rgba(254, 226, 226, 0.28) !important;
+  color: #b91c1c !important;
 }
 @keyframes inspMismatchPulse {
   0%, 100% {
@@ -10666,7 +10799,15 @@ html.dark-mode .rpt-dropzone.is-dragover {
 .insp-filter-dot.is-mismatch { background-color: #ef4444; }
 .insp-filter-dot.is-done { background-color: #10b981; }
 html.dark-mode .insp-v2-date-cell.is-limit-error {
-  background-color: rgba(220, 38, 38, 0.18);
+  box-shadow: none !important;
+  background-color: transparent !important;
+}
+html.dark-mode .insp-v2-date-cell.is-limit-error input.insp-inline-num,
+html.dark-mode .insp-v2-date-cell.is-limit-error input.insp-inline-num:focus,
+html.dark-mode .insp-v2-date-cell.is-limit-error input.insp-inline-num:hover {
+  border: 1.5px solid #ef4444 !important;
+  background: rgba(220, 38, 38, 0.18) !important;
+  color: #fca5a5 !important;
 }
 
 /* ============================================
@@ -14949,4 +15090,218 @@ html.dark-mode .form-input.is-auth-error,
 html.dark-mode .form-input.is-auth-error:focus {
   border-color: #ef4444 !important;
   box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25) !important;
+}
+
+/* ==========================================================================
+   일정계획 · 품질검사 · 생산계획 변경이력 다크모드 보완
+   ========================================================================== */
+.quality-done-pill {
+  background: #fdf2f8;
+  color: #be185d;
+  border: 1px solid #f9a8d4;
+}
+html.dark-mode .quality-done-pill,
+html.dark-mode .cert-status-badge.status-prod-done {
+  background: rgba(219, 39, 119, 0.22);
+  color: #f9a8d4;
+  border-color: rgba(244, 114, 182, 0.45);
+}
+
+/* 일정계획 헤더 주차 배지 & 품목 선행 배지 */
+html.dark-mode .insp-header-week-pill {
+  background: #1e293b;
+  color: #cbd5e1;
+  border-color: #334155;
+}
+html.dark-mode .insp-header-week-pill.is-preprod {
+  background: rgba(37, 99, 235, 0.22);
+  color: #93c5fd;
+  border-color: #3b82f6;
+}
+html.dark-mode .insp-week-badge.is-pulled {
+  background: rgba(37, 99, 235, 0.25);
+  color: #93c5fd;
+  border-color: #3b82f6;
+}
+html.dark-mode .insp-week-badge.is-sent-part {
+  background: rgba(217, 119, 6, 0.22);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.5);
+}
+html.dark-mode .insp-week-badge.is-sent-all {
+  background: #1e293b;
+  color: #94a3b8;
+  border-color: #334155;
+}
+
+/* 타주차 가져오기 & 공정 연결설정 모달 */
+html.dark-mode .insp-pull-modal {
+  background: #162032;
+  border: 1px solid #2a3952;
+  color: #f1f5f9;
+}
+html.dark-mode .insp-pull-modal-header,
+html.dark-mode .insp-pull-modal-footer {
+  border-color: #2a3952;
+}
+html.dark-mode .insp-pull-modal-toolbar,
+html.dark-mode .insp-rule-search-bar {
+  background: #0f172a;
+  border-color: #2a3952;
+}
+html.dark-mode .insp-pull-item-row {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+html.dark-mode .insp-pull-item-row:hover:not(.is-disabled) {
+  background: #273549;
+  border-color: #60a5fa;
+}
+html.dark-mode .insp-pull-item-row.is-rule-checked {
+  background: rgba(37, 99, 235, 0.22);
+  border-color: #3b82f6;
+}
+html.dark-mode .insp-pull-already-tag,
+html.dark-mode .insp-item-rule-tag {
+  background: #0f172a;
+  color: #94a3b8;
+}
+html.dark-mode .insp-item-rule-tag.is-current {
+  background: rgba(37, 99, 235, 0.28);
+  color: #93c5fd;
+}
+html.dark-mode .insp-rule-left {
+  background: #0f172a;
+  border-color: #2a3952;
+}
+html.dark-mode .insp-rule-right,
+html.dark-mode .insp-rule-pane-head,
+html.dark-mode .insp-rule-editor {
+  background: #162032;
+  border-color: #2a3952;
+  color: #f1f5f9;
+}
+html.dark-mode .insp-rule-tab-item {
+  background: #1e293b;
+  border-color: #334155;
+}
+html.dark-mode .insp-rule-tab-item.is-active {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: #3b82f6;
+}
+html.dark-mode .insp-rule-num {
+  color: #60a5fa;
+}
+html.dark-mode .insp-rule-summary {
+  color: #e2e8f0;
+}
+html.dark-mode .insp-rule-cnt-badge {
+  background: #0f172a;
+  color: #cbd5e1;
+}
+html.dark-mode .insp-rule-tab-item.is-active .insp-rule-cnt-badge {
+  background: rgba(59, 130, 246, 0.35);
+  color: #bfdbfe;
+}
+html.dark-mode .insp-rule-editor-box {
+  background: #0f172a;
+  border-color: #2a3952;
+}
+html.dark-mode .insp-rule-editor-title {
+  color: #93c5fd;
+}
+html.dark-mode .insp-cfg-use-btn {
+  background: rgba(22, 163, 74, 0.2);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #86efac;
+}
+html.dark-mode .insp-cfg-use-btn.is-off {
+  background: #1e293b;
+  border-color: #334155;
+  color: #64748b;
+}
+
+/* 생산계획 변경이력 사이드바 */
+html.dark-mode .plan-history-sidebar {
+  background: #162032;
+  border-color: #2a3952;
+}
+html.dark-mode .plan-history-header,
+html.dark-mode .plan-history-session-head {
+  background: #0f172a;
+  border-color: #2a3952;
+}
+html.dark-mode .plan-history-session {
+  background: #1e293b;
+  border-color: #334155;
+}
+html.dark-mode .plan-history-source-tag {
+  background: #334155;
+  color: #e2e8f0;
+}
+html.dark-mode .plan-history-source-tag.is-upload {
+  background: rgba(37, 99, 235, 0.3);
+  color: #93c5fd;
+}
+html.dark-mode .plan-history-item-top {
+  color: #f1f5f9;
+}
+html.dark-mode .plan-history-item:hover {
+  background: #273549;
+}
+html.dark-mode .plan-history-mini-btn {
+  background: #0f172a;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+html.dark-mode .plan-history-mini-btn:hover {
+  background: #273549;
+  color: #ffffff;
+}
+html.dark-mode .plan-history-mini-btn.is-revert:hover {
+  background: rgba(37, 99, 235, 0.28);
+  border-color: #3b82f6;
+  color: #93c5fd;
+}
+html.dark-mode .plan-history-mini-btn.is-del:hover {
+  background: rgba(220, 38, 38, 0.25);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+html.dark-mode .plan-history-delta.is-down {
+  background: rgba(220, 38, 38, 0.25);
+  color: #fca5a5;
+}
+html.dark-mode .plan-history-delta.is-up {
+  background: rgba(217, 119, 6, 0.25);
+  color: #fcd34d;
+}
+html.dark-mode .plan-history-delta.is-move {
+  background: rgba(22, 163, 74, 0.25);
+  color: #86efac;
+}
+
+/* 품질검사 페이지네이션 바 */
+html.dark-mode .quality-pagination-bar {
+  background: #0f172a;
+  border-color: #2a3952;
+}
+html.dark-mode .quality-page-range-info {
+  color: #cbd5e1;
+}
+html.dark-mode .quality-page-btn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+html.dark-mode .quality-page-btn:hover:not(:disabled) {
+  background: #273549;
+  border-color: #60a5fa;
+  color: #93c5fd;
+}
+html.dark-mode .quality-page-btn.active {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
 }
