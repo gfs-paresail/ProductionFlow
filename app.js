@@ -3196,8 +3196,9 @@
     // -------------------------------------------------------------
     // (G) 생산 일정 날짜 변경 및 변동 작업자 배정, 일정 저장
     // -------------------------------------------------------------
+    const isProdV2Active = typeof renderProductionV2 === 'function';
     const prodDateInput = document.getElementById('production-date');
-    if (prodDateInput) {
+    if (prodDateInput && !isProdV2Active) {
       prodDateInput.addEventListener('change', async (e) => {
         if (state.isDirty) {
           const conf = confirm('저장되지 않은 변경사항이 있습니다. 다른 날짜로 이동하시겠습니까?');
@@ -3214,7 +3215,7 @@
     }
 
     const prodPrevDay = document.getElementById('btn-prod-prev-day');
-    if (prodPrevDay) {
+    if (prodPrevDay && !isProdV2Active) {
       prodPrevDay.addEventListener('click', async () => {
         const nextVal = addDaysStr(state.productionDate, -1);
         state.productionDate = nextVal;
@@ -3226,7 +3227,7 @@
     }
 
     const prodNextDay = document.getElementById('btn-prod-next-day');
-    if (prodNextDay) {
+    if (prodNextDay && !isProdV2Active) {
       prodNextDay.addEventListener('click', async () => {
         const nextVal = addDaysStr(state.productionDate, 1);
         state.productionDate = nextVal;
@@ -3238,7 +3239,7 @@
     }
 
     const prodTodayBtn = document.getElementById('btn-prod-today');
-    if (prodTodayBtn) {
+    if (prodTodayBtn && !isProdV2Active) {
       prodTodayBtn.addEventListener('click', async () => {
         const todayStr = getTodayDateString();
         state.productionDate = todayStr;
@@ -3279,7 +3280,7 @@
 
     // [생산일정] 일정저장 버튼 클릭 (v1 전용: v2 활성 시 saveDailyV2ToDb가 담당)
     const btnProdSave = document.getElementById('btn-prod-save');
-    if (btnProdSave && typeof renderDailyV2 !== 'function') {
+    if (btnProdSave && !isProdV2Active) {
       btnProdSave.addEventListener('click', () => {
         saveProductionToDb();
       });
@@ -15300,7 +15301,8 @@
 
   function initInspV2EventListeners() {
     const container = document.getElementById('insp-line-tables-container');
-    if (!container) return;
+    if (!container || container.dataset.v2Bound === '1') return;
+    container.dataset.v2Bound = '1';
 
     document.getElementById('inspection-target-date')?.addEventListener('change', async (e) => {
       state.inspectionTargetDate = e.target.value;
@@ -15315,17 +15317,22 @@
       renderInspectionV2();
     });
 
-    document.getElementById('btn-insp-prev-day')?.addEventListener('click', () => {
-      state.inspV2Data.startDate = addDaysStr(state.inspV2Data.startDate, -1);
+    const shiftInspStartDate = (delta) => {
+      const curStart = state.inspV2Data?.startDate
+        || document.getElementById('inspection-date')?.value
+        || getMondayOfWeek(state.inspectionTargetDate)
+        || getTodayDateString();
+      const nextDate = addDaysStr(curStart, delta);
+      if (!state.inspV2Data) state.inspV2Data = {};
+      state.inspV2Data.startDate = nextDate;
+      const sInput = document.getElementById('inspection-date');
+      if (sInput) sInput.value = nextDate;
       saveLocalInspectionV2();
       renderInspectionV2();
-    });
+    };
 
-    document.getElementById('btn-insp-next-day')?.addEventListener('click', () => {
-      state.inspV2Data.startDate = addDaysStr(state.inspV2Data.startDate, 1);
-      saveLocalInspectionV2();
-      renderInspectionV2();
-    });
+    document.getElementById('btn-insp-prev-day')?.addEventListener('click', () => shiftInspStartDate(-1));
+    document.getElementById('btn-insp-next-day')?.addEventListener('click', () => shiftInspStartDate(1));
 
     document.getElementById('btn-insp-add-day')?.addEventListener('click', () => {
       state.inspV2Data.dayCount = (state.inspV2Data.dayCount || 10) + 1;
@@ -16997,7 +17004,8 @@
 
   function initProdV2EventListeners() {
     const container = document.getElementById('prod-line-cards-container');
-    if (!container) return;
+    if (!container || container.dataset.v2Bound === '1') return;
+    container.dataset.v2Bound = '1';
 
     document.getElementById('production-date')?.addEventListener('change', async (e) => {
       state.productionDate = e.target.value;
@@ -17005,21 +17013,25 @@
       renderProductionV2();
     });
 
-    document.getElementById('btn-prod-prev-day')?.addEventListener('click', async () => {
-      state.productionDate = addDaysStr(state.productionDate, -1);
-      await loadDailyV2FromDb(state.productionDate);
+    const shiftProdDate = async (delta) => {
+      const pInput = document.getElementById('production-date');
+      const curDate = state.productionDate || pInput?.value || getTodayDateString();
+      const nextDate = addDaysStr(curDate, delta);
+      state.productionDate = nextDate;
+      if (pInput) pInput.value = nextDate;
+      await loadDailyV2FromDb(nextDate);
       renderProductionV2();
-    });
+    };
 
-    document.getElementById('btn-prod-next-day')?.addEventListener('click', async () => {
-      state.productionDate = addDaysStr(state.productionDate, 1);
-      await loadDailyV2FromDb(state.productionDate);
-      renderProductionV2();
-    });
+    document.getElementById('btn-prod-prev-day')?.addEventListener('click', () => shiftProdDate(-1));
+    document.getElementById('btn-prod-next-day')?.addEventListener('click', () => shiftProdDate(1));
 
     document.getElementById('btn-prod-today')?.addEventListener('click', async () => {
-      state.productionDate = getTodayDateString();
-      await loadDailyV2FromDb(state.productionDate);
+      const todayStr = getTodayDateString();
+      state.productionDate = todayStr;
+      const pInput = document.getElementById('production-date');
+      if (pInput) pInput.value = todayStr;
+      await loadDailyV2FromDb(todayStr);
       renderProductionV2();
     });
 
