@@ -14516,8 +14516,8 @@
               </td>
               <td rowspan="3" class="insp-merged-cell text-center" style="font-variant-numeric:tabular-nums;">${cRow.lotNo || '-'}</td>
               <td rowspan="3" class="insp-merged-cell num-cell text-center font-bold" style="color:var(--text-main);">${targetQty.toLocaleString()}</td>
-              <td rowspan="3" class="insp-merged-cell text-center">
-                <input type="number" min="0" class="insp-inline-num insp-defect-qty-input" data-row-id="${cRow.id}" data-line="${escapeHtmlPlan(lineName)}" value="${defectQty > 0 ? defectQty : ''}" placeholder="0" title="불량수량 입력 (공정검사 보고서 검사수량 = 로트수량 + 불량수량)" style="color:#dc2626; font-weight:700;">
+              <td rowspan="3" class="insp-merged-cell insp-defect-cell text-center">
+                <input type="text" inputmode="numeric" class="insp-inline-num insp-defect-qty-input" data-row-id="${cRow.id}" data-line="${escapeHtmlPlan(lineName)}" value="${defectQty > 0 ? defectQty : ''}" title="불량수량 입력 (공정검사 보고서 검사수량 = 로트수량 + 불량수량)">
               </td>
             ` : '';
 
@@ -14583,7 +14583,7 @@
                 <th style="width: 245px; min-width: 230px;">품명</th>
                 <th style="width: 82px;">로트번호</th>
                 <th style="width: 72px;">로트수량</th>
-                <th style="width: 68px; text-align:center;">불량수량</th>
+                <th style="width: 72px; min-width: 72px; max-width: 72px; text-align:center;">불량수량</th>
                 <th style="width: 72px; text-align:center;" title="클릭 시 해당 공정 제외/포함">공정</th>
                 <th style="width: 68px;">실적완료</th>
                 <th style="width: 72px;">잔량</th>
@@ -15356,7 +15356,9 @@
       if (!defInp) return;
       const rowId = defInp.dataset.rowId;
       const lineName = defInp.dataset.line;
-      const val = Math.max(0, parseSafeInt(defInp.value));
+      const cleaned = String(defInp.value || '').replace(/[^0-9]/g, '');
+      if (defInp.value !== cleaned) defInp.value = cleaned;
+      const val = Math.max(0, parseSafeInt(cleaned));
       const cRow = (state.certSavedRows || []).find(r => r.id === rowId) || { id: rowId, weekDate: state.inspectionTargetDate };
       const itemState = ensureInspItemState(cRow);
       itemState.defectQty = val;
