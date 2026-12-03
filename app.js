@@ -87,7 +87,8 @@
     REPORT_TEMPLATES: 'pms_report_templates_v1',
     REPORT_PRINTED: 'pms_report_printed_v1',
     REPORT_DEFAULT_POS: 'pms_report_default_pos_v1',
-    ADMIN_AUDIT_LOGS: 'pms_admin_audit_logs_v1'
+    ADMIN_AUDIT_LOGS: 'pms_admin_audit_logs_v1',
+    USER_PREFS_PREFIX: 'pms_user_prefs_v1_'
   };
 
   const DEFAULT_WORK_GROUPS = [
@@ -376,6 +377,564 @@
   };
 
   let toastTimer = null;
+
+  // =========================================================================
+  // 2-1. 사용자별 화면 설정 (User Preferences · PC/계정 독립 분리 & DB 동기화)
+  // =========================================================================
+  const PLAN_USER_VIEW_KEYS = [
+    'year', 'selectedMonths', 'startMonth', 'endMonth',
+    'viewMode', 'summaryPos',
+    'hideSpecCols', 'hideFormatCol', 'hideModelCol', 'hidePriceCol',
+    'hideBaseCol', 'hideMinMaxCols', 'hideActualCol', 'hideCompareCols',
+    'shortageOnly', 'showStockAmount', 'stockAmountUnit', 'autoGreenOnMove',
+    'colorFilter', 'unregisteredOnly',
+    'groupViewMode', 'expandedItemGroups', 'hiddenItemGroups',
+    'itemGroupColors', 'itemGroupOrder'
+  ];
+
+  let isApplyingUserPrefs = false;
+  let userPrefsSyncTimer = null;
+  let pendingUserPrefsSyncId = '';
+
+  function getPrefUserKey() {
+    if (state.currentUser && state.currentUser.loginId) {
+      return String(state.currentUser.loginId);
+    }
+    if (typeof getSavedSessionLoginId === 'function') {
+      const sid = getSavedSessionLoginId();
+      if (sid) return String(sid);
+    }
+    return '__anon__';
+  }
+
+  function isPersistablePrefUser(loginId) {
+    return Boolean(loginId && loginId !== '__anon__' && loginId !== '__guest__');
+  }
+
+  function applyViewMode(mode) {
+    const isWide = mode === 'wide';
+    document.body.className = isWide ? 'view-mode-wide' : 'view-mode-default';
+    state.viewMode = isWide ? 'wide' : 'default';
+    const btnToggle = document.getElementById('btn-view-mode-toggle');
+    if (btnToggle) {
+      const iconWide = btnToggle.querySelector('.icon-wide');
+      const iconDef = btnToggle.querySelector('.icon-default');
+      if (iconWide) iconWide.style.display = isWide ? 'none' : 'inline-block';
+      if (iconDef) iconDef.style.display = isWide ? 'inline-block' : 'none';
+      btnToggle.classList.toggle('is-wide', isWide);
+      btnToggle.title = isWide ? '기본 뷰로 전환' : '와이드 뷰로 전환';
+    }
+  }
+
+  function applyThemeMode(mode) {
+    const isDark = mode === 'dark';
+    document.documentElement.classList.toggle('dark-mode', isDark);
+    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    ['btn-theme-toggle', 'btn-auth-theme-toggle'].forEach(btnId => {
+      const btnTheme = document.getElementById(btnId);
+      if (!btnTheme) return;
+      const moonIcon = btnTheme.querySelector('.icon-moon');
+      const sunIcon = btnTheme.querySelector('.icon-sun');
+      if (moonIcon) moonIcon.style.display = isDark ? 'none' : 'inline-block';
+      if (sunIcon) sunIcon.style.display = isDark ? 'inline-block' : 'none';
+      btnTheme.title = isDark ? '라이트 모드로 전환' : '다크 모드로 전환';
+    });
+  }
+
+  function loadUserPrefsLocal(loginId) {
+    const uid = loginId || getPrefUserKey();
+    if (!uid || uid === '__anon__') return null;
+    try {
+      const storage = uid === '__guest__' ? sessionStorage : localStorage;
+      const raw = storage.getItem(STORAGE_KEYS.USER_PREFS_PREFIX + uid);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  function saveUserPrefsLocal(loginId, prefs) {
+    const uid = loginId || getPrefUserKey();
+    if (!uid || uid === '__anon__' || !prefs) return;
+    try {
+      const storage = uid === '__guest__' ? sessionStorage : localStorage;
+      storage.setItem(STORAGE_KEYS.USER_PREFS_PREFIX + uid, JSON.stringify(prefs));
+    } catch (e) {
+      console.warn('사용자 화면 설정 로컬 저장 실패:', e);
+    }
+  }
+
+  function getStoredPlanViewPrefsFallback() {
+    const uid = getPrefUserKey();
+    const prefs = loadUserPrefsLocal(uid);
+    if (prefs && prefs.plan && typeof prefs.plan === 'object') {
+      return prefs.plan;
+    }
+    return null;
+  }
+
+  function collectCurrentUserPrefs() {
+    const pd = state.planData || {};
+    const planView = {};
+    PLAN_USER_VIEW_KEYS.forEach(k => {
+      if (pd[k] !== undefined) {
+        planView[k] = (pd[k] && typeof pd[k] === 'object')
+          ? JSON.parse(JSON.stringify(pd[k]))
+          : pd[k];
+      }
+    });
+    planView.planFilterGroup = state.planFilterGroup || 'ALL';
+    planView.planStockBasis = state.planStockBasis === 'actual' ? 'actual' : 'forecast';
+    planView.planHistoryOpen = Boolean(state.planHistoryOpen);
+    planView.planHistoryFilter = state.planHistoryFilter || 'ALL';
+
+    const rpCols = (typeof rpGridState !== 'undefined' && Array.isArray(rpGridState.columns))
+      ? rpGridState.columns.slice(2).map(c => c.key)
+      : null;
+    const rpOpts = (typeof loadRpDisplayOpts === 'function')
+      ? loadRpDisplayOpts()
+      : { hideCode: false, hideFormat: false, hideGroup: false, hideName: false, hideDates: false };
+
+    return {
+      version: 1,
+      updatedAtMs: Date.now(),
+      global: {
+        themeMode: document.documentElement.classList.contains('dark-mode') ? 'dark' : 'light',
+        viewMode: state.viewMode === 'wide' ? 'wide' : 'default',
+        lastActiveTab: state.currentTab || 'tab-dashboard',
+        lastCalMode: state.calendarMode || 'attendance',
+        lastDailyMode: (state.activeLines && state.activeLines.daily) || 'daily'
+      },
+      dashboard: {
+        dashboardView: state.dashboardView || 'issues',
+        dashboardIssueLine: state.dashboardIssueLine || 'ALL',
+        dashboardKpiYear: String(state.dashboardKpiYear || new Date().getFullYear()),
+        dashboardKpiMonth: Number(state.dashboardKpiMonth) || (new Date().getMonth() + 1),
+        dashboardKpiUnit: state.dashboardKpiUnit === 'amount' ? 'amount' : 'qty',
+        dashboardKpiLine: state.dashboardKpiLine || 'ALL',
+        dashboardKpiItemCode: state.dashboardKpiItemCode || 'ALL',
+        dashboardKpiChartMode: state.dashboardKpiChartMode || 'prod',
+        dashboardKpiPeriod: state.dashboardKpiPeriod || 'month',
+        dashboardKpiSeries: state.dashboardKpiSeries ? { ...state.dashboardKpiSeries } : { prod: true, forecast: true, actual: true, stock: false },
+        dashboardKpiExpandedGroups: state.dashboardKpiExpandedGroups instanceof Set
+          ? Array.from(state.dashboardKpiExpandedGroups)
+          : []
+      },
+      plan: planView,
+      receiverPlan: {
+        colOrder: rpCols,
+        displayOpts: rpOpts,
+        rpFilterYear: state.rpFilterYear || String(new Date().getFullYear()),
+        rpStatusFilter: state.rpStatusFilter || 'ALL',
+        rpHideCompleted: document.getElementById('chk-rp-hide-completed')?.checked !== false,
+        rpRowLimit: document.getElementById('rp-row-limit')?.value || '100'
+      },
+      cert: {
+        certFilterType: state.certFilterType || 'writeDate',
+        certFilterDate: state.certFilterDate || '',
+        certFilterLine: state.certFilterLine || 'ALL',
+        certFilterCategory: state.certFilterCategory || 'ALL',
+        certFilterYear: state.certFilterYear || String(new Date().getFullYear()),
+        certFilterWeek: state.certFilterWeek || 'ALL',
+        certFilterStatus: state.certFilterStatus || 'ALL',
+        certMode: state.certMode || 'auto',
+        certSelectedWeekId: state.certSelectedWeekId || 'W1',
+        certAutoLineFilter: state.certAutoLineFilter || 'ALL',
+        certHideCompleted: document.getElementById('chk-cert-hide-completed')?.checked !== false,
+        certRowLimit: document.getElementById('cert-row-limit')?.value || '100',
+        csView: state.csView || 'spec',
+        csFilterYear: state.csFilterYear || String(new Date().getFullYear()),
+        csFilterMonth: state.csFilterMonth || 'ALL',
+        csSpecApplyType: state.csSpecApplyType || 'ALL',
+        csFilterApplyTypes: Array.isArray(state.csFilterApplyTypes) ? [...state.csFilterApplyTypes] : [],
+        csFilterReceiptDate: state.csFilterReceiptDate || 'ALL'
+      },
+      inspection: {
+        inspectionStartDate: state.inspectionStartDate || getTodayDateString(),
+        inspectionTargetDate: state.inspectionTargetDate || addDaysStr(getTodayDateString(), 9),
+        inspLineFilter: state.inspLineFilter || 'ALL',
+        inspStatusFilter: state.inspStatusFilter || 'ALL',
+        sidebarYearFilter: state.sidebarYearFilter || 'ALL',
+        sidebarMonthFilter: state.sidebarMonthFilter || 'ALL'
+      },
+      production: {
+        productionDate: state.productionDate || getTodayDateString(),
+        prodLineFilter: state.prodLineFilter || 'ALL',
+        prodMergeMode: state.prodMergeMode || 'merged',
+        whMonth: state.whMonth || getTodayDateString().slice(0, 7),
+        whLineFilter: state.whLineFilter || 'ALL',
+        whUnit: state.whUnit || 'H',
+        whIncludeAttLoss: Boolean(state.whIncludeAttLoss)
+      },
+      attendance: {
+        attendanceMonth: state.attendanceMonth || getTodayDateString().slice(0, 7),
+        attendanceSidebarGroup: state.attendanceSidebarGroup || 'ALL',
+        attendanceSidebarWorker: state.attendanceSidebarWorker || 'ALL',
+        calSchedLineFilter: state.calSchedLineFilter || 'ALL',
+        calSchedStatusFilter: state.calSchedStatusFilter || 'ALL'
+      },
+      quality: {
+        qualityViewMode: state.qualityViewMode || 'pending',
+        qualityFilterDate: state.qualityFilterDate || '',
+        qualityPassedPageSize: Number(localStorage.getItem('pms_quality_passed_page_size')) || 20
+      }
+    };
+  }
+
+  async function saveUserPrefsToDb(loginId, prefs) {
+    if (!isFirestoreActive || !db || !isPersistablePrefUser(loginId) || !prefs) return false;
+    try {
+      await db.collection('pms_user_prefs').doc(loginId).set(prefs);
+      return true;
+    } catch (err) {
+      try {
+        await db.collection('pms_metadata').doc(`user_prefs__${loginId}`).set(prefs);
+        return true;
+      } catch (fbErr) {
+        console.warn('사용자 화면 설정 DB 저장 실패:', fbErr);
+        return false;
+      }
+    }
+  }
+
+  async function fetchUserPrefsFromDb(loginId) {
+    if (!isFirestoreActive || !db || !isPersistablePrefUser(loginId)) return null;
+    try {
+      const doc = await db.collection('pms_user_prefs').doc(loginId).get();
+      if (doc.exists && doc.data() && typeof doc.data() === 'object') return doc.data();
+    } catch (err) { /* fallback below */ }
+    try {
+      const fbDoc = await db.collection('pms_metadata').doc(`user_prefs__${loginId}`).get();
+      if (fbDoc.exists && fbDoc.data() && typeof fbDoc.data() === 'object') return fbDoc.data();
+    } catch (fbErr) {
+      console.warn('사용자 화면 설정 DB 조회 실패:', fbErr);
+    }
+    return null;
+  }
+
+  function scheduleUserPrefsSave(immediate = false) {
+    if (isApplyingUserPrefs) return;
+    const uid = getPrefUserKey();
+    if (!uid || uid === '__anon__') return;
+    const prefs = collectCurrentUserPrefs();
+    saveUserPrefsLocal(uid, prefs);
+    if (!isPersistablePrefUser(uid) || !isFirestoreActive || !db) return;
+
+    pendingUserPrefsSyncId = uid;
+    if (userPrefsSyncTimer) {
+      clearTimeout(userPrefsSyncTimer);
+      userPrefsSyncTimer = null;
+    }
+    if (immediate) {
+      const targetId = pendingUserPrefsSyncId;
+      pendingUserPrefsSyncId = '';
+      saveUserPrefsToDb(targetId, prefs);
+      return;
+    }
+    userPrefsSyncTimer = setTimeout(() => {
+      userPrefsSyncTimer = null;
+      const targetId = pendingUserPrefsSyncId || uid;
+      pendingUserPrefsSyncId = '';
+      const latest = loadUserPrefsLocal(targetId) || prefs;
+      saveUserPrefsToDb(targetId, latest);
+    }, 2000);
+  }
+
+  function flushPendingUserPrefsSave() {
+    if (!pendingUserPrefsSyncId) return;
+    const targetId = pendingUserPrefsSyncId;
+    pendingUserPrefsSyncId = '';
+    if (userPrefsSyncTimer) {
+      clearTimeout(userPrefsSyncTimer);
+      userPrefsSyncTimer = null;
+    }
+    const latest = loadUserPrefsLocal(targetId);
+    if (latest) saveUserPrefsToDb(targetId, latest);
+  }
+
+  function resetPersonalViewStateToDefaults() {
+    const curYear = String(new Date().getFullYear());
+    const curMonth = new Date().getMonth() + 1;
+    const todayStr = getTodayDateString();
+
+    isApplyingUserPrefs = true;
+    try {
+      applyThemeMode('light');
+      applyViewMode('default');
+      state.calendarMode = 'attendance';
+      if (state.activeLines) state.activeLines.daily = 'daily';
+
+      state.dashboardView = 'issues';
+      state.dashboardIssueLine = 'ALL';
+      state.dashboardKpiYear = curYear;
+      state.dashboardKpiMonth = curMonth;
+      state.dashboardKpiUnit = 'qty';
+      state.dashboardKpiLine = 'ALL';
+      state.dashboardKpiItemCode = 'ALL';
+      state.dashboardKpiChartMode = 'prod';
+      state.dashboardKpiPeriod = 'month';
+      state.dashboardKpiSeries = { prod: true, forecast: true, actual: true, stock: false };
+      state.dashboardKpiExpandedGroups = new Set();
+
+      if (state.planData && typeof switchPlanYear === 'function') {
+        const defPd = getDefaultPlanData();
+        PLAN_USER_VIEW_KEYS.forEach(k => {
+          if (k === 'year' || k === 'weeks' || k === 'startDate') return;
+          state.planData[k] = (defPd[k] && typeof defPd[k] === 'object')
+            ? JSON.parse(JSON.stringify(defPd[k]))
+            : defPd[k];
+        });
+        switchPlanYear(state.planData, curYear);
+      }
+      state.planFilterGroup = 'ALL';
+      state.planStockBasis = 'forecast';
+      state.planHistoryOpen = false;
+      state.planHistoryFilter = 'ALL';
+
+      if (typeof saveRpDisplayOpts === 'function' && typeof loadRpOrderedColumns === 'function' && typeof filterVisibleRpColumns === 'function' && typeof rpGridState !== 'undefined') {
+        const defOpts = { hideCode: false, hideFormat: false, hideGroup: false, hideName: false, hideDates: false };
+        saveRpDisplayOpts(defOpts);
+        const defKeys = (typeof RP_GRID_COLUMNS !== 'undefined') ? RP_GRID_COLUMNS.slice(2).map(c => c.key) : [];
+        if (defKeys.length > 0) {
+          rpGridState.columns = filterVisibleRpColumns(loadRpOrderedColumns(defKeys), defOpts);
+          saveRpColumnOrder(rpGridState.columns);
+        }
+      }
+      state.rpFilterYear = curYear;
+      state.rpStatusFilter = 'ALL';
+
+      state.certFilterType = 'writeDate';
+      state.certFilterDate = '';
+      state.certFilterLine = 'ALL';
+      state.certFilterCategory = 'ALL';
+      state.certFilterYear = curYear;
+      state.certFilterWeek = 'ALL';
+      state.certFilterStatus = 'ALL';
+      state.certMode = 'auto';
+      state.certSelectedWeekId = 'W1';
+      state.certAutoLineFilter = 'ALL';
+      state.csView = 'spec';
+      state.csFilterYear = curYear;
+      state.csFilterMonth = 'ALL';
+      state.csSpecApplyType = 'ALL';
+      state.csFilterApplyTypes = ['품질제품검사(형식)Ⅲ', '품질제품검사(형식)Ⅱ', '생산제품검사(형식)', '생산제품검사(성능)'];
+      state.csFilterReceiptDate = 'ALL';
+
+      state.inspLineFilter = 'ALL';
+      state.inspStatusFilter = 'ALL';
+      state.sidebarYearFilter = 'ALL';
+      state.sidebarMonthFilter = 'ALL';
+
+      state.productionDate = todayStr;
+      state.prodLineFilter = 'ALL';
+      state.prodMergeMode = 'merged';
+      state.whMonth = todayStr.slice(0, 7);
+      state.whLineFilter = 'ALL';
+      state.whUnit = 'H';
+      state.whIncludeAttLoss = false;
+
+      state.attendanceMonth = todayStr.slice(0, 7);
+      state.attendanceSidebarGroup = 'ALL';
+      state.attendanceSidebarWorker = 'ALL';
+      state.calSchedLineFilter = 'ALL';
+      state.calSchedStatusFilter = 'ALL';
+
+      state.qualityViewMode = 'pending';
+      state.qualityFilterDate = '';
+    } finally {
+      isApplyingUserPrefs = false;
+    }
+  }
+
+  function applyUserPrefs(prefs, options = {}) {
+    if (!prefs || typeof prefs !== 'object') return;
+    isApplyingUserPrefs = true;
+    try {
+      const g = prefs.global || {};
+      if (g.themeMode === 'dark' || g.themeMode === 'light') {
+        applyThemeMode(g.themeMode);
+        try { localStorage.setItem(STORAGE_KEYS.THEME_MODE, g.themeMode); } catch (e) {}
+      }
+      if (g.viewMode === 'wide' || g.viewMode === 'default') {
+        applyViewMode(g.viewMode);
+        try { localStorage.setItem(STORAGE_KEYS.VIEW_MODE, g.viewMode); } catch (e) {}
+      }
+      if (g.lastCalMode === 'schedule' || g.lastCalMode === 'attendance') {
+        state.calendarMode = g.lastCalMode;
+        const calChip = document.getElementById('chip-cal-mode');
+        if (calChip) calChip.textContent = g.lastCalMode === 'schedule' ? '생산일정' : '근태관리';
+      }
+      if (g.lastDailyMode === 'daily' || g.lastDailyMode === 'workhours') {
+        if (state.activeLines) state.activeLines.daily = g.lastDailyMode;
+        const dChip = document.getElementById('chip-daily-line');
+        if (dChip) dChip.textContent = g.lastDailyMode === 'workhours' ? '공수집계' : '일보작성';
+      }
+
+      const d = prefs.dashboard || {};
+      if (d.dashboardView === 'kpi' || d.dashboardView === 'issues') state.dashboardView = d.dashboardView;
+      if (d.dashboardIssueLine) state.dashboardIssueLine = d.dashboardIssueLine;
+      if (d.dashboardKpiYear) state.dashboardKpiYear = String(d.dashboardKpiYear);
+      if (d.dashboardKpiMonth) state.dashboardKpiMonth = Number(d.dashboardKpiMonth) || state.dashboardKpiMonth;
+      if (d.dashboardKpiUnit === 'amount' || d.dashboardKpiUnit === 'qty') state.dashboardKpiUnit = d.dashboardKpiUnit;
+      if (d.dashboardKpiLine) state.dashboardKpiLine = d.dashboardKpiLine;
+      if (d.dashboardKpiItemCode) state.dashboardKpiItemCode = d.dashboardKpiItemCode;
+      if (d.dashboardKpiChartMode) state.dashboardKpiChartMode = d.dashboardKpiChartMode;
+      if (d.dashboardKpiPeriod) state.dashboardKpiPeriod = d.dashboardKpiPeriod;
+      if (d.dashboardKpiSeries && typeof d.dashboardKpiSeries === 'object') {
+        state.dashboardKpiSeries = { ...state.dashboardKpiSeries, ...d.dashboardKpiSeries };
+      }
+      if (Array.isArray(d.dashboardKpiExpandedGroups)) {
+        state.dashboardKpiExpandedGroups = new Set(d.dashboardKpiExpandedGroups);
+      }
+
+      const p = prefs.plan || {};
+      if (state.planData && typeof switchPlanYear === 'function') {
+        PLAN_USER_VIEW_KEYS.forEach(k => {
+          if (k === 'year') return;
+          if (p[k] !== undefined) {
+            state.planData[k] = (p[k] && typeof p[k] === 'object')
+              ? JSON.parse(JSON.stringify(p[k]))
+              : p[k];
+          }
+        });
+        if (p.year && /^\d{4}$/.test(String(p.year))) {
+          switchPlanYear(state.planData, String(p.year));
+        }
+        saveLocalPlanData();
+      }
+      if (p.planFilterGroup !== undefined) state.planFilterGroup = p.planFilterGroup || 'ALL';
+      if (p.planStockBasis === 'actual' || p.planStockBasis === 'forecast') state.planStockBasis = p.planStockBasis;
+      if (p.planHistoryOpen !== undefined) state.planHistoryOpen = Boolean(p.planHistoryOpen);
+      if (p.planHistoryFilter !== undefined) state.planHistoryFilter = p.planHistoryFilter || 'ALL';
+
+      const rp = prefs.receiverPlan || {};
+      if (rp.displayOpts && typeof saveRpDisplayOpts === 'function') {
+        saveRpDisplayOpts(rp.displayOpts);
+      }
+      if (typeof loadRpOrderedColumns === 'function' && typeof filterVisibleRpColumns === 'function' && typeof rpGridState !== 'undefined') {
+        const colsOrdered = Array.isArray(rp.colOrder) && rp.colOrder.length > 0
+          ? loadRpOrderedColumns(rp.colOrder)
+          : loadRpOrderedColumns();
+        if (Array.isArray(rp.colOrder) && rp.colOrder.length > 0 && typeof saveRpColumnOrder === 'function') {
+          saveRpColumnOrder(colsOrdered);
+        }
+        rpGridState.columns = filterVisibleRpColumns(colsOrdered, rp.displayOpts || loadRpDisplayOpts());
+      }
+      if (rp.rpFilterYear !== undefined) state.rpFilterYear = rp.rpFilterYear || 'ALL';
+      if (rp.rpStatusFilter !== undefined) state.rpStatusFilter = rp.rpStatusFilter || 'ALL';
+      const chkRpHide = document.getElementById('chk-rp-hide-completed');
+      if (chkRpHide && rp.rpHideCompleted !== undefined) chkRpHide.checked = Boolean(rp.rpHideCompleted);
+      const rpLimitEl = document.getElementById('rp-row-limit');
+      if (rpLimitEl && rp.rpRowLimit !== undefined) rpLimitEl.value = String(rp.rpRowLimit);
+
+      const c = prefs.cert || {};
+      if (c.certFilterType) state.certFilterType = c.certFilterType;
+      if (c.certFilterDate !== undefined) state.certFilterDate = c.certFilterDate;
+      if (c.certFilterLine) state.certFilterLine = c.certFilterLine;
+      if (c.certFilterCategory) state.certFilterCategory = c.certFilterCategory;
+      if (c.certFilterYear) state.certFilterYear = c.certFilterYear;
+      if (c.certFilterWeek) state.certFilterWeek = c.certFilterWeek;
+      if (c.certFilterStatus) state.certFilterStatus = c.certFilterStatus;
+      if (c.certMode) state.certMode = c.certMode;
+      if (c.certSelectedWeekId) state.certSelectedWeekId = c.certSelectedWeekId;
+      if (c.certAutoLineFilter) state.certAutoLineFilter = c.certAutoLineFilter;
+      const chkCertHide = document.getElementById('chk-cert-hide-completed');
+      if (chkCertHide && c.certHideCompleted !== undefined) chkCertHide.checked = Boolean(c.certHideCompleted);
+      const certLimitEl = document.getElementById('cert-row-limit');
+      if (certLimitEl && c.certRowLimit !== undefined) certLimitEl.value = String(c.certRowLimit);
+      if (c.csView) state.csView = c.csView;
+      if (c.csFilterYear) state.csFilterYear = c.csFilterYear;
+      if (c.csFilterMonth) state.csFilterMonth = c.csFilterMonth;
+      if (c.csSpecApplyType) state.csSpecApplyType = c.csSpecApplyType;
+      if (Array.isArray(c.csFilterApplyTypes) && c.csFilterApplyTypes.length > 0) state.csFilterApplyTypes = [...c.csFilterApplyTypes];
+      if (c.csFilterReceiptDate) state.csFilterReceiptDate = c.csFilterReceiptDate;
+
+      const ins = prefs.inspection || {};
+      if (ins.inspectionStartDate) state.inspectionStartDate = ins.inspectionStartDate;
+      if (ins.inspectionTargetDate) state.inspectionTargetDate = ins.inspectionTargetDate;
+      if (ins.inspLineFilter) state.inspLineFilter = ins.inspLineFilter;
+      if (ins.inspStatusFilter) state.inspStatusFilter = ins.inspStatusFilter;
+      if (ins.sidebarYearFilter) state.sidebarYearFilter = ins.sidebarYearFilter;
+      if (ins.sidebarMonthFilter) state.sidebarMonthFilter = ins.sidebarMonthFilter;
+
+      const pr = prefs.production || {};
+      if (pr.productionDate) state.productionDate = pr.productionDate;
+      if (pr.prodLineFilter) state.prodLineFilter = pr.prodLineFilter;
+      if (pr.prodMergeMode) state.prodMergeMode = pr.prodMergeMode;
+      if (pr.whMonth) state.whMonth = pr.whMonth;
+      if (pr.whLineFilter) state.whLineFilter = pr.whLineFilter;
+      if (pr.whUnit) state.whUnit = pr.whUnit;
+      if (pr.whIncludeAttLoss !== undefined) state.whIncludeAttLoss = Boolean(pr.whIncludeAttLoss);
+
+      const att = prefs.attendance || {};
+      if (att.attendanceMonth) state.attendanceMonth = att.attendanceMonth;
+      if (att.attendanceSidebarGroup) state.attendanceSidebarGroup = att.attendanceSidebarGroup;
+      if (att.attendanceSidebarWorker) state.attendanceSidebarWorker = att.attendanceSidebarWorker;
+      if (att.calSchedLineFilter) state.calSchedLineFilter = att.calSchedLineFilter;
+      if (att.calSchedStatusFilter) state.calSchedStatusFilter = att.calSchedStatusFilter;
+
+      const q = prefs.quality || {};
+      if (q.qualityViewMode === 'passed' || q.qualityViewMode === 'pending') state.qualityViewMode = q.qualityViewMode;
+      if (q.qualityFilterDate !== undefined) state.qualityFilterDate = q.qualityFilterDate;
+      if (q.qualityPassedPageSize) {
+        try { localStorage.setItem('pms_quality_passed_page_size', String(q.qualityPassedPageSize)); } catch (e) {}
+      }
+    } finally {
+      isApplyingUserPrefs = false;
+    }
+
+    if (options.reRender !== false) {
+      if (state.currentTab === 'tab-dashboard' && typeof renderDashboardModule === 'function') {
+        renderDashboardModule();
+      } else if (state.currentTab === 'tab-plan' && typeof renderPlanModule === 'function') {
+        renderPlanModule();
+      } else if (state.currentTab === 'tab-receiver-plan' && typeof renderReceiverPlanModule === 'function') {
+        renderReceiverPlanModule();
+      } else if (state.currentTab === 'tab-certification' && typeof renderCertificationModule === 'function') {
+        renderCertificationModule();
+      } else if (state.currentTab === 'tab-cert-settlement' && typeof renderCertSettlementModule === 'function') {
+        renderCertSettlementModule();
+      } else if (state.currentTab === 'tab-inspection' && typeof renderInspectionTable === 'function') {
+        renderInspectionTable();
+      } else if (state.currentTab === 'tab-production' && typeof renderProductionTable === 'function') {
+        renderProductionTable();
+      } else if (state.currentTab === 'tab-attendance' && typeof renderAttendanceModule === 'function') {
+        renderAttendanceModule();
+      } else if (state.currentTab === 'tab-quality' && typeof renderQualityTable === 'function') {
+        renderQualityTable();
+      }
+    }
+  }
+
+  async function loadAndSyncUserPrefsForCurrentUser(options = {}) {
+    const uid = getPrefUserKey();
+    if (!uid || uid === '__anon__') return null;
+
+    const localPrefs = loadUserPrefsLocal(uid);
+    if (localPrefs) {
+      applyUserPrefs(localPrefs, { reRender: options.reRender !== false });
+    }
+
+    if (options.fetchRemote !== false && isPersistablePrefUser(uid) && isFirestoreActive && db) {
+      const remotePrefs = await fetchUserPrefsFromDb(uid);
+      if (remotePrefs && (!localPrefs || (Number(remotePrefs.updatedAtMs) || 0) > (Number(localPrefs.updatedAtMs) || 0))) {
+        saveUserPrefsLocal(uid, remotePrefs);
+        applyUserPrefs(remotePrefs, { reRender: options.reRender !== false });
+        return remotePrefs;
+      }
+      if (localPrefs && !remotePrefs) {
+        saveUserPrefsToDb(uid, localPrefs);
+      }
+    }
+    return localPrefs;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushPendingUserPrefsSave();
+  });
+  window.addEventListener('pagehide', flushPendingUserPrefsSave);
 
   // =========================================================================
   // 3. 유틸리티 함수
@@ -2744,6 +3303,9 @@
         localStorage.setItem('pms_last_cal_mode', state.calendarMode || 'attendance');
         localStorage.setItem('pms_last_daily_mode', (state.activeLines && state.activeLines.daily) || 'daily');
       } catch (e) { /* ignore */ }
+      if (!options.skipPrefSave) {
+        scheduleUserPrefsSave();
+      }
       state.isDirty = state.dirtyTabs instanceof Set ? state.dirtyTabs.size > 0 : false;
       updateDateStatusPills();
       updateGlobalSaveButton();
@@ -2904,21 +3466,6 @@
     // -------------------------------------------------------------
     // (D) 뷰 모드 전환
     // -------------------------------------------------------------
-    function applyViewMode(mode) {
-      const isWide = mode === 'wide';
-      document.body.className = isWide ? 'view-mode-wide' : 'view-mode-default';
-      state.viewMode = isWide ? 'wide' : 'default';
-      const btnToggle = document.getElementById('btn-view-mode-toggle');
-      if (btnToggle) {
-        const iconWide = btnToggle.querySelector('.icon-wide');
-        const iconDef = btnToggle.querySelector('.icon-default');
-        if (iconWide) iconWide.style.display = isWide ? 'none' : 'inline-block';
-        if (iconDef) iconDef.style.display = isWide ? 'inline-block' : 'none';
-        btnToggle.classList.toggle('is-wide', isWide);
-        btnToggle.title = isWide ? '기본 뷰로 전환' : '와이드 뷰로 전환';
-      }
-    }
-
     applyViewMode(state.viewMode || 'default');
 
     const btnViewModeToggle = document.getElementById('btn-view-mode-toggle');
@@ -2927,25 +3474,11 @@
         const nextMode = state.viewMode === 'wide' ? 'default' : 'wide';
         applyViewMode(nextMode);
         localStorage.setItem(STORAGE_KEYS.VIEW_MODE, nextMode);
+        scheduleUserPrefsSave();
       });
     }
 
     // 라이트/다크 모드 전환
-    function applyThemeMode(mode) {
-      const isDark = mode === 'dark';
-      document.documentElement.classList.toggle('dark-mode', isDark);
-      document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
-      ['btn-theme-toggle', 'btn-auth-theme-toggle'].forEach(btnId => {
-        const btnTheme = document.getElementById(btnId);
-        if (!btnTheme) return;
-        const moonIcon = btnTheme.querySelector('.icon-moon');
-        const sunIcon = btnTheme.querySelector('.icon-sun');
-        if (moonIcon) moonIcon.style.display = isDark ? 'none' : 'inline-block';
-        if (sunIcon) sunIcon.style.display = isDark ? 'inline-block' : 'none';
-        btnTheme.title = isDark ? '라이트 모드로 전환' : '다크 모드로 전환';
-      });
-    }
-
     const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME_MODE) || 'light';
     applyThemeMode(savedTheme);
 
@@ -2954,6 +3487,7 @@
       const nextMode = isCurrentlyDark ? 'light' : 'dark';
       applyThemeMode(nextMode);
       localStorage.setItem(STORAGE_KEYS.THEME_MODE, nextMode);
+      scheduleUserPrefsSave();
     };
     document.getElementById('btn-theme-toggle')?.addEventListener('click', toggleThemeHandler);
     document.getElementById('btn-auth-theme-toggle')?.addEventListener('click', toggleThemeHandler);
@@ -6568,16 +7102,19 @@
     document.getElementById('cert-filter-year')?.addEventListener('change', (e) => {
       state.certFilterYear = e.target.value || 'ALL';
       state.certFilterWeek = 'ALL';
+      scheduleUserPrefsSave();
       renderCertificationModule();
     });
 
     document.getElementById('cert-filter-status')?.addEventListener('change', (e) => {
       state.certFilterStatus = e.target.value || 'ALL';
+      scheduleUserPrefsSave();
       renderCertificationModule();
     });
 
     document.getElementById('cert-filter-week')?.addEventListener('change', (e) => {
       state.certFilterWeek = e.target.value || 'ALL';
+      scheduleUserPrefsSave();
       renderCertificationModule();
     });
 
@@ -6587,8 +7124,14 @@
       clearTimeout(certSearchTimer);
       certSearchTimer = setTimeout(() => renderCertSavedTable(), 200);
     });
-    document.getElementById('chk-cert-hide-completed')?.addEventListener('change', () => renderCertSavedTable());
-    document.getElementById('cert-row-limit')?.addEventListener('change', () => renderCertSavedTable());
+    document.getElementById('chk-cert-hide-completed')?.addEventListener('change', () => {
+      scheduleUserPrefsSave();
+      renderCertSavedTable();
+    });
+    document.getElementById('cert-row-limit')?.addEventListener('change', () => {
+      scheduleUserPrefsSave();
+      renderCertSavedTable();
+    });
 
     document.getElementById('btn-cert-filter-reset')?.addEventListener('click', () => {
       state.certFilterYear = String(new Date().getFullYear());
@@ -6597,6 +7140,7 @@
       state.certFilterWeek = 'ALL';
       state.certFilterSearch = '';
       saveLocalCertData();
+      scheduleUserPrefsSave();
       renderCertificationModule();
     });
 
@@ -7187,6 +7731,7 @@
       btn.addEventListener('click', () => {
         state.qualityViewMode = btn.dataset.qmode === 'passed' ? 'passed' : 'pending';
         if (checkAllQuality) checkAllQuality.checked = false;
+        scheduleUserPrefsSave();
         renderQualityTable();
       });
     });
@@ -9480,9 +10025,14 @@
   async function loadPlanDataFromDb() {
     const hadLocal = Boolean(localStorage.getItem(STORAGE_KEYS.PLAN_DATA));
     loadLocalPlanData();
+    const userPlanPrefs = getStoredPlanViewPrefsFallback();
     const localOpts = {};
-    if (hadLocal && state.planData) {
-      PLAN_DISPLAY_OPT_KEYS.forEach(k => { localOpts[k] = state.planData[k]; });
+    if (userPlanPrefs) {
+      PLAN_USER_VIEW_KEYS.forEach(k => {
+        if (userPlanPrefs[k] !== undefined) localOpts[k] = userPlanPrefs[k];
+      });
+    } else if (hadLocal && state.planData) {
+      PLAN_USER_VIEW_KEYS.forEach(k => { localOpts[k] = state.planData[k]; });
     }
     const reassembleChunkedPlan = async (colName, rawDoc) => {
       if (!rawDoc) return rawDoc;
@@ -9512,11 +10062,18 @@
     };
     const mergeCloudPlan = (rawDoc) => {
       const next = normalizePlanData(rawDoc);
-      if (hadLocal) {
-        PLAN_DISPLAY_OPT_KEYS.forEach(k => {
-          if (localOpts[k] !== undefined) next[k] = localOpts[k];
-        });
-      }
+      const targetYear = (localOpts.year && /^\d{4}$/.test(String(localOpts.year)))
+        ? String(localOpts.year)
+        : String(new Date().getFullYear());
+      PLAN_USER_VIEW_KEYS.forEach(k => {
+        if (k === 'year') return;
+        if (localOpts[k] !== undefined) {
+          next[k] = (localOpts[k] && typeof localOpts[k] === 'object')
+            ? JSON.parse(JSON.stringify(localOpts[k]))
+            : localOpts[k];
+        }
+      });
+      switchPlanYear(next, targetYear);
       state.planData = next;
       saveLocalPlanData();
       capturePlanBaseline();
@@ -12186,7 +12743,7 @@
         state.planData.startDate = formatDateYMD(getIsoWeek1Monday(newYear));
       }
       saveLocalPlanData();
-      markAsDirty(true);
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
 
@@ -12219,6 +12776,7 @@
       state.planData.startMonth = checked[0];
       state.planData.endMonth = checked[checked.length - 1];
       saveLocalPlanData();
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
 
@@ -12228,6 +12786,7 @@
       state.planData.startMonth = 1;
       state.planData.endMonth = 12;
       saveLocalPlanData();
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
 
@@ -12240,6 +12799,7 @@
         state.planData.startMonth = start;
         state.planData.endMonth = start + 2;
         saveLocalPlanData();
+        scheduleUserPrefsSave();
         renderPlanModule();
       });
     });
@@ -12248,6 +12808,7 @@
       state.planFilterGroup = e.target.value;
       planGridState.anchor = null;
       planGridState.focus = null;
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
 
@@ -12266,6 +12827,7 @@
         planGridState.anchor = null;
         planGridState.focus = null;
         saveLocalPlanData();
+        scheduleUserPrefsSave();
         renderPlanModule();
       });
     });
@@ -12286,12 +12848,12 @@
     setupDropdown('plan-opt-dropdown-wrap', 'btn-plan-options');
     setupDropdown('plan-io-dropdown-wrap', 'btn-plan-io-menu');
 
-    // 품목그룹 보기 ON/OFF, 표시/숨김 체크박스, 그룹 색상, 전체 펼침/접기
+    // 품목그룹 보기 ON/OFF, 표시/숨김 체크박스, 그룹 색상, 전체 펼침/접기 (개인 화면 설정으로 독립 저장)
     const commitPlanItemGroupChange = () => {
       planGridState.anchor = null;
       planGridState.focus = null;
       saveLocalPlanData();
-      savePlanToDb(true);
+      scheduleUserPrefsSave();
       renderPlanModule();
     };
 
@@ -12425,6 +12987,7 @@
       state.planData.hideBaseCol = checked;
       state.planData.hideMinMaxCols = checked;
       saveLocalPlanData();
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
 
@@ -12439,6 +13002,7 @@
         state.planData[prop] = e.target.checked;
         syncMasterHideFlag();
         saveLocalPlanData();
+        scheduleUserPrefsSave();
         renderPlanModule();
       });
     });
@@ -12447,11 +13011,13 @@
       planGridState.anchor = null;
       planGridState.focus = null;
       saveLocalPlanData();
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
     document.getElementById('chk-plan-hide-compare')?.addEventListener('change', (e) => {
       state.planData.hideCompareCols = e.target.checked;
       saveLocalPlanData();
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
     document.getElementById('chk-plan-shortage-only')?.addEventListener('change', (e) => {
@@ -12459,11 +13025,13 @@
       planGridState.anchor = null;
       planGridState.focus = null;
       saveLocalPlanData();
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
     document.getElementById('chk-plan-stock-amount')?.addEventListener('change', (e) => {
       state.planData.showStockAmount = e.target.checked;
       saveLocalPlanData();
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
     document.getElementById('btn-plan-amount-unit')?.addEventListener('click', () => {
@@ -12472,11 +13040,13 @@
       const next = order[(order.indexOf(cur) + 1) % order.length];
       state.planData.stockAmountUnit = next;
       saveLocalPlanData();
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
     document.getElementById('chk-plan-auto-green')?.addEventListener('change', (e) => {
       state.planData.autoGreenOnMove = e.target.checked;
       saveLocalPlanData();
+      scheduleUserPrefsSave();
     });
 
     document.getElementById('plan-stock-basis-switcher')?.addEventListener('click', (e) => {
@@ -12485,6 +13055,7 @@
       const nextBasis = btn.dataset.basis === 'actual' ? 'actual' : 'forecast';
       if (getPlanStockBasis() === nextBasis) return;
       state.planStockBasis = nextBasis;
+      scheduleUserPrefsSave();
       renderPlanModule();
       if (typeof syncDashboardHeaderControls === 'function') syncDashboardHeaderControls();
       showToast(nextBasis === 'actual'
@@ -12499,6 +13070,7 @@
       state.planData.colorFilter = chip.dataset.color || 'ALL';
       planGridState.anchor = null;
       planGridState.focus = null;
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
 
@@ -12508,6 +13080,7 @@
       state.planData.unregisteredOnly = !state.planData.unregisteredOnly;
       planGridState.anchor = null;
       planGridState.focus = null;
+      scheduleUserPrefsSave();
       renderPlanModule();
     });
 
@@ -12929,6 +13502,7 @@
       try {
         localStorage.setItem('pms_plan_history_open', state.planHistoryOpen ? '1' : '0');
       } catch (e) { /* ignore */ }
+      scheduleUserPrefsSave();
       renderPlanHistorySidebar();
     };
     document.getElementById('btn-plan-history-toggle')?.addEventListener('click', () => togglePlanHistorySidebar());
@@ -12938,6 +13512,7 @@
       btn.addEventListener('click', () => {
         state.planHistoryFilter = btn.dataset.filter || 'ALL';
         document.querySelectorAll('#plan-history-filter-group .plan-seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        scheduleUserPrefsSave();
         renderPlanHistorySidebar();
       });
     });
@@ -13311,7 +13886,7 @@
           planGridState.anchor = null;
           planGridState.focus = null;
           saveLocalPlanData();
-          savePlanToDb(true);
+          scheduleUserPrefsSave();
           renderPlanModule();
         }
         return;
@@ -15353,6 +15928,7 @@
     document.querySelectorAll('#insp-line-filter-group .plan-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.inspLineFilter = btn.dataset.line;
+        scheduleUserPrefsSave();
         renderInspectionV2();
       });
     });
@@ -15360,6 +15936,7 @@
     document.querySelectorAll('#insp-status-filter-group .plan-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.inspStatusFilter = btn.dataset.status || 'ALL';
+        scheduleUserPrefsSave();
         renderInspectionV2();
       });
     });
@@ -17038,6 +17615,7 @@
     document.querySelectorAll('#prod-line-filter-group .plan-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.prodLineFilter = btn.dataset.line;
+        scheduleUserPrefsSave();
         renderProductionV2();
       });
     });
@@ -17045,6 +17623,7 @@
     document.querySelectorAll('#prod-merge-mode-group .plan-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.prodMergeMode = btn.dataset.merge;
+        scheduleUserPrefsSave();
         renderProductionV2();
       });
     });
@@ -17697,23 +18276,27 @@
     // 공수집계 리뉴얼 필터 및 컨트롤
     document.getElementById('wh-month-input')?.addEventListener('change', (e) => {
       state.whMonth = e.target.value;
+      scheduleUserPrefsSave();
       renderWorkhoursView();
     });
     document.querySelectorAll('#wh-line-filter-group .plan-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.whLineFilter = btn.dataset.line;
+        scheduleUserPrefsSave();
         renderWorkhoursView();
       });
     });
     document.querySelectorAll('#wh-unit-group .plan-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.whUnit = btn.dataset.unit || 'H';
+        scheduleUserPrefsSave();
         renderWorkhoursView();
       });
     });
     document.getElementById('wh-include-att-loss')?.addEventListener('change', (e) => {
       state.whIncludeAttLoss = !!e.target.checked;
       try { localStorage.setItem('pms_wh_include_att_loss', state.whIncludeAttLoss ? '1' : '0'); } catch (err) {}
+      scheduleUserPrefsSave();
       renderWorkhoursView();
     });
     document.getElementById('wh-item-search')?.addEventListener('input', (e) => {
@@ -19208,6 +19791,7 @@
       if (!btn || !btn.dataset.line) return;
       state.calSchedLineFilter = btn.dataset.line;
       state.calSchedExpandedWeekIdx = null;
+      scheduleUserPrefsSave();
       renderAttendanceModule();
     });
 
@@ -19226,6 +19810,7 @@
         const ln = linePill.dataset.calLine;
         state.calSchedLineFilter = (state.calSchedLineFilter === ln) ? 'ALL' : ln;
         state.calSchedExpandedWeekIdx = null;
+        scheduleUserPrefsSave();
         renderAttendanceModule();
         return;
       }
@@ -19233,6 +19818,7 @@
       if (!pill) return;
       const st = pill.dataset.calStatus;
       state.calSchedStatusFilter = (state.calSchedStatusFilter === st) ? 'ALL' : st;
+      scheduleUserPrefsSave();
       renderAttendanceModule();
     });
 
@@ -19913,14 +20499,19 @@
   async function loadReceiverPlanDataFromDb() {
     loadLocalReceiverPlanData();
     if (!isFirestoreActive || !db) return;
+    const applyCloudRpColOrderIfNoUserPref = (colOrder) => {
+      if (!Array.isArray(colOrder) || colOrder.length === 0) return;
+      const uPrefs = loadUserPrefsLocal(getPrefUserKey());
+      if (uPrefs?.receiverPlan?.colOrder && Array.isArray(uPrefs.receiverPlan.colOrder) && uPrefs.receiverPlan.colOrder.length > 0) {
+        return;
+      }
+      rpGridState.columns = filterVisibleRpColumns(loadRpOrderedColumns(colOrder));
+    };
     try {
       const doc = await db.collection('pms_data').doc('receiver_plan').get();
       if (doc.exists && Array.isArray(doc.data()?.rows)) {
         state.receiverPlanRows = doc.data().rows.map(r => trimRpRow(createEmptyReceiverPlanRow(r)));
-        if (Array.isArray(doc.data()?.colOrder)) {
-          rpGridState.columns = loadRpOrderedColumns(doc.data().colOrder);
-          saveRpColumnOrder(rpGridState.columns);
-        }
+        applyCloudRpColOrderIfNoUserPref(doc.data()?.colOrder);
         saveLocalReceiverPlanData();
         return;
       }
@@ -19929,10 +20520,7 @@
       const fbDoc = await db.collection('pms_metadata').doc('receiver_plan').get();
       if (fbDoc.exists && Array.isArray(fbDoc.data()?.rows)) {
         state.receiverPlanRows = fbDoc.data().rows.map(r => trimRpRow(createEmptyReceiverPlanRow(r)));
-        if (Array.isArray(fbDoc.data()?.colOrder)) {
-          rpGridState.columns = loadRpOrderedColumns(fbDoc.data().colOrder);
-          saveRpColumnOrder(rpGridState.columns);
-        }
+        applyCloudRpColOrderIfNoUserPref(fbDoc.data()?.colOrder);
         saveLocalReceiverPlanData();
       }
     } catch (err) {
@@ -20795,11 +21383,11 @@
 
         recalcRpFixedCols(cols);
         saveRpColumnOrder(cols);
-        markAsDirty(true);
+        scheduleUserPrefsSave();
         rpGridState.anchor = null;
         rpGridState.focus = null;
         renderReceiverPlanModule();
-        showToast('열 순서가 변경되었습니다. [저장] 버튼을 눌러 DB에 반영하세요.');
+        showToast('열 순서가 내 화면 설정으로 저장되었습니다.');
       });
 
       rpThead.addEventListener('dragend', () => {
@@ -21121,12 +21709,19 @@
       clearTimeout(rpSearchTimer);
       rpSearchTimer = setTimeout(() => renderReceiverPlanModule(), 200);
     });
-    document.getElementById('chk-rp-hide-completed')?.addEventListener('change', () => renderReceiverPlanModule());
-    document.getElementById('rp-row-limit')?.addEventListener('change', () => renderReceiverPlanModule());
+    document.getElementById('chk-rp-hide-completed')?.addEventListener('change', () => {
+      scheduleUserPrefsSave();
+      renderReceiverPlanModule();
+    });
+    document.getElementById('rp-row-limit')?.addEventListener('change', () => {
+      scheduleUserPrefsSave();
+      renderReceiverPlanModule();
+    });
     document.getElementById('rp-filter-year')?.addEventListener('change', (e) => {
       state.rpFilterYear = e.target.value || 'ALL';
       const weekSel = document.getElementById('rp-filter-week');
       if (weekSel) weekSel.value = 'ALL';
+      scheduleUserPrefsSave();
       renderReceiverPlanModule();
     });
     ['rp-filter-week', 'rp-filter-item'].forEach(id => {
@@ -21138,6 +21733,7 @@
         document.querySelectorAll('#rp-status-filters .plan-legend-chip').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         state.rpStatusFilter = btn.dataset.rpStatus || 'ALL';
+        scheduleUserPrefsSave();
         renderReceiverPlanModule();
       });
     });
@@ -21942,6 +22538,7 @@
       rpGridState.columns = filterVisibleRpColumns(loadRpOrderedColumns(), opts);
       rpGridState.anchor = null;
       rpGridState.focus = null;
+      scheduleUserPrefsSave();
       renderReceiverPlanModule();
     };
     document.getElementById('chk-rp-hide-code')?.addEventListener('change', onRpDisplayOptChange);
@@ -23112,6 +23709,7 @@
       if (sid === GUEST_LOGIN_ID) {
         state.currentUser = createGuestUser();
         setAuthOverlayVisible(false);
+        loadAndSyncUserPrefsForCurrentUser({ fetchRemote: false, reRender: true });
         applyAuthPermissions();
         updateSessionTimerUI();
         return;
@@ -23120,6 +23718,7 @@
       if (found) {
         state.currentUser = found;
         setAuthOverlayVisible(false);
+        loadAndSyncUserPrefsForCurrentUser({ fetchRemote: true, reRender: true });
         applyAuthPermissions();
         updateSessionTimerUI();
         return;
@@ -23152,14 +23751,17 @@
     document.getElementById('btn-go-reset-tab')?.addEventListener('click', () => switchAuthTab('reset'));
 
     // Guest 접속 (가입 없이 조회 전용 · sessionStorage만 유지 · 화면 전환 10분 타임아웃)
-    document.getElementById('btn-auth-guest-login')?.addEventListener('click', () => {
+    document.getElementById('btn-auth-guest-login')?.addEventListener('click', async () => {
       saveAuthSession(GUEST_LOGIN_ID, false, Date.now() + GUEST_SESSION_TIMEOUT_MS);
       lastAuthActivityAt = Date.now();
+      resetPersonalViewStateToDefaults();
       state.currentUser = createGuestUser();
       setAuthMsg('auth-login-msg', '');
       setAuthOverlayVisible(false);
+      await loadAndSyncUserPrefsForCurrentUser({ fetchRemote: false, reRender: false });
       applyAuthPermissions();
       updateSessionTimerUI();
+      await activateTab('tab-dashboard', { skipPrefSave: true });
       showToast('Guest(조회 전용) 모드로 접속했습니다.');
     });
 
@@ -23230,13 +23832,17 @@
       saveAuthSession(idVal, keepLogin, Date.now() + AUTH_SESSION_DURATION_MS);
       lastAuthActivityAt = Date.now();
 
+      resetPersonalViewStateToDefaults();
       state.currentUser = user;
       document.getElementById('auth-login-pw').value = '';
       setAuthOverlayVisible(false);
+      const syncedPrefs = await loadAndSyncUserPrefsForCurrentUser({ fetchRemote: true, reRender: false });
       applyAuthPermissions();
       updateSessionTimerUI();
-      state.dashboardView = 'issues';
-      await activateTab('tab-dashboard');
+      const targetTab = (syncedPrefs?.global?.lastActiveTab && document.getElementById(syncedPrefs.global.lastActiveTab))
+        ? syncedPrefs.global.lastActiveTab
+        : 'tab-dashboard';
+      await activateTab(targetTab, { skipPrefSave: true });
       showToast(`${user.name}님 환영합니다.`);
 
       if (user.mustChangePassword) {
@@ -23358,8 +23964,10 @@
       }
     });
     const performAuthLogout = (expiredMsg = '') => {
+      flushPendingUserPrefsSave();
       clearAuthSession();
       state.currentUser = null;
+      resetPersonalViewStateToDefaults();
       const m = document.getElementById('modal-user-account');
       if (m) m.style.display = 'none';
       updateHeaderAuthUI();
@@ -27243,6 +27851,7 @@
       const nextView = btn.dataset.dashView === 'kpi' ? 'kpi' : 'issues';
       if (state.dashboardView === nextView) return;
       state.dashboardView = nextView;
+      scheduleUserPrefsSave();
       renderDashboardModule(true);
     });
 
@@ -27250,16 +27859,19 @@
       const btn = e.target.closest('[data-line]');
       if (!btn) return;
       state.dashboardIssueLine = btn.dataset.line || 'ALL';
+      scheduleUserPrefsSave();
       renderDashboardModule(false);
     });
 
     document.getElementById('dash-kpi-year')?.addEventListener('change', (e) => {
       state.dashboardKpiYear = e.target.value;
+      scheduleUserPrefsSave();
       syncDashboardHeaderControls();
       renderDashboardKpi(true);
     });
     document.getElementById('dash-kpi-month')?.addEventListener('change', (e) => {
       state.dashboardKpiMonth = parseInt(e.target.value, 10) || 1;
+      scheduleUserPrefsSave();
       syncDashboardHeaderControls();
       renderDashboardKpi(true);
     });
@@ -27267,6 +27879,7 @@
       const btn = e.target.closest('[data-unit]');
       if (!btn) return;
       state.dashboardKpiUnit = btn.dataset.unit === 'amount' ? 'amount' : 'qty';
+      scheduleUserPrefsSave();
       syncDashboardHeaderControls();
       renderDashboardKpi(true);
     });
@@ -27275,6 +27888,7 @@
       if (!btn) return;
       state.dashboardKpiLine = btn.dataset.line || 'ALL';
       state.dashboardKpiItemCode = 'ALL';
+      scheduleUserPrefsSave();
       syncDashboardHeaderControls();
       renderDashboardKpi(true);
     });
@@ -27353,6 +27967,7 @@
       const modeBtn = e.target.closest('[data-dash-mode]');
       if (modeBtn) {
         state.dashboardKpiChartMode = modeBtn.dataset.dashMode || 'prod';
+        scheduleUserPrefsSave();
         renderDashboardKpi(true);
         return;
       }
@@ -27360,6 +27975,7 @@
       const periodBtn = e.target.closest('[data-dash-period]');
       if (periodBtn) {
         state.dashboardKpiPeriod = periodBtn.dataset.dashPeriod || 'month';
+        scheduleUserPrefsSave();
         renderDashboardKpi(true);
         return;
       }
@@ -27372,6 +27988,7 @@
           // 최소 1개 시리즈는 켜두기
           if (Object.values(next).some(Boolean)) {
             state.dashboardKpiSeries = next;
+            scheduleUserPrefsSave();
             renderDashboardKpi(true);
           }
         }
@@ -29315,19 +29932,20 @@
     // 새로고침 시 마지막에 보던 하위 모드 및 탭을 가장 먼저 복원 (초기 깜빡임 방지)
     let savedTabToRestore = null;
     try {
-      const savedCalMode = localStorage.getItem('pms_last_cal_mode');
+      const bootPrefs = loadUserPrefsLocal(getPrefUserKey());
+      const savedCalMode = bootPrefs?.global?.lastCalMode || localStorage.getItem('pms_last_cal_mode');
       if (savedCalMode === 'schedule' || savedCalMode === 'attendance') {
         state.calendarMode = savedCalMode;
         const calChip = document.getElementById('chip-cal-mode');
         if (calChip) calChip.textContent = savedCalMode === 'schedule' ? '생산일정' : '근태관리';
       }
-      const savedDailyMode = localStorage.getItem('pms_last_daily_mode');
+      const savedDailyMode = bootPrefs?.global?.lastDailyMode || localStorage.getItem('pms_last_daily_mode');
       if (savedDailyMode === 'daily' || savedDailyMode === 'workhours') {
         state.activeLines.daily = savedDailyMode;
         const dChip = document.getElementById('chip-daily-line');
         if (dChip) dChip.textContent = savedDailyMode === 'workhours' ? '공수집계' : '일보작성';
       }
-      const savedTab = localStorage.getItem('pms_last_active_tab');
+      const savedTab = bootPrefs?.global?.lastActiveTab || localStorage.getItem('pms_last_active_tab');
       if (savedTab && document.getElementById(savedTab)) {
         savedTabToRestore = savedTab;
         if (savedTab === 'tab-receiver-plan') {
@@ -29390,7 +30008,7 @@
     try {
       window.history.replaceState({ tabId: initialTabToLoad, isRootGuard: true }, '', `#${initialTabToLoad}`);
     } catch (e) { /* ignore */ }
-    activateTab(initialTabToLoad, { skipHistory: true });
+    activateTab(initialTabToLoad, { skipHistory: true, skipPrefSave: true });
 
     // 브라우저(익스플로러/엣지/크롬) 뒤로가기·앞으로가기 시 이전 탭/서브화면으로 이동
     window.addEventListener('popstate', async (e) => {
