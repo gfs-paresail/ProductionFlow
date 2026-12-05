@@ -48,6 +48,8 @@
   let compareStatus = 'MISMATCH';
   let compareYear = 'ALL';
   let compareSearch = '';
+  let comparePage = 1;
+  let comparePageSize = 50;
 
   // 2) 출하내역 편집
   let editSelectedCode = '';
@@ -865,12 +867,50 @@
     if (!tbody) return;
 
     const rows = getFilteredCompareRows();
+    const limitEl = document.getElementById('ls-compare-row-limit');
+    if (limitEl) {
+      const lv = limitEl.value;
+      comparePageSize = lv === 'ALL' ? 0 : (parseInt(lv, 10) || 50);
+    }
+    const isAll = !comparePageSize || comparePageSize <= 0;
+    const totalPages = isAll ? 1 : Math.max(1, Math.ceil(rows.length / comparePageSize));
+    comparePage = Math.min(Math.max(1, comparePage), totalPages);
+    const startIdx = isAll ? 0 : (comparePage - 1) * comparePageSize;
+    const fromN = rows.length === 0 ? 0 : startIdx + 1;
+    const toN = isAll ? rows.length : Math.min(rows.length, startIdx + comparePageSize);
+
+    const rangeEl = document.getElementById('ls-compare-page-range-info');
+    if (rangeEl) {
+      rangeEl.textContent = `전체 ${formatNum(rows.length)}건 중 ${formatNum(fromN)}~${formatNum(toN)}건`;
+    }
+    const btnsEl = document.getElementById('ls-compare-page-btns');
+    if (btnsEl) {
+      let bHtml = `<button type="button" class="quality-page-btn" data-page="${comparePage - 1}" ${comparePage <= 1 ? 'disabled' : ''}>이전</button>`;
+      const maxBtns = 7;
+      let pStart = Math.max(1, comparePage - Math.floor(maxBtns / 2));
+      let pEnd = Math.min(totalPages, pStart + maxBtns - 1);
+      if (pEnd - pStart + 1 < maxBtns) pStart = Math.max(1, pEnd - maxBtns + 1);
+      if (pStart > 1) {
+        bHtml += `<button type="button" class="quality-page-btn" data-page="1">1</button>`;
+        if (pStart > 2) bHtml += `<span style="padding:0 3px; color:#94a3b8;">…</span>`;
+      }
+      for (let p = pStart; p <= pEnd; p++) {
+        bHtml += `<button type="button" class="quality-page-btn ${p === comparePage ? 'active' : ''}" data-page="${p}">${p}</button>`;
+      }
+      if (pEnd < totalPages) {
+        if (pEnd < totalPages - 1) bHtml += `<span style="padding:0 3px; color:#94a3b8;">…</span>`;
+        bHtml += `<button type="button" class="quality-page-btn" data-page="${totalPages}">${totalPages}</button>`;
+      }
+      bHtml += `<button type="button" class="quality-page-btn" data-page="${comparePage + 1}" ${comparePage >= totalPages ? 'disabled' : ''}>다음</button>`;
+      btnsEl.innerHTML = bHtml;
+    }
+
     if (!rows.length) {
       tbody.innerHTML = `<tr><td colspan="11" class="ls-empty-cell">${cachedCompareRows.length ? '선택한 필터 조건에 해당하는 LOT가 없습니다.' : '출하이력과 LOT생산실적 파일을 첨부하면 LOT별 수량 차이가 자동 분석됩니다.'}</td></tr>`;
       return;
     }
 
-    const displayRows = rows.slice(0, 500);
+    const displayRows = isAll ? rows : rows.slice(startIdx, startIdx + comparePageSize);
     tbody.innerHTML = displayRows.map(r => {
       const meta = STATUS_META[r.status] || STATUS_META.MATCH;
       const diffCls = r.diff > 0 ? 'ls-diff-neg' : (r.diff < 0 ? 'ls-diff-pos' : 'ls-diff-zero');
@@ -889,7 +929,7 @@
           <td class="ls-col-center"><button type="button" class="btn btn-xs btn-outline">편집</button></td>
         </tr>
       `;
-    }).join('') + (rows.length > 500 ? `<tr><td colspan="11" class="ls-empty-cell">총 ${formatNum(rows.length)}건 중 상위 500건만 표시됩니다. 검색어로 범위를 좁혀 주세요.</td></tr>` : '');
+    }).join('');
   }
 
   // =========================================================================
@@ -1624,6 +1664,11 @@
     document.querySelectorAll('.ls-subpane').forEach(pane => {
       pane.classList.toggle('active', pane.id === `ls-pane-${subtab}`);
     });
+    const isCompare = subtab === 'compare';
+    ['ls-compare-year', 'ls-compare-search', 'btn-ls-export-compare'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = isCompare ? '' : 'none';
+    });
     if (subtab === 'compare') renderCompareTab();
     else if (subtab === 'edit') renderEditTab();
     else renderFoldersTab();
@@ -1971,11 +2016,24 @@
       const btn = e.target.closest('.ls-kpi-card[data-ls-status]');
       if (!btn) return;
       compareStatus = btn.dataset.lsStatus;
+      comparePage = 1;
       document.querySelectorAll('#ls-kpi-bar .ls-kpi-card').forEach(b => b.classList.toggle('active', b === btn));
       renderCompareTab();
     });
-    document.getElementById('ls-compare-year')?.addEventListener('change', (e) => { compareYear = e.target.value; renderCompareTab(); });
-    document.getElementById('ls-compare-search')?.addEventListener('input', (e) => { compareSearch = e.target.value; renderCompareTab(); });
+    document.getElementById('ls-compare-year')?.addEventListener('change', (e) => { compareYear = e.target.value; comparePage = 1; renderCompareTab(); });
+    document.getElementById('ls-compare-search')?.addEventListener('input', (e) => { compareSearch = e.target.value; comparePage = 1; renderCompareTab(); });
+    document.getElementById('ls-compare-row-limit')?.addEventListener('change', (e) => {
+      const v = e.target.value;
+      comparePageSize = v === 'ALL' ? 0 : (parseInt(v, 10) || 50);
+      comparePage = 1;
+      renderCompareTab();
+    });
+    document.getElementById('ls-compare-page-btns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-page]');
+      if (!btn || btn.disabled) return;
+      comparePage = Math.max(1, parseInt(btn.dataset.page, 10) || 1);
+      renderCompareTab();
+    });
     document.getElementById('ls-compare-tbody')?.addEventListener('click', (e) => {
       const tr = e.target.closest('tr[data-ls-jump-code]');
       if (!tr) return;
@@ -2214,6 +2272,8 @@
     refreshAllViews,
     resetAllData,
     getStats,
-    switchSubtab
+    switchSubtab,
+    getProdRows: () => prodRows.slice(),
+    isDbLoaded: () => isDbLoaded
   };
 })(typeof window !== 'undefined' ? window : this);

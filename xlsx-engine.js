@@ -773,6 +773,8 @@
     colNameToIndex,
     indexToColName,
     parseCellRef,
+    readZipEntries,
+    parseSharedStrings,
     parseXLSX,
     parseDelimitedText,
     parseSpreadsheetFile,
