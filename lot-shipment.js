@@ -1963,6 +1963,26 @@
     });
 
     // 출하이력 업로드
+    const handleShipmentFile = async (file) => {
+      if (!file) return;
+      try {
+        const parsed = await root.XLSXEngine.parseSpreadsheetFile(file);
+        const { rows, excludedCount } = parseShipmentGrid(parsed.data);
+        const res = mergeById(shipRows, rows);
+        shipRows = res.merged;
+        isDirty = true;
+        refreshAllViews();
+        await saveToDb(true);
+        if (typeof root.recordErpUploadMeta === 'function') {
+          await root.recordErpUploadMeta('shipment', { fileName: file.name, summary: `신규 ${formatNum(res.added)}건 · 갱신 ${formatNum(res.updated)}건` });
+        }
+        deps.showToast(`출하이력 병합: 신규 ${formatNum(res.added)}건, 갱신 ${formatNum(res.updated)}건 (제외 ${formatNum(excludedCount)}건)`);
+      } catch (err) {
+        alert('출하이력 파일 처리 실패: ' + (err.message || err));
+      }
+    };
+    root.handleLotShipmentExcelUpload = handleShipmentFile;
+
     const btnUpShip = document.getElementById('btn-ls-upload-shipment');
     const fileShip = document.getElementById('ls-file-shipment');
     if (btnUpShip && fileShip) {
@@ -1971,25 +1991,35 @@
         fileShip.value = '';
         fileShip.click();
       });
+    }
+    if (fileShip) {
       fileShip.addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-          const parsed = await root.XLSXEngine.parseSpreadsheetFile(file);
-          const { rows, excludedCount } = parseShipmentGrid(parsed.data);
-          const res = mergeById(shipRows, rows);
-          shipRows = res.merged;
-          isDirty = true;
-          refreshAllViews();
-          await saveToDb(true);
-          deps.showToast(`출하이력 병합: 신규 ${formatNum(res.added)}건, 갱신 ${formatNum(res.updated)}건 (제외 ${formatNum(excludedCount)}건)`);
-        } catch (err) {
-          alert('출하이력 파일 처리 실패: ' + (err.message || err));
-        }
+        if (file) await handleShipmentFile(file);
       });
     }
 
     // LOT생산실적 업로드
+    const handleProdFile = async (file) => {
+      if (!file) return;
+      try {
+        const parsed = await root.XLSXEngine.parseSpreadsheetFile(file);
+        const { rows, skippedNonP } = parseProdGrid(parsed.data);
+        const res = mergeById(prodRows, rows);
+        prodRows = res.merged;
+        isDirty = true;
+        refreshAllViews();
+        await saveToDb(true);
+        if (typeof root.recordErpUploadMeta === 'function') {
+          await root.recordErpUploadMeta('prod', { fileName: file.name, summary: `신규 ${formatNum(res.added)}건 · 갱신 ${formatNum(res.updated)}건` });
+        }
+        deps.showToast(`LOT생산실적 병합: 신규 ${formatNum(res.added)}건, 갱신 ${formatNum(res.updated)}건 (비제품 제외 ${formatNum(skippedNonP)}건)`);
+      } catch (err) {
+        alert('LOT생산실적 파일 처리 실패: ' + (err.message || err));
+      }
+    };
+    root.handleLotProdExcelUpload = handleProdFile;
+
     const btnUpProd = document.getElementById('btn-ls-upload-prod');
     const fileProd = document.getElementById('ls-file-prod');
     if (btnUpProd && fileProd) {
@@ -1998,21 +2028,11 @@
         fileProd.value = '';
         fileProd.click();
       });
+    }
+    if (fileProd) {
       fileProd.addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-          const parsed = await root.XLSXEngine.parseSpreadsheetFile(file);
-          const { rows, skippedNonP } = parseProdGrid(parsed.data);
-          const res = mergeById(prodRows, rows);
-          prodRows = res.merged;
-          isDirty = true;
-          refreshAllViews();
-          await saveToDb(true);
-          deps.showToast(`LOT생산실적 병합: 신규 ${formatNum(res.added)}건, 갱신 ${formatNum(res.updated)}건 (비제품 제외 ${formatNum(skippedNonP)}건)`);
-        } catch (err) {
-          alert('LOT생산실적 파일 처리 실패: ' + (err.message || err));
-        }
+        if (file) await handleProdFile(file);
       });
     }
 

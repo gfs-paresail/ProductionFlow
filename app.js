@@ -2521,15 +2521,30 @@
     try {
       const metaRef = db.collection('pms_metadata');
 
-      const [commonDoc, etcDoc, workerDoc, stDoc, authDoc, rptPrintedDoc, rptTplSnap] = await Promise.all([
+      const [commonDoc, etcDoc, workerDoc, stDoc, authDoc, rptPrintedDoc, rptTplSnap, erpMetaDoc] = await Promise.all([
         metaRef.doc('common_items').get(),
         metaRef.doc('etc_items').get(),
         metaRef.doc('master_workers').get(),
         metaRef.doc('st_config').get(),
         metaRef.doc('auth_users').get(),
         metaRef.doc('report_printed').get(),
-        db.collection('pms_report_templates').get()
+        db.collection('pms_report_templates').get(),
+        metaRef.doc('erp_upload_meta').get()
       ]);
+
+      if (erpMetaDoc && erpMetaDoc.exists) {
+        const d = erpMetaDoc.data() || {};
+        if (d.meta) {
+          state.erpUploadMeta = d.meta;
+          try { localStorage.setItem('pms_erp_upload_meta_v1', JSON.stringify(state.erpUploadMeta)); } catch (e) { /* ignore */ }
+        }
+        if (Array.isArray(d.history)) {
+          const cutoff = Date.now() - (30 * 24 * 60 * 60 * 1000);
+          state.erpUploadHistory = d.history.filter(it => it && Number(it.ts) >= cutoff);
+          try { localStorage.setItem('pms_erp_upload_history_v1', JSON.stringify(state.erpUploadHistory)); } catch (e) { /* ignore */ }
+        }
+        if (typeof window.renderErpCommonUploadModal === 'function') window.renderErpCommonUploadModal();
+      }
 
       if (rptPrintedDoc.exists && rptPrintedDoc.data()?.printedMap) {
         state.reportPrintedMap = rptPrintedDoc.data().printedMap;
@@ -2551,8 +2566,8 @@
       }
 
       if (authDoc.exists && Array.isArray(authDoc.data().users) && authDoc.data().users.length > 0) {
-        normalizeAuthConfig(authDoc.data().depts, authDoc.data().rolePresets);
-        localStorage.setItem(STORAGE_KEYS.AUTH_CONFIG, JSON.stringify({ depts: state.authDepts, rolePresets: state.authRolePresets }));
+        normalizeAuthConfig(authDoc.data().depts, authDoc.data().rolePresets, authDoc.data().mailWebhookUrl || '');
+        localStorage.setItem(STORAGE_KEYS.AUTH_CONFIG, JSON.stringify({ depts: state.authDepts, rolePresets: state.authRolePresets, mailWebhookUrl: state.authMailWebhookUrl || '' }));
         syncAuthDeptDropdown();
         state.authUsers = normalizeAuthUsers(authDoc.data().users);
         localStorage.setItem(STORAGE_KEYS.AUTH_USERS, JSON.stringify(state.authUsers));
@@ -2563,7 +2578,8 @@
         metaRef.doc('auth_users').set({
           users: initUsers,
           depts: getAuthDeptsList(),
-          rolePresets: getAuthRolePresetsMap()
+          rolePresets: getAuthRolePresetsMap(),
+          mailWebhookUrl: state.authMailWebhookUrl || ''
         });
       }
 
@@ -4292,9 +4308,18 @@
     // 전역 및 디버그용 노출
     window.activateTab = activateTab;
 
-    // 상단 메뉴 클릭 시 펼침 패널 즉시 닫힘 처리 (마우스가 벗어날 때까지 유지)
+    // 상단/좌측 메뉴 클릭 · 터치 펼침 및 닫힘 처리
     const navTopSlot = document.getElementById('nav-top-slot');
+    const navTabsContainer = document.querySelector('.nav-tabs');
+    let lastNavPointerType = 'mouse';
+
+    const closeClickOpenNavMenus = () => {
+      navTopSlot?.classList.remove('is-click-open');
+      navTabsContainer?.classList.remove('is-click-open');
+    };
+
     const collapseTopNavMenu = () => {
+      closeClickOpenNavMenus();
       if (!navTopSlot || state.navLayout === 'sidebar') return;
       navTopSlot.classList.add('is-menu-collapsed');
     };
@@ -4303,6 +4328,12 @@
         navTopSlot.classList.remove('is-menu-collapsed');
       });
     }
+    document.addEventListener('pointerdown', (e) => {
+      lastNavPointerType = e.pointerType || 'mouse';
+      if (!e.target.closest('.nav-tabs, #nav-top-slot')) {
+        closeClickOpenNavMenus();
+      }
+    });
 
     // 상단 메뉴 1줄 수용 여부에 따라 넓은 화면(메뉴명 표시) / 좁은 화면(아이콘 축소) 자동 전환
     let cachedFullTopNavWidth = 0;
@@ -4358,14 +4389,38 @@
     requestAnimationFrame(updateTopNavCompactMode);
 
     // 네비게이션 탭 이벤트 바인딩 (이벤트 위임 방식 도입으로 무결성 보장)
-    const navTabsContainer = document.querySelector('.nav-tabs');
     if (navTabsContainer) {
       navTabsContainer.addEventListener('click', async (e) => {
         const tabBtn = e.target.closest('.nav-tab');
         if (!tabBtn) return;
-        collapseTopNavMenu();
         const tabId = tabBtn.getAttribute('data-tab');
         if (!tabId) return;
+
+        const wrap = tabBtn.closest('.nav-dropdown-wrap');
+        const hasSubmenu = !!(wrap && wrap.querySelector('.nav-dropdown-menu'));
+        const isTouchLike = lastNavPointerType === 'touch' || lastNavPointerType === 'pen';
+        const isClickOpen = state.navLayout === 'sidebar'
+          ? navTabsContainer.classList.contains('is-click-open')
+          : !!navTopSlot?.classList.contains('is-click-open');
+
+        if (hasSubmenu && (isTouchLike || state.currentTab === tabId)) {
+          if (isClickOpen && state.currentTab === tabId) {
+            closeClickOpenNavMenus();
+            if (state.navLayout !== 'sidebar') collapseTopNavMenu();
+            return;
+          }
+          navTopSlot?.classList.remove('is-menu-collapsed');
+          if (state.navLayout === 'sidebar') navTabsContainer.classList.add('is-click-open');
+          else navTopSlot?.classList.add('is-click-open');
+          wrap.classList.remove('is-closed');
+          wrap.classList.add('is-open');
+          if (state.currentTab !== tabId) {
+            await activateTab(tabId);
+          }
+          return;
+        }
+
+        collapseTopNavMenu();
         if (state.currentTab === tabId) return;
         await activateTab(tabId);
       });
@@ -4375,6 +4430,7 @@
     const tabBtns = document.querySelectorAll('.nav-tab');
     tabBtns.forEach(btn => {
       btn.addEventListener('click', async (e) => {
+        if (navTabsContainer && navTabsContainer.contains(btn)) return;
         const tabId = btn.getAttribute('data-tab');
         if (!tabId || state.currentTab === tabId) return;
         await activateTab(tabId);
@@ -10167,6 +10223,9 @@
       if (typeof renderDocLedgerTable === 'function') renderDocLedgerTable(true);
       const extraMsg = savedPassUpdated > 0 ? ` · 검정현황 합격표시번호 ${savedPassUpdated}건` : '';
       const docMsg = (docAddedCount > 0 || docUpdatedCount > 0) ? ` · 대장(신규 ${docAddedCount}/갱신 ${docUpdatedCount})` : '';
+      if (typeof window.recordErpUploadMeta === 'function') {
+        await window.recordErpUploadMeta('kfi', { fileName: file?.name || '', summary: `정산 ${recCount}건 · 합격번호 ${matchCount}건` });
+      }
       showToast(`검사신청목록 반영 완료: 정산 ${recCount}건(합격번호 ${matchCount}건)${extraMsg}${docMsg}`);
     } catch (err) {
       console.error('KFI 엑셀 업로드 오류:', err);
@@ -14286,6 +14345,9 @@
       });
 
       showToast(`${targetYear}년 예정물량 업로드 및 저장 완료 (${updatedCount}개 품목, 변동 ${diffItems.length}건)`);
+      if (typeof window.recordErpUploadMeta === 'function') {
+        await window.recordErpUploadMeta('forecast', { fileName: file?.name || '', summary: `${targetYear}년 ${updatedCount}개 품목 · 변동 ${diffItems.length}건` });
+      }
       if (!options.suppressDiffModal && diffItems.length > 0 && typeof window._openPlanForecastDiffModal === 'function') {
         window._openPlanForecastDiffModal(diffItems, targetYear, Array.from(unknownCodes));
       }
@@ -14377,6 +14439,9 @@
       await savePlanToDb(true);
       renderPlanModule();
       showToast(`${targetYear}년 ${targetWeekId} 기간별재고 반영 및 저장 완료 (${updatedCount}개 품목)`);
+      if (typeof window.recordErpUploadMeta === 'function') {
+        await window.recordErpUploadMeta('weekly', { fileName: file?.name || '', summary: `${targetYear}년 ${targetWeekId} · ${updatedCount}개 품목` });
+      }
     } catch (err) {
       console.error('기간별재고 업로드 오류:', err);
       showToast(err.message || '파일 파싱 중 오류가 발생했습니다.');
@@ -15186,11 +15251,18 @@
           renderPlanModule();
         }
         showToast(`기초·최소·최대재고 ${updated}건이 반영 및 저장되었습니다.`);
+        if (typeof window.recordErpUploadMeta === 'function') {
+          await window.recordErpUploadMeta('stockLimits', { fileName: file?.name || '', summary: `${updated}건 반영` });
+        }
       } catch (err) {
         console.error('기초/최소/최대재고 업로드 오류:', err);
         alert('파일을 읽는 중 오류가 발생했습니다.');
       }
     }
+
+    window._handlePlanForecastUpload = handlePlanForecastUpload;
+    window._handlePlanWeeklyUpload = handlePlanWeeklyUpload;
+    window._handlePlanStockLimitsUpload = handlePlanStockLimitsUpload;
 
     // 통합 드래그 & 드롭 엑셀 업로드 모달 + 예정물량 증감 비교 요약 모달
     const unifiedUploadModal = document.getElementById('modal-plan-unified-upload');
@@ -15286,9 +15358,13 @@
 
     document.getElementById('btn-plan-upload-unified')?.addEventListener('click', () => {
       document.getElementById('plan-io-dropdown-wrap')?.classList.remove('is-open');
-      unifiedQueue = [];
-      renderUnifiedUploadQueue();
-      if (unifiedUploadModal) unifiedUploadModal.style.display = 'flex';
+      if (typeof window.openErpCommonUploadModal === 'function') {
+        window.openErpCommonUploadModal();
+      } else {
+        unifiedQueue = [];
+        renderUnifiedUploadQueue();
+        if (unifiedUploadModal) unifiedUploadModal.style.display = 'flex';
+      }
     });
     document.getElementById('btn-close-plan-unified-upload')?.addEventListener('click', closeUnifiedUploadModal);
     document.getElementById('btn-cancel-plan-unified-upload')?.addEventListener('click', closeUnifiedUploadModal);
@@ -21404,6 +21480,70 @@
     return true;
   }
 
+  function shiftCalLotScheduleByDelta(rowId, fromDateStr, targetDateStr) {
+    if (!rowId || !fromDateStr || !targetDateStr || fromDateStr === targetDateStr) return false;
+    const cRow = (state.certSavedRows || []).find(r => r.id === rowId);
+    if (!cRow) return false;
+
+    const itemSt = ensureInspItemState(cRow);
+    if (!itemSt.dailyGoals) itemSt.dailyGoals = {};
+    const entries = Object.entries(itemSt.dailyGoals)
+      .map(([d, q]) => [d, parseSafeInt(q)])
+      .filter(([, q]) => q > 0);
+
+    if (entries.length <= 1) {
+      return assignCalPoolChipToDate(rowId, targetDateStr, fromDateStr);
+    }
+
+    const parseYmdUtc = (s) => {
+      const [y, m, d] = s.split('-').map(Number);
+      return Date.UTC(y, m - 1, d);
+    };
+    const formatUtcYmd = (ms) => {
+      const dt = new Date(ms);
+      const y = dt.getUTCFullYear();
+      const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(dt.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+
+    const deltaDays = Math.round((parseYmdUtc(targetDateStr) - parseYmdUtc(fromDateStr)) / 86400000);
+    if (!deltaDays) return false;
+
+    const shifted = entries.map(([d, q]) => ({
+      oldDate: d,
+      newDate: formatUtcYmd(parseYmdUtc(d) + deltaDays * 86400000),
+      qty: q
+    }));
+
+    const offDays = shifted.filter(it => getAttendanceDayStatus(it.newDate).isOffDay);
+    if (offDays.length > 0) {
+      const firstOff = offDays[0];
+      const st = getAttendanceDayStatus(firstOff.newDate);
+      const reason = st.holidayName || st.closedReason || '주말/휴무일';
+      const extraTxt = offDays.length > 1 ? ` 외 ${offDays.length - 1}건` : '';
+      if (!confirm(`전체 일정 이동 대상 중 [${firstOff.newDate} (${reason})]${extraTxt}이 포함되어 있습니다.\n그래도 분할된 로트 전체를 이동하시겠습니까?`)) {
+        return false;
+      }
+    }
+
+    shifted.forEach(it => { delete itemSt.dailyGoals[it.oldDate]; });
+    shifted.forEach(it => {
+      itemSt.dailyGoals[it.newDate] = parseSafeInt(itemSt.dailyGoals[it.newDate]) + it.qty;
+    });
+
+    state.calSchedSelectedDate = targetDateStr;
+    saveLocalInspectionV2();
+    if (typeof saveInspectionV2ToDb === 'function') saveInspectionV2ToDb(true);
+    markAsDirty(true);
+    renderAttendanceModule();
+
+    const dispName = getDisplayNameByCode(cRow.code, cRow.name || cRow.code || '-');
+    const signStr = deltaDays > 0 ? `+${deltaDays}` : `${deltaDays}`;
+    showToast(`${dispName}: 분할 로트 전체(${shifted.length}건)가 ${signStr}일 이동되었습니다.`);
+    return true;
+  }
+
   function renderAttendanceModule() {
     const monthStr = state.attendanceMonth || getTodayDateString().slice(0, 7);
     const [yearNum, monthNum] = monthStr.split('-').map(Number);
@@ -22560,7 +22700,9 @@
         });
         poolWrap.addEventListener('dragend', () => {
           draggingCalPool = null;
-          calBody.querySelectorAll('.att-day-cell.is-sched-drag-over').forEach(el => el.classList.remove('is-sched-drag-over'));
+          calBody.querySelectorAll('.att-day-cell.is-sched-drag-over, .att-day-cell.is-sched-drag-over-alt').forEach(el => {
+            el.classList.remove('is-sched-drag-over', 'is-sched-drag-over-alt');
+          });
         });
         poolWrap.addEventListener('click', (e) => {
           const wkHead = e.target.closest('.cal-pool-week-head');
@@ -22611,7 +22753,7 @@
         draggingRecId = null;
         draggingCalPool = null;
         calBody.querySelectorAll('.att-event-chip.is-dragging, .cal-sched-chip.is-dragging').forEach(el => el.classList.remove('is-dragging'));
-        calBody.querySelectorAll('.att-day-cell').forEach(el => el.classList.remove('is-drop-target', 'is-drop-blocked', 'is-sched-drag-over'));
+        calBody.querySelectorAll('.att-day-cell').forEach(el => el.classList.remove('is-drop-target', 'is-drop-blocked', 'is-sched-drag-over', 'is-sched-drag-over-alt'));
       });
 
       calBody.addEventListener('dragover', (e) => {
@@ -22620,8 +22762,10 @@
           const cell = e.target.closest('.att-day-cell');
           if (!cell) return;
           e.preventDefault();
-          calBody.querySelectorAll('.att-day-cell.is-sched-drag-over').forEach(el => el.classList.remove('is-sched-drag-over'));
-          cell.classList.add('is-sched-drag-over');
+          calBody.querySelectorAll('.att-day-cell.is-sched-drag-over, .att-day-cell.is-sched-drag-over-alt').forEach(el => {
+            el.classList.remove('is-sched-drag-over', 'is-sched-drag-over-alt');
+          });
+          cell.classList.add((draggingCalPool.fromDate && e.altKey) ? 'is-sched-drag-over-alt' : 'is-sched-drag-over');
           return;
         }
         if (!draggingRecId) return;
@@ -22641,12 +22785,18 @@
           if (!draggingCalPool) return;
           e.preventDefault();
           const cell = e.target.closest('.att-day-cell');
-          calBody.querySelectorAll('.att-day-cell.is-sched-drag-over').forEach(el => el.classList.remove('is-sched-drag-over'));
+          calBody.querySelectorAll('.att-day-cell.is-sched-drag-over, .att-day-cell.is-sched-drag-over-alt').forEach(el => {
+            el.classList.remove('is-sched-drag-over', 'is-sched-drag-over-alt');
+          });
           const payload = draggingCalPool;
           draggingCalPool = null;
           if (!cell || !cell.dataset.date) return;
           if (payload.fromDate && payload.fromDate === cell.dataset.date) return;
-          assignCalPoolChipToDate(payload.rowId, cell.dataset.date, payload.fromDate);
+          if (payload.fromDate && e.altKey) {
+            shiftCalLotScheduleByDelta(payload.rowId, payload.fromDate, cell.dataset.date);
+          } else {
+            assignCalPoolChipToDate(payload.rowId, cell.dataset.date, payload.fromDate);
+          }
           return;
         }
         if (!draggingRecId) return;
@@ -26014,11 +26164,14 @@
     return state.authDepts;
   }
 
-  function normalizeAuthConfig(depts, rolePresets) {
+  function normalizeAuthConfig(depts, rolePresets, mailWebhookUrl) {
     const cleanDepts = Array.isArray(depts) && depts.length > 0
       ? depts.map(d => String(d || '').trim()).filter(Boolean)
       : [...DEFAULT_AUTH_DEPTS];
     state.authDepts = cleanDepts.length > 0 ? cleanDepts : [...DEFAULT_AUTH_DEPTS];
+    if (mailWebhookUrl !== undefined) {
+      state.authMailWebhookUrl = String(mailWebhookUrl || '').trim();
+    }
 
     const cleanRoles = {};
     const src = (rolePresets && typeof rolePresets === 'object' && Object.keys(rolePresets).length > 0)
@@ -26131,9 +26284,9 @@
       const cfgRaw = localStorage.getItem(STORAGE_KEYS.AUTH_CONFIG);
       if (cfgRaw) {
         const cfg = JSON.parse(cfgRaw);
-        normalizeAuthConfig(cfg.depts, cfg.rolePresets);
+        normalizeAuthConfig(cfg.depts, cfg.rolePresets, cfg.mailWebhookUrl || '');
       } else {
-        normalizeAuthConfig(null, null);
+        normalizeAuthConfig(null, null, '');
       }
     } catch (e) {
       normalizeAuthConfig(null, null);
@@ -26161,8 +26314,8 @@
     try {
       const authDoc = await db.collection('pms_metadata').doc('auth_users').get();
       if (authDoc.exists && Array.isArray(authDoc.data().users) && authDoc.data().users.length > 0) {
-        normalizeAuthConfig(authDoc.data().depts, authDoc.data().rolePresets);
-        localStorage.setItem(STORAGE_KEYS.AUTH_CONFIG, JSON.stringify({ depts: state.authDepts, rolePresets: state.authRolePresets }));
+        normalizeAuthConfig(authDoc.data().depts, authDoc.data().rolePresets, authDoc.data().mailWebhookUrl || '');
+        localStorage.setItem(STORAGE_KEYS.AUTH_CONFIG, JSON.stringify({ depts: state.authDepts, rolePresets: state.authRolePresets, mailWebhookUrl: state.authMailWebhookUrl || '' }));
         syncAuthDeptDropdown();
         state.authUsers = normalizeAuthUsers(authDoc.data().users);
         localStorage.setItem(STORAGE_KEYS.AUTH_USERS, JSON.stringify(state.authUsers));
@@ -26179,15 +26332,17 @@
     state.authUsers = normalizeAuthUsers(state.authUsers);
     const depts = getAuthDeptsList();
     const rolePresets = getAuthRolePresetsMap();
+    const mailWebhookUrl = String(state.authMailWebhookUrl || '').trim();
     localStorage.setItem(STORAGE_KEYS.AUTH_USERS, JSON.stringify(state.authUsers));
-    localStorage.setItem(STORAGE_KEYS.AUTH_CONFIG, JSON.stringify({ depts, rolePresets }));
+    localStorage.setItem(STORAGE_KEYS.AUTH_CONFIG, JSON.stringify({ depts, rolePresets, mailWebhookUrl }));
     syncAuthDeptDropdown();
     if (isFirestoreActive && db) {
       try {
         await db.collection('pms_metadata').doc('auth_users').set({
           users: state.authUsers,
           depts,
-          rolePresets
+          rolePresets,
+          mailWebhookUrl
         });
         if (!silent) showToast('사용자 및 권한 설정이 DB에 저장되었습니다.');
         return { ok: true };
@@ -26300,8 +26455,15 @@
     sessionStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
   }
 
+  function hasRunningWorkTimer() {
+    return typeof workTimersState !== 'undefined'
+      && Array.isArray(workTimersState)
+      && workTimersState.some(t => t && (t.assembly?.running || t.inspect?.running));
+  }
+
   function isUserCurrentlyWorking() {
     if (state.isDirty) return true;
+    if (hasRunningWorkTimer()) return true;
     return (Date.now() - lastAuthActivityAt) <= AUTH_ACTIVE_WINDOW_MS;
   }
 
@@ -26555,6 +26717,62 @@
     }
   }
 
+  function renderUserAccountSummary(isEditMode = false) {
+    const u = state.currentUser;
+    const sumEl = document.getElementById('user-account-summary');
+    const msgEl = document.getElementById('my-profile-msg');
+    if (!u || !sumEl) return;
+    const esc = escapeHtmlPlan;
+    const roleMap = getAuthRolePresetsMap();
+    const preset = roleMap[u.role] || roleMap.viewer || AUTH_ROLE_PRESETS.viewer;
+
+    if (!isEditMode) {
+      sumEl.innerHTML = `
+        <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
+          <span style="font-size:11.5px; font-weight:700; color:var(--text-secondary);">기본 정보</span>
+          <button type="button" class="btn btn-xs btn-outline" id="btn-edit-my-profile">수정</button>
+        </div>
+        <div><span style="color:var(--text-muted);">이름</span><br><b>${esc(u.name)}</b></div>
+        <div><span style="color:var(--text-muted);">아이디</span><br><code>${esc(u.loginId)}</code></div>
+        <div><span style="color:var(--text-muted);">소속</span><br><b>${esc(u.dept)}</b></div>
+        <div><span style="color:var(--text-muted);">역할</span><br><b>${esc(preset.label)}</b></div>
+        <div style="grid-column: 1 / -1;"><span style="color:var(--text-muted);">이메일</span><br><b id="user-account-summary-email">${esc(u.email || '미등록')}</b></div>
+      `;
+    } else {
+      const depts = getAuthDeptsList();
+      const deptOpts = depts.includes(u.dept) ? depts : [u.dept, ...depts].filter(Boolean);
+      sumEl.innerHTML = `
+        <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
+          <span style="font-size:11.5px; font-weight:700; color:var(--primary);">기본 정보 수정</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-xs btn-primary" id="btn-save-my-profile">저장</button>
+            <button type="button" class="btn btn-xs btn-outline" id="btn-cancel-my-profile">취소</button>
+          </div>
+        </div>
+        <div>
+          <label for="my-profile-name" style="display:block; color:var(--text-muted); margin-bottom:3px;">이름 *</label>
+          <input type="text" id="my-profile-name" class="form-input form-input-sm" value="${esc(u.name || '')}" placeholder="이름 입력" style="width:100%; height:32px; font-size:12.5px;">
+        </div>
+        <div><span style="color:var(--text-muted);">아이디</span><br><code>${esc(u.loginId)}</code></div>
+        <div>
+          <label for="my-profile-dept" style="display:block; color:var(--text-muted); margin-bottom:3px;">소속 *</label>
+          <select id="my-profile-dept" class="form-select form-select-sm" style="width:100%; height:32px; font-size:12.5px;">
+            ${deptOpts.map(d => `<option value="${esc(d)}" ${d === u.dept ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+          </select>
+        </div>
+        <div><span style="color:var(--text-muted);">역할</span><br><b>${esc(preset.label)}</b></div>
+        <div style="grid-column: 1 / -1;">
+          <label for="my-profile-email" style="display:block; color:var(--text-muted); margin-bottom:3px;">이메일</label>
+          <input type="email" id="my-profile-email" class="form-input form-input-sm" value="${esc(u.email || '')}" placeholder="name@gfs.co.kr" style="width:100%; height:32px; font-size:12.5px;">
+        </div>
+      `;
+    }
+    if (msgEl && isEditMode) {
+      msgEl.style.display = 'none';
+      setAuthMsg('my-profile-msg', '');
+    }
+  }
+
   function openUserAccountModal() {
     const u = state.currentUser;
     if (!u) return;
@@ -26564,21 +26782,10 @@
     }
     const modal = document.getElementById('modal-user-account');
     if (!modal) return;
-    const roleMap = getAuthRolePresetsMap();
-    const preset = roleMap[u.role] || roleMap.viewer || AUTH_ROLE_PRESETS.viewer;
-    const sumEl = document.getElementById('user-account-summary');
-    if (sumEl) {
-      sumEl.innerHTML = `
-        <div><span style="color:var(--text-muted);">이름</span><br><b>${escapeHtmlPlan(u.name)}</b></div>
-        <div><span style="color:var(--text-muted);">아이디</span><br><code>${escapeHtmlPlan(u.loginId)}</code></div>
-        <div><span style="color:var(--text-muted);">소속</span><br><b>${escapeHtmlPlan(u.dept)}</b></div>
-        <div><span style="color:var(--text-muted);">역할</span><br><b>${escapeHtmlPlan(preset.label)}</b></div>
-        <div style="grid-column: 1 / -1;"><span style="color:var(--text-muted);">이메일</span><br><b id="user-account-summary-email">${escapeHtmlPlan(u.email || '미등록')}</b></div>
-      `;
-    }
-    const emailInput = document.getElementById('my-account-email');
-    if (emailInput) emailInput.value = u.email || '';
-    setAuthMsg('my-email-msg', '');
+    const msgEl = document.getElementById('my-profile-msg');
+    if (msgEl) msgEl.style.display = 'none';
+    setAuthMsg('my-profile-msg', '');
+    renderUserAccountSummary(false);
 
     const modalBox = document.getElementById('user-account-modal-box');
     const permsPanel = document.getElementById('user-account-perms-panel');
@@ -26836,8 +27043,11 @@
     const deptsListEl = document.getElementById('auth-depts-list');
     if (deptsListEl) {
       deptsListEl.innerHTML = depts.map((d, dIdx) => `
-        <div class="auth-meta-row" data-dept-idx="${dIdx}">
+        <div class="auth-meta-row" data-dept-idx="${dIdx}" draggable="true">
+          <span class="auth-dept-drag-handle" title="드래그하여 순서 변경">⋮⋮</span>
           <input type="text" class="form-input form-input-sm auth-dept-edit-input" data-dept-idx="${dIdx}" value="${esc(d)}" style="flex:1;">
+          <button type="button" class="btn btn-xs btn-outline auth-dept-move-btn" data-dept-idx="${dIdx}" data-dir="up" title="위로 이동" ${dIdx === 0 ? 'disabled' : ''}>▲</button>
+          <button type="button" class="btn btn-xs btn-outline auth-dept-move-btn" data-dept-idx="${dIdx}" data-dir="down" title="아래로 이동" ${dIdx === depts.length - 1 ? 'disabled' : ''}>▼</button>
           ${depts.length > 1 ? `<button type="button" class="btn btn-xs btn-outline auth-dept-del-btn" data-dept-idx="${dIdx}" style="color:#dc2626;">삭제</button>` : ''}
         </div>
       `).join('');
@@ -26978,8 +27188,7 @@
             </td>
             <td style="text-align:center;">
               <div style="display:flex; gap:4px; justify-content:center;">
-                <button type="button" class="btn btn-xs btn-outline btn-auth-issue-temp" data-uid="${esc(u.id)}" title="임시 비밀번호 발급">임시비번</button>
-                ${isSelf ? '' : `<button type="button" class="btn btn-xs btn-outline btn-auth-delete-user" data-uid="${esc(u.id)}" style="color:#dc2626;">삭제</button>`}
+                ${isSelf ? '<span style="color:var(--text-muted); font-size:11px;">-</span>' : `<button type="button" class="btn btn-xs btn-outline btn-auth-delete-user" data-uid="${esc(u.id)}" style="color:#dc2626;">삭제</button>`}
               </div>
             </td>
           </tr>
@@ -26994,6 +27203,78 @@
     let out = '';
     for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
     return out;
+  }
+
+  async function sendMailViaAppsScript(to, subject, body, customUrl) {
+    const webhookUrl = String(customUrl !== undefined ? customUrl : (state.authMailWebhookUrl || '')).trim();
+    if (!webhookUrl) return { ok: false, error: '웹앱 URL 미설정' };
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ to, subject, body, name: 'GFS 생산관리 시스템' })
+      });
+      if (!res.ok) {
+        return { ok: false, error: `HTTP ${res.status}` };
+      }
+      const text = await res.text();
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && parsed.ok === false) {
+          return { ok: false, error: parsed.error || 'Apps Script 오류' };
+        }
+      } catch (e) { /* ignore non-json response */ }
+      return { ok: true };
+    } catch (err) {
+      console.warn('Apps Script 메일 발송 실패:', err);
+      return { ok: false, error: err.message || '네트워크/CORS 오류' };
+    }
+  }
+
+  async function issueTempPasswordAndNotify(user) {
+    if (!user) return;
+    const tempPw = generateTempPassword();
+    user.passwordHash = hashAuthPassword(tempPw);
+    user.mustChangePassword = true;
+    user.resetRequested = false;
+    await saveAuthUsersToDb(true);
+    applyAuthPermissions();
+    if (typeof renderUserNotificationsModal === 'function') renderUserNotificationsModal();
+
+    const email = String(user.email || '').trim();
+    if (!email) {
+      alert(`[${user.name} (${user.loginId})] 임시 비밀번호가 발급되었습니다.\n\n등록된 이메일 주소가 없어 직접 전달이 필요합니다.\n임시 비밀번호: ${tempPw}`);
+      return;
+    }
+
+    const subject = '[GFS 생산관리 시스템] 임시 비밀번호 발급 안내';
+    const body = [
+      `${user.name} (${user.loginId})님, 안녕하세요.`,
+      '',
+      '요청하신 비밀번호 초기화가 승인되어 임시 비밀번호가 발급되었습니다.',
+      '',
+      `• 아이디: ${user.loginId}`,
+      `• 임시 비밀번호: ${tempPw}`,
+      '',
+      '로그인 후 [내 계정]에서 새 비밀번호로 변경해 주시기 바랍니다.'
+    ].join('\n');
+
+    if (state.authMailWebhookUrl) {
+      const sendRes = await sendMailViaAppsScript(email, subject, body);
+      if (sendRes.ok) {
+        showToast(`${email}로 임시 비밀번호가 자동 발송되었습니다.`);
+        alert(`[${user.name} (${user.loginId})] 임시 비밀번호가 발급되어 등록된 이메일(${email})로 자동 발송되었습니다.\n\n임시 비밀번호: ${tempPw}`);
+        return;
+      }
+      const mailtoUrl = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      window.location.href = mailtoUrl;
+      alert(`[${user.name} (${user.loginId})] 임시 비밀번호가 발급되었습니다.\n\n자동 메일 발송에 실패하여(${sendRes.error}) 메일 앱을 열었습니다.\n수신 이메일: ${email}\n임시 비밀번호: ${tempPw}`);
+      return;
+    }
+
+    const mailtoUrl = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.location.href = mailtoUrl;
+    alert(`[${user.name} (${user.loginId})] 임시 비밀번호가 발급되었습니다.\n\n등록된 이메일(${email})로 메일 발송 창을 열었습니다.\n임시 비밀번호: ${tempPw}\n\n※ [사용자·권한 관리 > 메일 발송 설정]에서 Google Apps Script를 연동하면 창 없이 자동 발송됩니다.`);
   }
 
   function syncAuthAfterDbLoad() {
@@ -27149,11 +27430,16 @@
       const name = (document.getElementById('auth-reg-name')?.value || '').trim();
       const dept = document.getElementById('auth-reg-dept')?.value || '기타';
       const loginId = (document.getElementById('auth-reg-id')?.value || '').trim();
+      const email = (document.getElementById('auth-reg-email')?.value || '').trim();
       const pw = document.getElementById('auth-reg-pw')?.value || '';
       const pw2 = document.getElementById('auth-reg-pw2')?.value || '';
 
-      if (!name || !loginId || pw.length < 4) {
-        setAuthMsg('auth-signup-msg', '이름, 아이디, 비밀번호(4자 이상)를 정확히 입력해 주세요.');
+      if (!name || !loginId || !email || pw.length < 4) {
+        setAuthMsg('auth-signup-msg', '이름, 아이디, 이메일, 비밀번호(4자 이상)를 정확히 입력해 주세요.');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setAuthMsg('auth-signup-msg', '올바른 이메일 형식을 입력해 주세요.');
         return;
       }
       if (pw !== pw2) {
@@ -27180,7 +27466,7 @@
       const viewerPerms = (getAuthRolePresetsMap().viewer || AUTH_ROLE_PRESETS.viewer).permissions;
       const newUser = {
         id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        loginId, name, dept,
+        loginId, name, email, dept,
         passwordHash: hashAuthPassword(pw),
         status: 'pending',
         role: 'viewer',
@@ -27232,7 +27518,7 @@
         return;
       }
       document.getElementById('form-auth-reset')?.reset();
-      setAuthMsg('auth-reset-msg', '초기화 요청이 접수되었습니다. 관리자에게 임시 비밀번호를 안내받으세요.', true);
+      setAuthMsg('auth-reset-msg', '초기화 요청이 접수되었습니다. 관리자 승인이 완료되면 등록된 이메일로 임시 비밀번호가 발송됩니다.', true);
     });
 
     // 헤더 프로필 클릭 -> 내 계정 모달
@@ -27344,23 +27630,55 @@
       if (icon) icon.style.transform = isOpen ? 'rotate(180deg)' : '';
     });
 
-    // 내 이메일 주소 저장
-    document.getElementById('btn-save-my-email')?.addEventListener('click', async () => {
+    // 내 기본 정보 (이름·소속·이메일) 인라인 수정/저장/취소
+    document.getElementById('user-account-summary')?.addEventListener('click', async (e) => {
       const u = state.currentUser;
       if (!u) return;
-      const emailVal = String(document.getElementById('my-account-email')?.value || '').trim();
-      if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
-        setAuthMsg('my-email-msg', '올바른 이메일 형식을 입력해 주세요.');
+      if (e.target.closest('#btn-edit-my-profile')) {
+        renderUserAccountSummary(true);
+        document.getElementById('my-profile-name')?.focus();
         return;
       }
-      u.email = emailVal;
-      const matchedUser = (state.authUsers || []).find(x => (u.id && x.id === u.id) || (u.loginId && x.loginId === u.loginId));
-      if (matchedUser) matchedUser.email = emailVal;
-      await saveAuthUsersToDb(true);
-      const emailB = document.getElementById('user-account-summary-email');
-      if (emailB) emailB.textContent = emailVal || '미등록';
-      renderAuthManagePane();
-      setAuthMsg('my-email-msg', emailVal ? '이메일 주소가 저장되었습니다.' : '이메일 주소가 삭제되었습니다.', true);
+      if (e.target.closest('#btn-cancel-my-profile')) {
+        const msgEl = document.getElementById('my-profile-msg');
+        if (msgEl) msgEl.style.display = 'none';
+        setAuthMsg('my-profile-msg', '');
+        renderUserAccountSummary(false);
+        return;
+      }
+      if (e.target.closest('#btn-save-my-profile')) {
+        const nameVal = String(document.getElementById('my-profile-name')?.value || '').trim();
+        const deptVal = String(document.getElementById('my-profile-dept')?.value || '').trim() || '기타';
+        const emailVal = String(document.getElementById('my-profile-email')?.value || '').trim();
+        const msgEl = document.getElementById('my-profile-msg');
+
+        if (!nameVal) {
+          if (msgEl) msgEl.style.display = '';
+          setAuthMsg('my-profile-msg', '이름을 입력해 주세요.');
+          return;
+        }
+        if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+          if (msgEl) msgEl.style.display = '';
+          setAuthMsg('my-profile-msg', '올바른 이메일 형식을 입력해 주세요.');
+          return;
+        }
+
+        u.name = nameVal;
+        u.dept = deptVal;
+        u.email = emailVal;
+        const matchedUser = (state.authUsers || []).find(x => (u.id && x.id === u.id) || (u.loginId && x.loginId === u.loginId));
+        if (matchedUser) {
+          matchedUser.name = nameVal;
+          matchedUser.dept = deptVal;
+          matchedUser.email = emailVal;
+        }
+        await saveAuthUsersToDb(true);
+        updateHeaderAuthUI();
+        renderAuthManagePane();
+        renderUserAccountSummary(false);
+        if (msgEl) msgEl.style.display = '';
+        setAuthMsg('my-profile-msg', '내 정보가 저장되었습니다.', true);
+      }
     });
 
     // 내 비밀번호 변경
@@ -27431,14 +27749,7 @@
       if (tempBtn) {
         const uid = tempBtn.dataset.uid;
         const user = state.authUsers.find(u => u.id === uid);
-        if (!user) return;
-        const tempPw = generateTempPassword();
-        user.passwordHash = hashAuthPassword(tempPw);
-        user.mustChangePassword = true;
-        user.resetRequested = false;
-        await saveAuthUsersToDb(true);
-        applyAuthPermissions();
-        alert(`[${user.name} (${user.loginId})] 임시 비밀번호가 발급되었습니다.\n\n임시 비밀번호: ${tempPw}\n\n로그인 후 [내 계정]에서 비밀번호를 변경하도록 안내해 주세요.`);
+        await issueTempPasswordAndNotify(user);
         return;
       }
       const disBtn = e.target.closest('.btn-auth-dismiss-reset');
@@ -27493,20 +27804,6 @@
       const permBtn = e.target.closest('.btn-auth-open-perms');
       if (permBtn) {
         openAuthUserPermsModal(permBtn.dataset.uid);
-        return;
-      }
-      const tempBtn = e.target.closest('.btn-auth-issue-temp');
-      if (tempBtn) {
-        const uid = tempBtn.dataset.uid;
-        const user = state.authUsers.find(u => u.id === uid);
-        if (!user) return;
-        const tempPw = generateTempPassword();
-        user.passwordHash = hashAuthPassword(tempPw);
-        user.mustChangePassword = true;
-        user.resetRequested = false;
-        await saveAuthUsersToDb(true);
-        renderAuthManagePane();
-        alert(`[${user.name} (${user.loginId})] 임시 비밀번호가 발급되었습니다.\n\n임시 비밀번호: ${tempPw}\n\n로그인 후 [내 계정]에서 비밀번호를 변경하도록 안내해 주세요.`);
         return;
       }
       const delBtn = e.target.closest('.btn-auth-delete-user');
@@ -27638,6 +27935,425 @@
       if (e.target === rolesModal) closeRolesModal();
     });
 
+    // Google Apps Script 자동 메일 발송 설정 모달
+    const mailCfgModal = document.getElementById('modal-auth-mail-cfg');
+    const closeMailCfgModal = () => { if (mailCfgModal) mailCfgModal.style.display = 'none'; };
+    document.getElementById('btn-auth-open-mail-cfg')?.addEventListener('click', () => {
+      const urlInp = document.getElementById('auth-mail-webhook-url');
+      if (urlInp) urlInp.value = state.authMailWebhookUrl || '';
+      setAuthMsg('auth-mail-cfg-msg', '');
+      if (mailCfgModal) mailCfgModal.style.display = 'flex';
+    });
+    document.getElementById('btn-close-auth-mail-cfg')?.addEventListener('click', closeMailCfgModal);
+    document.getElementById('btn-cancel-auth-mail-cfg')?.addEventListener('click', closeMailCfgModal);
+    mailCfgModal?.addEventListener('click', (e) => {
+      if (e.target === mailCfgModal) closeMailCfgModal();
+    });
+    document.getElementById('btn-copy-gas-code')?.addEventListener('click', async () => {
+      const gasCode = [
+        'function doPost(e) {',
+        '  try {',
+        '    var data = JSON.parse(e.postData.contents || "{}");',
+        '    if (!data.to || !data.subject) {',
+        '      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: "missing to/subject" }))',
+        '        .setMimeType(ContentService.MimeType.JSON);',
+        '    }',
+        '    MailApp.sendEmail({',
+        '      to: data.to,',
+        '      subject: data.subject,',
+        '      body: data.body || "",',
+        '      name: data.name || "GFS 생산관리 시스템"',
+        '    });',
+        '    return ContentService.createTextOutput(JSON.stringify({ ok: true }))',
+        '      .setMimeType(ContentService.MimeType.JSON);',
+        '  } catch (err) {',
+        '    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))',
+        '      .setMimeType(ContentService.MimeType.JSON);',
+        '  }',
+        '}'
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(gasCode);
+        setAuthMsg('auth-mail-cfg-msg', 'Apps Script 코드가 클립보드에 복사되었습니다.', true);
+      } catch (err) {
+        prompt('아래 코드를 복사해 Apps Script에 붙여넣으세요:', gasCode);
+      }
+    });
+    document.getElementById('btn-save-auth-mail-cfg')?.addEventListener('click', async () => {
+      const urlVal = String(document.getElementById('auth-mail-webhook-url')?.value || '').trim();
+      if (urlVal && !/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(urlVal)) {
+        setAuthMsg('auth-mail-cfg-msg', '올바른 Google Apps Script 웹앱 URL(https://script.google.com/macros/s/.../exec)을 입력해 주세요.');
+        return;
+      }
+      state.authMailWebhookUrl = urlVal;
+      await saveAuthUsersToDb(true);
+      setAuthMsg('auth-mail-cfg-msg', urlVal ? '자동 메일 발송 URL이 저장되었습니다.' : '자동 메일 발송 URL이 해제되었습니다.', true);
+      showToast('메일 발송 설정이 저장되었습니다.');
+    });
+    document.getElementById('btn-auth-mail-test')?.addEventListener('click', async () => {
+      const urlVal = String(document.getElementById('auth-mail-webhook-url')?.value || '').trim();
+      const myEmail = String(state.currentUser?.email || '').trim();
+      if (!urlVal) {
+        setAuthMsg('auth-mail-cfg-msg', '먼저 Apps Script 웹앱 URL을 입력해 주세요.');
+        return;
+      }
+      const targetEmail = myEmail || prompt('테스트 메일을 받을 이메일 주소를 입력하세요:', '') || '';
+      if (!targetEmail.trim()) return;
+      setAuthMsg('auth-mail-cfg-msg', '테스트 메일을 발송하는 중입니다...', true);
+      const res = await sendMailViaAppsScript(
+        targetEmail.trim(),
+        '[GFS 생산관리 시스템] 자동 메일 발송 테스트',
+        'Google Apps Script 자동 메일 발송 연동이 정상적으로 완료되었습니다.',
+        urlVal
+      );
+      if (res.ok) {
+        setAuthMsg('auth-mail-cfg-msg', `${targetEmail.trim()}로 테스트 메일이 발송되었습니다.`, true);
+      } else {
+        setAuthMsg('auth-mail-cfg-msg', `테스트 발송 실패: ${res.error}`);
+      }
+    });
+
+    // 통합 엑셀 업로드 모달 (드래그 & 드롭 + 30일 이력 보관)
+    const ERP_META_STORAGE_KEY = 'pms_erp_upload_meta_v1';
+    const ERP_HISTORY_STORAGE_KEY = 'pms_erp_upload_history_v1';
+    const ERP_HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+    const ERP_UPLOAD_TYPE_INFO = {
+      kfi: { label: '검사신청목록', pages: '검정현황 · 검정정산 · 합격표시관리대장' },
+      shipment: { label: '출하관리대장', pages: '출하관리대장' },
+      prod: { label: '실적관리대장', pages: '출하관리대장(실적비교)' },
+      ncrOrder: { label: '부적합관리대장(제조오더)', pages: '부적합관리대장' },
+      ncrMat: { label: '부적합관리대장', pages: '부적합관리대장' },
+      forecast: { label: '생산계획(예정물량)', pages: '생산계획' },
+      weekly: { label: '생산계획(기간별재고)', pages: '생산계획' },
+      stockLimits: { label: '생산계획(기초·최소·최대재고)', pages: '생산계획' }
+    };
+
+    const getErpUploadMetaMap = () => {
+      if (state.erpUploadMeta && typeof state.erpUploadMeta === 'object') return state.erpUploadMeta;
+      try {
+        const raw = localStorage.getItem(ERP_META_STORAGE_KEY);
+        state.erpUploadMeta = raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        state.erpUploadMeta = {};
+      }
+      return state.erpUploadMeta;
+    };
+
+    const pruneErpUploadHistory = (list) => {
+      const cutoff = Date.now() - ERP_HISTORY_RETENTION_MS;
+      return (Array.isArray(list) ? list : [])
+        .filter(it => it && Number(it.ts) >= cutoff)
+        .sort((a, b) => Number(b.ts) - Number(a.ts))
+        .slice(0, 300);
+    };
+
+    const getErpUploadHistoryList = () => {
+      if (Array.isArray(state.erpUploadHistory)) {
+        state.erpUploadHistory = pruneErpUploadHistory(state.erpUploadHistory);
+        return state.erpUploadHistory;
+      }
+      try {
+        const raw = localStorage.getItem(ERP_HISTORY_STORAGE_KEY);
+        state.erpUploadHistory = pruneErpUploadHistory(raw ? JSON.parse(raw) : []);
+      } catch (e) {
+        state.erpUploadHistory = [];
+      }
+      return state.erpUploadHistory;
+    };
+
+    const formatNowYmdHm = () => {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      return `${y}-${m}-${d} ${hh}:${mm}`;
+    };
+
+    const renderErpCommonUploadModal = () => {
+      const historyListEl = document.getElementById('erp-upload-history-list');
+      const countEl = document.getElementById('erp-upload-history-count');
+      if (!historyListEl) return;
+      const history = getErpUploadHistoryList();
+      if (countEl) countEl.textContent = `${history.length}건`;
+      if (history.length === 0) {
+        historyListEl.innerHTML = '<div style="text-align:center; padding:16px; font-size:12px; color:var(--text-muted);">최근 30일간 업로드 이력이 없습니다.</div>';
+        return;
+      }
+      const esc = escapeHtmlPlan;
+      historyListEl.innerHTML = history.map(it => `
+        <div class="erp-history-row">
+          <div class="erp-history-main">
+            <div class="erp-history-top">
+              <span class="erp-history-type-badge">${esc(it.typeLabel || it.type || '-')}</span>
+              ${it.summary ? `<span class="erp-history-count">${esc(it.summary)}</span>` : ''}
+              <span class="erp-history-pages">→ ${esc(it.appliedPages || '-')}</span>
+            </div>
+            <div class="erp-history-sub" title="${esc(it.fileName || '')}">
+              ${esc(it.fileName || '파일명 없음')}${it.userName ? ` · 업로더: ${esc(it.userName)}` : ''}
+            </div>
+          </div>
+          <div class="erp-history-time">${esc(it.uploadedAt || '')}</div>
+        </div>
+      `).join('');
+    };
+    window.renderErpCommonUploadModal = renderErpCommonUploadModal;
+
+    window.recordErpUploadMeta = async (key, info = {}) => {
+      if (!key) return;
+      const nowMs = Date.now();
+      const nowStr = formatNowYmdHm();
+      const userName = (state.currentUser && state.currentUser.name) ? state.currentUser.name : '';
+      const typeMeta = ERP_UPLOAD_TYPE_INFO[key] || { label: key, pages: '-' };
+      const meta = getErpUploadMetaMap();
+      meta[key] = {
+        uploadedAt: nowStr,
+        userName,
+        fileName: String(info.fileName || ''),
+        summary: String(info.summary || '')
+      };
+      state.erpUploadMeta = meta;
+
+      const history = getErpUploadHistoryList();
+      history.unshift({
+        id: `eh_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+        ts: nowMs,
+        uploadedAt: nowStr,
+        type: key,
+        typeLabel: typeMeta.label,
+        appliedPages: info.appliedPages || typeMeta.pages,
+        summary: String(info.summary || ''),
+        fileName: String(info.fileName || ''),
+        userName
+      });
+      state.erpUploadHistory = pruneErpUploadHistory(history);
+
+      try { localStorage.setItem(ERP_META_STORAGE_KEY, JSON.stringify(state.erpUploadMeta)); } catch (e) { /* ignore */ }
+      try { localStorage.setItem(ERP_HISTORY_STORAGE_KEY, JSON.stringify(state.erpUploadHistory)); } catch (e) { /* ignore */ }
+      renderErpCommonUploadModal();
+      if (isFirestoreActive && db) {
+        try {
+          await db.collection('pms_metadata').doc('erp_upload_meta').set({
+            meta: state.erpUploadMeta,
+            history: state.erpUploadHistory
+          });
+        } catch (err) {
+          console.warn('erp_upload_meta 저장 실패:', err);
+        }
+      }
+    };
+
+    const erpCommonModal = document.getElementById('modal-erp-common-upload');
+    const erpDropzone = document.getElementById('erp-unified-dropzone');
+    const erpFileInput = document.getElementById('input-erp-unified-files');
+    const erpListEl = document.getElementById('erp-unified-file-list');
+    const erpApplyBtn = document.getElementById('btn-apply-erp-unified-upload');
+    let erpUnifiedQueue = []; // { id, file, type, weekStr }
+
+    const detectUnifiedExcelFileMeta = async (file) => {
+      const name = String(file?.name || '');
+      const ym = name.match(/(?:(20\d{2})|(\d{2}))[\s_-]*W\s*(\d+)/i);
+      const wm = name.match(/W\s*(\d+)/i);
+      const defYy = String(state.planData?.year || '2026').slice(-2);
+      const detectedWeekStr = ym
+        ? `${(ym[1] || ('20' + ym[2])).slice(-2)}W${Number(ym[3])}`
+        : (wm ? `${defYy}W${Number(wm[1])}` : '');
+
+      let type = 'unknown';
+      try {
+        if (window.XLSXEngine) {
+          const parsed = await window.XLSXEngine.parseSpreadsheetFile(file);
+          const rows = (parsed?.data || []).slice(0, 15);
+          const hasCell = (pred) => rows.some(r => Array.isArray(r) && r.some(c => pred(String(c || '').replace(/\s+/g, '').trim())));
+          if (hasCell(s => s === '예정' || s === '조정')) {
+            type = 'forecast';
+          } else if (hasCell(s => s === '총출고수량' || s === '총입고수량')) {
+            type = 'weekly';
+          } else if (hasCell(s => s === '제조오더번호') && hasCell(s => ['부품', '부품코드', '자품목', '자품목코드'].includes(s)) && hasCell(s => ['필요량', '소요량'].includes(s))) {
+            type = 'ncrMat';
+          } else if (hasCell(s => s === '제조오더번호') && hasCell(s => ['품목', '품목코드', '제품코드'].includes(s))) {
+            type = 'ncrOrder';
+          } else if (hasCell(s => s.includes('합격표시번호') || s === '접수번호' || s === '형식번호')) {
+            type = 'kfi';
+          } else if (hasCell(s => s.includes('출하일자') || s.includes('출하수량') || s.includes('납품처'))) {
+            type = 'shipment';
+          } else if (hasCell(s => s.includes('생산실적') || s.includes('생산일자') || s.includes('실적수량'))) {
+            type = 'prod';
+          } else if (hasCell(s => s.includes('품목코드') || s === '코드' || s === '품목') && hasCell(s => s.includes('기초') || s.includes('최소') || s.includes('최대'))) {
+            type = 'stockLimits';
+          }
+        }
+      } catch (e) { /* ignore */ }
+
+      if (type === 'unknown') {
+        if (/검사신청|KFI/i.test(name)) type = 'kfi';
+        else if (/출하/i.test(name)) type = 'shipment';
+        else if (/실적|LOT생산/i.test(name)) type = 'prod';
+        else if (/소요자재/i.test(name)) type = 'ncrMat';
+        else if (/제조오더/i.test(name)) type = 'ncrOrder';
+        else if (name.includes('예정')) type = 'forecast';
+        else if (detectedWeekStr) type = 'weekly';
+        else if (name.includes('재고') || name.includes('기초')) type = 'stockLimits';
+      }
+      return { type, weekStr: detectedWeekStr };
+    };
+
+    const renderErpUnifiedQueue = () => {
+      if (!erpListEl) return;
+      if (erpUnifiedQueue.length === 0) {
+        erpListEl.innerHTML = '<div style="text-align:center; padding:10px; font-size:12px; color:var(--text-muted);">첨부된 파일이 없습니다. 위 영역에 파일을 드래그하거나 클릭하여 추가하세요.</div>';
+        if (erpApplyBtn) erpApplyBtn.disabled = true;
+        return;
+      }
+      if (erpApplyBtn) erpApplyBtn.disabled = !erpUnifiedQueue.some(q => q.type !== 'unknown');
+      const esc = escapeHtmlPlan;
+      erpListEl.innerHTML = erpUnifiedQueue.map(q => `
+        <div class="plan-upload-file-row" data-qid="${q.id}">
+          <div style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; display:flex; align-items:center; gap:6px;" title="${esc(q.file.name)}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; color:var(--text-muted);"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+            <span style="overflow:hidden; text-overflow:ellipsis;">${esc(q.file.name)}</span>
+          </div>
+          <select class="form-input form-input-sm erp-unified-type-sel" data-qid="${q.id}" style="width:185px;">
+            <option value="kfi"${q.type === 'kfi' ? ' selected' : ''}>1. 검사신청목록</option>
+            <option value="shipment"${q.type === 'shipment' ? ' selected' : ''}>2. 출하관리대장</option>
+            <option value="prod"${q.type === 'prod' ? ' selected' : ''}>3. 실적관리대장</option>
+            <option value="ncrMat"${(q.type === 'ncrMat' || q.type === 'ncrOrder') ? ' selected' : ''}>4. 부적합관리대장 (소요자재)</option>
+            <option value="forecast"${q.type === 'forecast' ? ' selected' : ''}>5-1. 생산계획(예정물량)</option>
+            <option value="weekly"${q.type === 'weekly' ? ' selected' : ''}>5-2. 생산계획(기간별재고)</option>
+            <option value="stockLimits"${q.type === 'stockLimits' ? ' selected' : ''}>5-3. 생산계획(기초재고)</option>
+            <option value="unknown"${q.type === 'unknown' ? ' selected' : ''}>종류 미인식</option>
+          </select>
+          ${q.type === 'weekly' ? `<input type="text" class="form-input form-input-sm erp-unified-week-inp" data-qid="${q.id}" value="${esc(q.weekStr)}" placeholder="예: 26W46" style="width:76px; text-align:center;" title="적용할 연도/주차">` : ''}
+          <button type="button" class="btn btn-xs btn-ghost text-danger erp-unified-del-btn" data-qid="${q.id}" title="목록에서 제거">×</button>
+        </div>
+      `).join('');
+    };
+
+    const addFilesToErpUnifiedQueue = async (fileList) => {
+      const files = Array.from(fileList || []).filter(f => /\.(xlsx|xls|csv|tsv)$/i.test(f.name));
+      if (files.length === 0) {
+        showToast('엑셀(.xls, .xlsx, .csv) 파일만 업로드할 수 있습니다.');
+        return;
+      }
+      for (const f of files) {
+        const meta = await detectUnifiedExcelFileMeta(f);
+        erpUnifiedQueue.push({
+          id: `eq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          file: f,
+          type: meta.type,
+          weekStr: meta.weekStr
+        });
+      }
+      renderErpUnifiedQueue();
+    };
+
+    const openErpCommonUploadModal = () => {
+      erpUnifiedQueue = [];
+      renderErpUnifiedQueue();
+      renderErpCommonUploadModal();
+      if (erpCommonModal) erpCommonModal.style.display = 'flex';
+    };
+    window.openErpCommonUploadModal = openErpCommonUploadModal;
+
+    const closeErpCommonModal = () => {
+      if (erpCommonModal) erpCommonModal.style.display = 'none';
+      erpUnifiedQueue = [];
+      renderErpUnifiedQueue();
+    };
+
+    document.getElementById('btn-header-erp-upload')?.addEventListener('click', openErpCommonUploadModal);
+    document.getElementById('btn-close-erp-common-upload')?.addEventListener('click', closeErpCommonModal);
+    document.getElementById('btn-done-erp-common-upload')?.addEventListener('click', closeErpCommonModal);
+    erpCommonModal?.addEventListener('click', (e) => {
+      if (e.target === erpCommonModal) closeErpCommonModal();
+    });
+
+    erpDropzone?.addEventListener('click', () => {
+      if (isGuestReadOnly(true)) return;
+      erpFileInput?.click();
+    });
+    erpFileInput?.addEventListener('change', async (e) => {
+      if (e.target.files?.length) await addFilesToErpUnifiedQueue(e.target.files);
+      e.target.value = '';
+    });
+    erpDropzone?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      erpDropzone.classList.add('is-dragover');
+    });
+    erpDropzone?.addEventListener('dragleave', () => {
+      erpDropzone.classList.remove('is-dragover');
+    });
+    erpDropzone?.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      erpDropzone.classList.remove('is-dragover');
+      if (isGuestReadOnly(true)) return;
+      if (e.dataTransfer?.files?.length) await addFilesToErpUnifiedQueue(e.dataTransfer.files);
+    });
+
+    erpListEl?.addEventListener('change', (e) => {
+      const sel = e.target.closest('.erp-unified-type-sel');
+      if (sel) {
+        const q = erpUnifiedQueue.find(x => x.id === sel.dataset.qid);
+        if (q) {
+          q.type = sel.value;
+          renderErpUnifiedQueue();
+        }
+        return;
+      }
+      const inp = e.target.closest('.erp-unified-week-inp');
+      if (inp) {
+        const q = erpUnifiedQueue.find(x => x.id === inp.dataset.qid);
+        if (q) q.weekStr = inp.value.trim();
+      }
+    });
+    erpListEl?.addEventListener('click', (e) => {
+      const del = e.target.closest('.erp-unified-del-btn');
+      if (!del) return;
+      erpUnifiedQueue = erpUnifiedQueue.filter(x => x.id !== del.dataset.qid);
+      renderErpUnifiedQueue();
+    });
+
+    erpApplyBtn?.addEventListener('click', async () => {
+      if (isGuestReadOnly(true)) return;
+      const valid = erpUnifiedQueue.filter(q => q.type !== 'unknown');
+      if (valid.length === 0) return;
+
+      const autoColor = !!document.getElementById('chk-erp-forecast-autocolor')?.checked;
+      const defaultSaveHtml = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg><span>저장</span>';
+      erpApplyBtn.disabled = true;
+      erpApplyBtn.innerHTML = '<span class="erp-saving-spinner" aria-hidden="true"></span><span>저장 중...</span>';
+      let lastForecastRes = null;
+      try {
+        for (const q of valid) {
+          if (q.type === 'kfi') {
+            await handleKfiExcelUpload({ target: { files: [q.file], value: '' } });
+          } else if (q.type === 'shipment' && typeof window.handleLotShipmentExcelUpload === 'function') {
+            await window.handleLotShipmentExcelUpload(q.file);
+          } else if (q.type === 'prod' && typeof window.handleLotProdExcelUpload === 'function') {
+            await window.handleLotProdExcelUpload(q.file);
+          } else if ((q.type === 'ncrOrder' || q.type === 'ncrMat') && typeof window.handleNcrErpExcelUpload === 'function') {
+            await window.handleNcrErpExcelUpload(q.file);
+          } else if (q.type === 'stockLimits' && typeof window._handlePlanStockLimitsUpload === 'function') {
+            await window._handlePlanStockLimitsUpload(q.file);
+          } else if (q.type === 'weekly' && typeof window._handlePlanWeeklyUpload === 'function') {
+            await window._handlePlanWeeklyUpload(q.file, q.weekStr);
+          } else if (q.type === 'forecast' && typeof window._handlePlanForecastUpload === 'function') {
+            lastForecastRes = await window._handlePlanForecastUpload(q.file, { autoColor, suppressDiffModal: true });
+          }
+        }
+        erpUnifiedQueue = [];
+        renderErpUnifiedQueue();
+        renderErpCommonUploadModal();
+        if (lastForecastRes && lastForecastRes.diffItems.length > 0 && typeof window._openPlanForecastDiffModal === 'function') {
+          window._openPlanForecastDiffModal(lastForecastRes.diffItems, lastForecastRes.targetYear, lastForecastRes.unknownCodes);
+        }
+      } finally {
+        erpApplyBtn.innerHTML = defaultSaveHtml;
+        erpApplyBtn.disabled = !erpUnifiedQueue.some(q => q.type !== 'unknown');
+      }
+    });
+
     // 2번 칸: 소속 목록 추가 · 수정 · 삭제
     document.getElementById('btn-auth-dept-add')?.addEventListener('click', async () => {
       const inp = document.getElementById('auth-dept-new-name');
@@ -27681,6 +28397,20 @@
     });
 
     deptsListEl?.addEventListener('click', async (e) => {
+      const moveBtn = e.target.closest('.auth-dept-move-btn');
+      if (moveBtn) {
+        const idx = Number(moveBtn.dataset.deptIdx);
+        const dir = moveBtn.dataset.dir;
+        const depts = getAuthDeptsList();
+        const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= depts.length) return;
+        const [moved] = depts.splice(idx, 1);
+        depts.splice(targetIdx, 0, moved);
+        await saveAuthUsersToDb(true);
+        syncAuthDeptDropdown();
+        renderAuthManagePane();
+        return;
+      }
       const delBtn = e.target.closest('.auth-dept-del-btn');
       if (!delBtn) return;
       const idx = Number(delBtn.dataset.deptIdx);
@@ -27693,8 +28423,64 @@
       if (!confirm(`소속 [${target}]을 삭제하시겠습니까?`)) return;
       depts.splice(idx, 1);
       await saveAuthUsersToDb(true);
+      syncAuthDeptDropdown();
       renderAuthManagePane();
       showToast(`소속 [${target}]이 삭제되었습니다.`);
+    });
+
+    let authDeptDragIdx = null;
+    deptsListEl?.addEventListener('dragstart', (e) => {
+      if (e.target.closest('input, button')) {
+        e.preventDefault();
+        return;
+      }
+      const row = e.target.closest('.auth-meta-row');
+      if (!row) return;
+      authDeptDragIdx = Number(row.dataset.deptIdx);
+      row.classList.add('is-dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(authDeptDragIdx));
+      }
+    });
+    deptsListEl?.addEventListener('dragover', (e) => {
+      if (authDeptDragIdx === null) return;
+      e.preventDefault();
+      const row = e.target.closest('.auth-meta-row');
+      deptsListEl.querySelectorAll('.auth-meta-row.is-drag-over').forEach(el => {
+        if (el !== row) el.classList.remove('is-drag-over');
+      });
+      if (row && Number(row.dataset.deptIdx) !== authDeptDragIdx) {
+        row.classList.add('is-drag-over');
+      }
+    });
+    deptsListEl?.addEventListener('dragleave', (e) => {
+      const row = e.target.closest('.auth-meta-row');
+      if (row && !row.contains(e.relatedTarget)) {
+        row.classList.remove('is-drag-over');
+      }
+    });
+    deptsListEl?.addEventListener('drop', async (e) => {
+      if (authDeptDragIdx === null) return;
+      e.preventDefault();
+      const row = e.target.closest('.auth-meta-row');
+      const fromIdx = authDeptDragIdx;
+      authDeptDragIdx = null;
+      deptsListEl.querySelectorAll('.auth-meta-row').forEach(el => el.classList.remove('is-dragging', 'is-drag-over'));
+      if (!row) return;
+      const toIdx = Number(row.dataset.deptIdx);
+      if (Number.isNaN(fromIdx) || Number.isNaN(toIdx) || fromIdx === toIdx) return;
+      const depts = getAuthDeptsList();
+      const [moved] = depts.splice(fromIdx, 1);
+      depts.splice(toIdx, 0, moved);
+      await saveAuthUsersToDb(true);
+      syncAuthDeptDropdown();
+      renderAuthManagePane();
+      showToast('소속 순서가 변경되었습니다.');
+    });
+    deptsListEl?.addEventListener('dragend', () => {
+      authDeptDragIdx = null;
+      deptsListEl.querySelectorAll('.auth-meta-row').forEach(el => el.classList.remove('is-dragging', 'is-drag-over'));
     });
 
     // 3번 칸: 역할 프리셋 추가 · 수정 · 삭제
@@ -36000,14 +36786,7 @@
             applyAuthPermissions();
             renderUserNotificationsModal();
           } else if (authAct === 'issue_temp') {
-            const tempPw = generateTempPassword();
-            user.passwordHash = hashAuthPassword(tempPw);
-            user.mustChangePassword = true;
-            user.resetRequested = false;
-            await saveAuthUsersToDb(true);
-            applyAuthPermissions();
-            renderUserNotificationsModal();
-            alert(`[${user.name} (${user.loginId})] 임시 비밀번호가 발급되었습니다.\n\n임시 비밀번호: ${tempPw}\n\n로그인 후 [내 계정]에서 비밀번호를 변경하도록 안내해 주세요.`);
+            await issueTempPasswordAndNotify(user);
           } else if (authAct === 'dismiss_reset') {
             user.resetRequested = false;
             await saveAuthUsersToDb(true);

@@ -1998,6 +1998,14 @@
 
     await saveToDb(false);
     renderBom();
+    if (typeof root.recordErpUploadMeta === 'function') {
+      if (orderAdded + orderUpdated > 0) {
+        await root.recordErpUploadMeta('ncrOrder', { fileName: file.name, summary: `신규 ${orderAdded}건 · 갱신 ${orderUpdated}건` });
+      }
+      if (matAdded + matUpdated > 0) {
+        await root.recordErpUploadMeta('ncrMat', { fileName: file.name, summary: `신규 ${matAdded}건 · 갱신 ${matUpdated}건` });
+      }
+    }
     const parts = [];
     if (orderAdded + orderUpdated > 0) parts.push(`제조오더 신규 ${orderAdded}건·갱신 ${orderUpdated}건`);
     if (matAdded + matUpdated > 0) parts.push(`소요자재 신규 ${matAdded}건·갱신 ${matUpdated}건`);
@@ -2005,6 +2013,7 @@
       root.showToast(`ERP 반영 완료 (${parts.join(', ')})`);
     }
   }
+  root.handleNcrErpExcelUpload = handleErpExcelUpload;
 
   function renderBom() {
     const thead = document.getElementById('ncr-pba-analysis-thead');

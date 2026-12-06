@@ -257,6 +257,15 @@
           </svg>
         </button>
 
+        <!-- 우측 상단 ERP · 검사신청목록 통합 업로드 버튼 -->
+        <button type="button" class="btn-header-notif" id="btn-header-erp-upload" title="ERP · 검사신청목록 통합 업로드" aria-label="ERP 백업 자료 통합 업로드">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+        </button>
+
         <!-- 우측 상단 업무 알림/요청함 종 아이콘 버튼 -->
         <button type="button" class="btn-header-notif" id="btn-header-notifications" title="업무 알림 · 요청함" aria-label="업무 알림 및 요청함">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -423,6 +432,7 @@
             </div>
 
             <div class="plan-toolbar-right">
+              <button type="button" class="btn btn-sm btn-outline" id="btn-bp-copy-sales-to-prod" style="display:none;" title="취합된 영업 수량을 생산 수량 초안으로 복사합니다">영업→생산 복사</button>
               <!-- 품목그룹 보기(ON/OFF) · 체크리스트 드롭다운 -->
               <div class="plan-dropdown-wrap" id="bp-item-group-dropdown-wrap">
                 <button type="button" class="btn btn-sm btn-outline" id="btn-bp-item-groups">품목그룹 <svg class="dropdown-arrow-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" /></svg></button>
@@ -450,7 +460,6 @@
               </div>
 
               <button type="button" class="btn btn-sm btn-outline" id="btn-bp-price-modal" title="품목별 표준단가 설정 (단가 × 수량 = 금액 자동계산)">단가 관리</button>
-              <button type="button" class="btn btn-sm btn-outline" id="btn-bp-copy-sales-to-prod" style="display:none;" title="취합된 영업 수량을 생산 수량 초안으로 복사합니다">영업→생산 복사</button>
               <button type="button" class="btn btn-sm btn-outline" id="btn-bp-export-xlsx" title="현재 사업계획 그리드를 엑셀(.xls)로 내려받기">내려받기</button>
               <button type="button" class="btn btn-sm btn-save-success" id="btn-bp-save-db">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
@@ -1457,9 +1466,6 @@
                     <button type="button" class="btn btn-sm btn-outline" id="btn-cert-add-row" style="display: none;">
                       <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                       행 추가
-                    </button>
-                    <button type="button" class="btn btn-sm btn-outline" id="btn-cert-upload-kfi" title="KFI 검사신청목록(.xlsx/.xls/.csv)을 첨부하여 검정현황·검정정산·합격표시관리대장에 일괄 반영합니다">
-                      검사신청목록 첨부
                     </button>
                     <button type="button" class="btn btn-sm btn-outline" id="btn-cert-change-requests" style="position:relative; display:inline-flex; align-items:center; gap:5px; border-color:#f59e0b; color:#b45309; font-weight:700;" title="품질검사 등에서 요청된 일정변경 알림 모음">
                       <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
@@ -2591,15 +2597,7 @@
             </div>
             <div class="plan-toolbar-right" style="flex-wrap: wrap; gap: 8px;">
               <input type="file" id="ls-file-shipment" accept=".xlsx,.xls,.csv" style="display:none;">
-              <button type="button" class="btn btn-sm btn-outline" id="btn-ls-upload-shipment" title="ERP 제품출하이력조회(S) 엑셀을 업로드하여 기존 데이터와 병합합니다 (P로 시작하지 않는 코드는 자동 제외)">
-                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                출하이력 첨부
-              </button>
               <input type="file" id="ls-file-prod" accept=".xlsx,.xls,.csv" style="display:none;">
-              <button type="button" class="btn btn-sm btn-outline" id="btn-ls-upload-prod" title="ERP 제품LOT생산실적및재고조회(S) 엑셀을 업로드하여 기존 데이터와 병합합니다 (P로 시작하지 않는 코드는 자동 제외)">
-                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                LOT생산실적 첨부
-              </button>
               <button type="button" class="btn btn-sm btn-outline" id="btn-ls-export-compare" title="현재 필터된 로트 수량비교 결과를 엑셀(.xlsx)로 내려받습니다">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                 내려받기
@@ -3039,13 +3037,7 @@
                   <span class="section-desc" style="margin-left:8px;">ERP 소요자재(필요량) + 부적합관리대장(FAIL) 자동 집계 (INPUT = 필요량 + FAIL)</span>
                 </div>
                 <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                  <button type="button" class="btn btn-sm btn-outline" id="btn-ncr-erp-order-upload" title="ERP 제조오더 목록 엑셀(.xlsx/.xls/.csv) 업로드 (중복 갱신)">
-                    ERP 제조오더 업로드
-                  </button>
                   <input type="file" id="ncr-erp-order-input" accept=".xlsx,.xls,.csv" style="display:none;">
-                  <button type="button" class="btn btn-sm btn-outline" id="btn-ncr-erp-mat-upload" title="ERP 오더별 소요자재(필요량) 엑셀(.xlsx/.xls/.csv) 업로드 (중복 갱신)">
-                    ERP 소요자재 업로드
-                  </button>
                   <input type="file" id="ncr-erp-mat-input" accept=".xlsx,.xls,.csv" style="display:none;">
                   <button type="button" class="btn btn-sm btn-outline" id="btn-ncr-pba-toggle-all">전체 접기</button>
                   <button type="button" class="btn btn-sm btn-primary" id="btn-ncr-bom-manager">PCB BOM 관리</button>
@@ -3694,6 +3686,10 @@
                       <button type="button" class="btn btn-sm btn-outline" id="btn-auth-open-roles">
                         <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
                         역할 프리셋
+                      </button>
+                      <button type="button" class="btn btn-sm btn-outline" id="btn-auth-open-mail-cfg">
+                        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+                        메일 발송 설정
                       </button>
                       <button type="button" class="btn btn-sm btn-save-success" id="btn-auth-save-users">
                         <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
@@ -4406,9 +4402,15 @@
             </select>
           </div>
         </div>
-        <div class="auth-field">
-          <label for="auth-reg-id">아이디 *</label>
-          <input type="text" id="auth-reg-id" class="form-input" placeholder="영문/숫자 (예: hong)" required>
+        <div class="auth-grid-2">
+          <div class="auth-field">
+            <label for="auth-reg-id">아이디 *</label>
+            <input type="text" id="auth-reg-id" class="form-input" placeholder="영문/숫자 (예: hong)" required>
+          </div>
+          <div class="auth-field">
+            <label for="auth-reg-email">이메일 *</label>
+            <input type="email" id="auth-reg-email" class="form-input" placeholder="name@gfs.co.kr" required>
+          </div>
         </div>
         <div class="auth-grid-2">
           <div class="auth-field">
@@ -4426,7 +4428,7 @@
 
       <!-- 3. 비밀번호 재설정 요청 폼 -->
       <form id="form-auth-reset" class="auth-form" style="display:none;">
-        <p style="font-size:12px; color:var(--text-secondary); margin:0 0 8px;">아이디와 이름을 입력해 재설정을 요청하면, 관리자가 확인 후 <strong>임시 비밀번호</strong>를 발급해 드립니다.</p>
+        <p style="font-size:12px; color:var(--text-secondary); margin:0 0 8px;">아이디와 이름을 입력해 재설정을 요청하면, 관리자 승인 후 <strong>등록된 이메일로 임시 비밀번호가 발송</strong>됩니다.</p>
         <div class="auth-field">
           <label for="auth-reset-id">아이디 *</label>
           <input type="text" id="auth-reset-id" class="form-input" placeholder="가입된 아이디" required>
@@ -4591,17 +4593,7 @@
         <div class="auth-account-wide-grid" id="user-account-wide-grid">
           <div style="display:flex; flex-direction:column; gap:12px;">
             <div class="auth-account-summary" id="user-account-summary"></div>
-            <div style="display:flex; flex-direction:column; gap:6px;">
-              <div style="font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:6px;">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-                <span>이메일 주소</span>
-              </div>
-              <div style="display:flex; gap:8px; align-items:center;">
-                <input type="email" id="my-account-email" class="form-input" placeholder="name@company.com" style="flex:1; height:36px; font-size:13px; padding:6px 10px;">
-                <button type="button" class="btn btn-sm btn-outline" id="btn-save-my-email" style="height:36px; padding:0 12px;">저장</button>
-              </div>
-              <div class="auth-msg" id="my-email-msg"></div>
-            </div>
+            <div class="auth-msg" id="my-profile-msg" style="margin-top:-6px; display:none;"></div>
             <form id="form-change-my-pw" style="display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--border-light); padding-top:10px;">
               <div style="font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:6px;">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
@@ -4897,6 +4889,105 @@
       </div>
       <div class="auth-perm-modal-footer" style="justify-content:flex-end;">
         <button type="button" class="btn btn-sm btn-outline" id="btn-done-auth-roles">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Google Apps Script 자동 메일 발송 설정 모달 -->
+  <div id="modal-auth-mail-cfg" class="cert-modal-overlay" style="display:none; z-index: 2550;">
+    <div class="cert-modal-box" style="max-width:560px; width:94%;">
+      <div class="cert-modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:#2563eb;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+          <h3>자동 메일 발송 설정 (Google Apps Script)</h3>
+        </div>
+        <button type="button" class="btn-close-modal" id="btn-close-auth-mail-cfg">×</button>
+      </div>
+      <div class="auth-perm-modal-body" style="display:flex; flex-direction:column; gap:12px;">
+        <div style="font-size:12px; color:var(--text-secondary); line-height:1.5;">
+          임시 비밀번호 승인 시 등록된 이메일로 자동 발송하려면 Google Apps Script 웹앱 URL을 등록하세요. (미등록 시 기존 메일 앱 열기 방식으로 동작합니다.)
+        </div>
+        <div style="display:flex; flex-direction:column; gap:5px;">
+          <label for="auth-mail-webhook-url" style="font-size:12px; font-weight:700;">Apps Script 웹앱 URL</label>
+          <input type="url" id="auth-mail-webhook-url" class="form-input form-input-sm" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%;">
+        </div>
+        <div style="background:var(--bg-subtle); border:1px solid var(--border-light); border-radius:8px; padding:10px 12px; font-size:11.5px; line-height:1.6;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <b style="color:var(--text-primary);">1분 설정 방법</b>
+            <button type="button" class="btn btn-xs btn-outline" id="btn-copy-gas-code">스크립트 코드 복사</button>
+          </div>
+          <ol style="margin:0; padding-left:18px; color:var(--text-secondary);">
+            <li><a href="https://script.google.com" target="_blank" rel="noopener" style="color:var(--primary); text-decoration:underline;">script.google.com</a>에서 <b>새 프로젝트</b> 생성</li>
+            <li>우측 <b>스크립트 코드 복사</b> 버튼으로 복사한 코드를 붙여넣고 저장</li>
+            <li>우측 상단 <b>배포 &gt; 새 배포 &gt; 유형: 웹 앱</b> 선택</li>
+            <li>액세스 권한: <b>모든 사용자(Anyone)</b> 선택 후 배포 &rarr; 생성된 <b>웹 앱 URL</b>을 위에 붙여넣기</li>
+          </ol>
+        </div>
+        <div class="auth-msg" id="auth-mail-cfg-msg" style="min-height:16px;"></div>
+      </div>
+      <div class="auth-perm-modal-footer" style="justify-content:space-between;">
+        <button type="button" class="btn btn-sm btn-outline" id="btn-auth-mail-test">테스트 발송</button>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline" id="btn-cancel-auth-mail-cfg">취소</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-save-auth-mail-cfg">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ERP · 검사신청목록 · 생산계획 통합 업로드 모달 -->
+  <div id="modal-erp-common-upload" class="cert-modal-overlay" style="display:none; z-index: 2550;">
+    <div class="cert-modal-box" style="max-width:740px; width:95%; max-height:90vh; display:flex; flex-direction:column;">
+      <div class="cert-modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:#2563eb;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          <h3>통합 엑셀 업로드 (드래그 &amp; 드롭)</h3>
+        </div>
+        <button type="button" class="btn-close-modal" id="btn-close-erp-common-upload">×</button>
+      </div>
+      <div class="auth-perm-modal-body" style="display:flex; flex-direction:column; gap:12px; padding:16px 18px; overflow-y:auto;">
+        <input type="file" id="input-erp-unified-files" accept=".xlsx,.xls,.csv,.tsv" multiple style="display:none;">
+        <div id="erp-unified-dropzone" class="plan-upload-dropzone" tabindex="0">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:#2563eb; margin-bottom:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          <div style="font-size:13.5px; font-weight:700; color:var(--text-primary);">여기에 모든 엑셀 파일을 끌어다 놓거나 클릭해 선택하세요</div>
+          <div style="font-size:11.5px; color:var(--text-secondary); line-height:1.45;">
+            엑셀 헤더 또는 파일명으로 자동 인식됩니다. (다중 업로드 가능 · 미인식 시 아래에서 직접 선택)
+          </div>
+        </div>
+
+        <div class="erp-example-names-box">
+          <div class="erp-example-item"><span>검사신청목록</span><code>검사신청목록.xlsx</code></div>
+          <div class="erp-example-item"><span>출하관리대장</span><code>출하이력.xlsx</code></div>
+          <div class="erp-example-item"><span>실적관리대장</span><code>LOT생산실적.xlsx</code></div>
+          <div class="erp-example-item"><span>부적합관리대장</span><code>소요자재.xlsx</code></div>
+          <div class="erp-example-item"><span>예정물량</span><code>26예정.xlsx</code></div>
+          <div class="erp-example-item"><span>기간별재고</span><code>26W49.xlsx</code></div>
+          <div class="erp-example-item"><span>기초·최소·최대재고</span><code>기초재고.xlsx</code></div>
+        </div>
+
+        <div id="erp-unified-file-list" style="display:flex; flex-direction:column; gap:6px; max-height:175px; overflow-y:auto;"></div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary); cursor:pointer;">
+            <input type="checkbox" id="chk-erp-forecast-autocolor" checked>
+            <span>생산계획 예정물량 업로드 시 변동 셀 자동 색상 표시 (증가: 노랑 · 감소: 핑크)</span>
+          </label>
+          <button type="button" class="btn btn-sm btn-save-success" id="btn-apply-erp-unified-upload" disabled>
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+            <span>저장</span>
+          </button>
+        </div>
+
+        <div class="erp-history-section">
+          <div class="erp-history-header">
+            <span style="font-size:12.5px; font-weight:800; color:var(--text-primary);">업로드 이력 <span style="font-weight:500; color:var(--text-muted);">(최근 30일 보관)</span></span>
+            <span class="rp-summary-chip" id="erp-upload-history-count">0건</span>
+          </div>
+          <div id="erp-upload-history-list" class="erp-history-list"></div>
+        </div>
+      </div>
+      <div class="auth-perm-modal-footer" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-sm btn-outline" id="btn-done-erp-common-upload">닫기</button>
       </div>
     </div>
   </div>

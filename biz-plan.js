@@ -112,19 +112,36 @@
   }
 
   function getMasterItems() {
+    let items = [];
     const mem = root.state?.certMasterItems;
-    if (Array.isArray(mem) && mem.length > 0) return mem;
-    try {
-      const raw = localStorage.getItem('pms_cert_master_items_v1');
-      const parsed = raw ? JSON.parse(raw) : null;
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    } catch (e) { /* ignore */ }
-    const def = root.PMS_CERT_DEFAULTS?.DEFAULT_CERT_MASTER_ITEMS;
-    return Array.isArray(def) ? def : [];
+    if (Array.isArray(mem) && mem.length > 0) {
+      items = mem;
+    } else {
+      try {
+        const raw = localStorage.getItem('pms_cert_master_items_v1');
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(parsed) && parsed.length > 0) items = parsed;
+      } catch (e) { /* ignore */ }
+      if (items.length === 0) {
+        const def = root.PMS_CERT_DEFAULTS?.DEFAULT_CERT_MASTER_ITEMS;
+        items = Array.isArray(def) ? def : [];
+      }
+    }
+    return items.filter(it => it && (it.useYn || '사용') === '사용');
   }
 
   function getItemGroup(item) {
     return String(item?.group || item?.itemGroup || '기타').trim() || '기타';
+  }
+
+  function sortGroupNamesByPlanOrder(groupNames) {
+    const LINE_ORDER = { '감지기반': 1, '유도등반': 2, '수신기반': 3, '기타': 90 };
+    return Array.from(new Set(groupNames)).sort((a, b) => {
+      const oa = LINE_ORDER[a] || 50;
+      const ob = LINE_ORDER[b] || 50;
+      if (oa !== ob) return oa - ob;
+      return a.localeCompare(b, 'ko');
+    });
   }
 
   function getItemProcGroup(item) {
@@ -346,7 +363,9 @@
       groupCounts.set(g, (groupCounts.get(g) || 0) + 1);
     });
 
-    listEl.innerHTML = Array.from(groupCounts.entries()).map(([g, cnt]) => {
+    const orderedNames = sortGroupNamesByPlanOrder(groupCounts.keys());
+    listEl.innerHTML = orderedNames.map(g => {
+      const cnt = groupCounts.get(g) || 0;
       const checked = !bpState.hiddenGroups.has(g) ? 'checked' : '';
       return `
         <label class="plan-opt-item">
@@ -398,9 +417,9 @@
     if (saveBtn) saveBtn.style.display = editable ? '' : 'none';
     if (copyBtn) {
       const showCopy = (team === 'summary' && editable);
-      copyBtn.style.display = '';
-      copyBtn.style.visibility = showCopy ? 'visible' : 'hidden';
-      copyBtn.style.pointerEvents = showCopy ? 'auto' : 'none';
+      copyBtn.style.display = showCopy ? '' : 'none';
+      copyBtn.style.visibility = '';
+      copyBtn.style.pointerEvents = '';
     }
     if (priceBtn) priceBtn.style.display = priceEditable ? '' : 'none';
   }
@@ -567,8 +586,9 @@
           <td class="num-cell bp-tot-cell" data-row-tot-amt="${esc(team)}__${esc(code)}">${fmtNum(rowSalesAmt)}</td>
         `;
 
+      const formatNo = String(it.formatNo || '').trim() || '-';
       const renderHtml = (rowNo) => `
-        <tr class="bp-item-row" data-bp-code="${esc(code)}" data-bp-name="${esc(name)}" data-bp-spec="${esc(spec || '-')}" data-bp-group="${esc(group)}">
+        <tr class="bp-item-row" data-bp-code="${esc(code)}" data-bp-name="${esc(name)}" data-bp-spec="${esc(spec || '-')}" data-bp-format="${esc(formatNo)}" data-bp-group="${esc(group)}">
           <td class="bp-sticky-col bp-col-no">${rowNo}</td>
           <td class="bp-sticky-col bp-col-code"><code>${esc(code)}</code></td>
           <td class="bp-sticky-col bp-col-name bp-sticky-last" title="${esc(name)}">${esc(name)}</td>
@@ -653,7 +673,10 @@
       });
 
       const bodyParts = [];
-      groupsMap.forEach((g, grpName) => {
+      const orderedGrpNames = sortGroupNamesByPlanOrder(groupsMap.keys());
+      orderedGrpNames.forEach(grpName => {
+        const g = groupsMap.get(grpName);
+        if (!g) return;
         const isCollapsed = bpState.collapsedGroups.has(grpName);
         const chevron = isCollapsed ? '▸' : '▾';
         bodyParts.push(renderSummaryRow(
@@ -949,10 +972,85 @@
       renderGrid();
     });
 
-    // 그리드 인터랙션 (그룹 접기, 수량 전체선택, 키보드 이동, 호버 툴팁, 엑셀 붙여넣기)
+    // 그리드 인터랙션 (엑셀형 범위 선택, 그룹 접기, 수량 전체선택, 키보드 이동, 호버 툴팁, 복사/붙여넣기)
+    const tableEl = document.getElementById('bp-grid-table');
     const tbody = document.getElementById('bp-grid-tbody');
     const hoverTip = document.getElementById('bp-row-hover-tooltip');
     let selectOnMouseUp = null;
+    const bpGridSel = { anchor: null, focus: null, isDragging: false };
+
+    const getBpSelectionBounds = () => {
+      if (!bpGridSel.anchor || !bpGridSel.focus) return null;
+      return {
+        r1: Math.min(bpGridSel.anchor.r, bpGridSel.focus.r),
+        r2: Math.max(bpGridSel.anchor.r, bpGridSel.focus.r),
+        c1: Math.min(bpGridSel.anchor.c, bpGridSel.focus.c),
+        c2: Math.max(bpGridSel.anchor.c, bpGridSel.focus.c)
+      };
+    };
+
+    const applyBpSelectionClasses = () => {
+      if (!tbody) return;
+      tbody.querySelectorAll('td.plan-cell-selected, td.plan-cell-active, td.plan-range-top, td.plan-range-bottom, td.plan-range-left, td.plan-range-right').forEach(td => {
+        td.classList.remove('plan-cell-selected', 'plan-cell-active', 'plan-range-top', 'plan-range-bottom', 'plan-range-left', 'plan-range-right');
+      });
+      const range = getBpSelectionBounds();
+      if (!range) return;
+      const trs = Array.from(tbody.querySelectorAll('tr'));
+      for (let r = range.r1; r <= range.r2; r++) {
+        const tr = trs[r];
+        if (!tr) continue;
+        for (let c = range.c1; c <= range.c2; c++) {
+          const td = tr.cells[c];
+          if (!td) continue;
+          td.classList.add('plan-cell-selected');
+          if (r === range.r1) td.classList.add('plan-range-top');
+          if (r === range.r2) td.classList.add('plan-range-bottom');
+          if (c === range.c1) td.classList.add('plan-range-left');
+          if (c === range.c2) td.classList.add('plan-range-right');
+          if (bpGridSel.focus && r === bpGridSel.focus.r && c === bpGridSel.focus.c) {
+            td.classList.add('plan-cell-active');
+          }
+        }
+      }
+    };
+
+    const getCellCoords = (td) => {
+      if (!td || !tbody) return null;
+      const tr = td.closest('tr');
+      if (!tr || !tbody.contains(tr)) return null;
+      const r = Array.prototype.indexOf.call(tbody.children, tr);
+      const c = td.cellIndex;
+      if (r < 0 || c < 0) return null;
+      return { r, c };
+    };
+
+    tbody?.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('[data-bp-grp-toggle]')) return;
+      const td = e.target.closest('td');
+      const coords = getCellCoords(td);
+      if (!coords) return;
+
+      if (e.shiftKey && bpGridSel.anchor) {
+        e.preventDefault();
+        bpGridSel.focus = coords;
+        applyBpSelectionClasses();
+        return;
+      }
+
+      bpGridSel.anchor = coords;
+      bpGridSel.focus = coords;
+      bpGridSel.isDragging = true;
+      tableEl?.classList.add('is-bp-dragging');
+      applyBpSelectionClasses();
+    });
+
+    document.addEventListener('mouseup', () => {
+      if (!bpGridSel.isDragging) return;
+      bpGridSel.isDragging = false;
+      tableEl?.classList.remove('is-bp-dragging');
+    });
 
     tbody?.addEventListener('click', (e) => {
       const grpRow = e.target.closest('[data-bp-grp-toggle]');
@@ -960,6 +1058,8 @@
         const gName = grpRow.dataset.bpGrpToggle;
         if (bpState.collapsedGroups.has(gName)) bpState.collapsedGroups.delete(gName);
         else bpState.collapsedGroups.add(gName);
+        bpGridSel.anchor = null;
+        bpGridSel.focus = null;
         renderGrid();
       }
     });
@@ -970,13 +1070,21 @@
       inp.value = inp.value.replace(/,/g, '');
       selectOnMouseUp = inp;
       inp.select();
+      const coords = getCellCoords(inp.closest('td'));
+      if (coords && !bpGridSel.isDragging) {
+        bpGridSel.anchor = coords;
+        bpGridSel.focus = coords;
+        applyBpSelectionClasses();
+      }
     });
 
     tbody?.addEventListener('mouseup', (e) => {
       const inp = e.target.closest('.bp-qty-input');
       if (inp && selectOnMouseUp === inp) {
-        e.preventDefault();
-        inp.select();
+        if (!bpGridSel.anchor || !bpGridSel.focus || (bpGridSel.anchor.r === bpGridSel.focus.r && bpGridSel.anchor.c === bpGridSel.focus.c)) {
+          e.preventDefault();
+          inp.select();
+        }
       }
       selectOnMouseUp = null;
     });
@@ -995,6 +1103,65 @@
         if (nextTr) {
           const nextInp = nextTr.querySelectorAll('.bp-qty-input')[colIdx];
           if (nextInp) nextInp.focus();
+        }
+      }
+    });
+
+    document.addEventListener('keydown', async (e) => {
+      const pane = document.getElementById('tab-biz-plan');
+      if (!pane || !pane.classList.contains('active')) return;
+      const range = getBpSelectionBounds();
+      if (!range || !tbody) return;
+
+      const activeEl = document.activeElement;
+      const isEditingSingleInput = activeEl && activeEl.classList?.contains('bp-qty-input');
+      const isMultiCell = range.r1 !== range.r2 || range.c1 !== range.c2;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        if (isEditingSingleInput && !isMultiCell && activeEl.selectionStart !== activeEl.selectionEnd) return;
+        e.preventDefault();
+        const trs = Array.from(tbody.querySelectorAll('tr'));
+        const lines = [];
+        for (let r = range.r1; r <= range.r2; r++) {
+          const tr = trs[r];
+          if (!tr) continue;
+          const rowVals = [];
+          for (let c = range.c1; c <= range.c2; c++) {
+            const td = tr.cells[c];
+            if (!td) { rowVals.push(''); continue; }
+            const qInp = td.querySelector('.bp-qty-input');
+            rowVals.push(qInp ? (qInp.value || '0').replace(/,/g, '') : td.textContent.trim().replace(/,/g, ''));
+          }
+          lines.push(rowVals.join('\t'));
+        }
+        try {
+          await navigator.clipboard.writeText(lines.join('\n'));
+          if (typeof root.showToast === 'function') {
+            root.showToast(`선택한 ${(range.r2 - range.r1 + 1)}행 × ${(range.c2 - range.c1 + 1)}열이 복사되었습니다.`);
+          }
+        } catch (err) { /* ignore */ }
+        return;
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && (!isEditingSingleInput || isMultiCell)) {
+        e.preventDefault();
+        const trs = Array.from(tbody.querySelectorAll('tr'));
+        let cleared = 0;
+        for (let r = range.r1; r <= range.r2; r++) {
+          const tr = trs[r];
+          if (!tr) continue;
+          for (let c = range.c1; c <= range.c2; c++) {
+            const qInp = tr.cells[c]?.querySelector('.bp-qty-input');
+            if (!qInp) continue;
+            const { slice, code, month } = qInp.dataset;
+            setQty(bpState.year, slice, code, month, '');
+            cleared++;
+          }
+        }
+        if (cleared > 0) {
+          if (typeof root.markAsDirty === 'function') root.markAsDirty(true);
+          renderGrid();
+          applyBpSelectionClasses();
         }
       }
     });
@@ -1021,6 +1188,22 @@
     }, true);
 
     tbody?.addEventListener('mousemove', (e) => {
+      if (bpGridSel.isDragging) {
+        if (hoverTip) hoverTip.style.display = 'none';
+        const td = e.target.closest('td');
+        const coords = getCellCoords(td);
+        if (coords && (!bpGridSel.focus || bpGridSel.focus.r !== coords.r || bpGridSel.focus.c !== coords.c)) {
+          bpGridSel.focus = coords;
+          if (coords.r !== bpGridSel.anchor?.r || coords.c !== bpGridSel.anchor?.c) {
+            if (document.activeElement && document.activeElement.classList?.contains('bp-qty-input')) {
+              document.activeElement.blur();
+            }
+            window.getSelection()?.removeAllRanges();
+          }
+          applyBpSelectionClasses();
+        }
+        return;
+      }
       if (!hoverTip) return;
       const tr = e.target.closest('tr[data-bp-code]');
       if (!tr) {
@@ -1030,11 +1213,13 @@
       const code = tr.dataset.bpCode || '';
       const name = tr.dataset.bpName || '-';
       const spec = tr.dataset.bpSpec || '-';
+      const formatNo = tr.dataset.bpFormat || '-';
       if (hoverTip.dataset.curCode !== code) {
         hoverTip.dataset.curCode = code;
         hoverTip.innerHTML = `
           <div class="doc-tt-row"><span class="doc-tt-lbl">품명</span><span class="doc-tt-val">${esc(name)}</span></div>
           <div class="doc-tt-row"><span class="doc-tt-lbl">규격</span><span class="doc-tt-val">${esc(spec)}</span></div>
+          <div class="doc-tt-row"><span class="doc-tt-lbl">형식번호</span><span class="doc-tt-val">${esc(formatNo)}</span></div>
         `;
       }
       hoverTip.style.display = 'block';
