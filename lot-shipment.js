@@ -42,7 +42,13 @@
   let isDbLoaded = false;
 
   // UI 상태
-  let activeSubtab = 'compare'; // 'compare' | 'edit' | 'folders'
+  const LS_SUBTAB_KEY = 'pms_ls_active_subtab_v1';
+  let activeSubtab = (() => {
+    try {
+      const s = localStorage.getItem(LS_SUBTAB_KEY);
+      return (s && ['compare', 'edit', 'folders'].includes(s)) ? s : 'compare';
+    } catch (e) { return 'compare'; }
+  })(); // 'compare' | 'edit' | 'folders'
 
   // 1) 로트 수량비교
   let compareStatus = 'MISMATCH';
@@ -1650,6 +1656,7 @@
 
   function switchSubtab(subtab, skipHistory = false) {
     activeSubtab = subtab;
+    try { localStorage.setItem(LS_SUBTAB_KEY, subtab); } catch (e) { /* ignore */ }
     if (!skipHistory) {
       try {
         const cur = window.history.state;
@@ -2256,10 +2263,11 @@
     isInitialized = true;
     loadFromLocalCache();
     bindEvents();
-    refreshAllViews();
+    switchSubtab(activeSubtab, true);
   }
 
   async function onActivate() {
+    switchSubtab(activeSubtab, true);
     if (!isDbLoaded) await loadFromDb(false);
     refreshAllViews();
   }

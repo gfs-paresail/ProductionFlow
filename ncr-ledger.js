@@ -14,7 +14,13 @@
     BOMS: 'pms_ncr_pba_boms_v1',
     TPL_B64: 'pms_ncr_xlsx_tpl_b64_v1',
     TPL_NAME: 'pms_ncr_xlsx_tpl_name_v1',
-    DEFECT_NAMES: 'pms_ncr_defect_names_v1'
+    DEFECT_NAMES: 'pms_ncr_defect_names_v1',
+    ERP_ORDERS: 'pms_ncr_erp_orders_v1',
+    ERP_MATS: 'pms_ncr_erp_mats_v1',
+    SUBTAB: 'pms_ncr_active_subtab_v1',
+    TARGET_OVERALL: 'pms_ncr_target_overall_v1',
+    TARGET_PBA: 'pms_ncr_target_pba_v1',
+    KPI_VIEW: 'pms_ncr_kpi_view_v1'
   };
 
   const DEFAULT_DEFECT_NAMES = [
@@ -34,51 +40,148 @@
     {
       id: 'bom_gt1',
       code: 'PGGLB-1163',
-      name: 'R형 수신기 - GT1 (공용)',
+      name: 'R형 수신기 - GT1',
       matchKeywords: ['GT1', 'PGGL'],
       pbas: [
-        { pbaCode: '900-A004A', pbaSpec: 'Main, G1GL-Main Assy, V1.00, 외주' },
-        { pbaCode: '900-B007A', pbaSpec: 'Power, G1GL-POWER Assy, V1.00, 외주' },
-        { pbaCode: '900-C006A', pbaSpec: 'G1GL-DLD Assy' },
-        { pbaCode: '900-C007A', pbaSpec: 'Interface, G1GL-NIM Assy, V1.00, SMT, 외주' },
-        { pbaCode: '900-C008A', pbaSpec: 'G1GL-ROUT Assy' },
-        { pbaCode: '900-C009A', pbaSpec: 'G1GL-PUMP Assy' },
-        { pbaCode: '900-E001A', pbaSpec: 'Front, G1GL-BUZSW Assy, V1.00, SMT, 외주' },
-        { pbaCode: '900-Z004P', pbaSpec: 'ETC, G1GLE-BASE Assy, V1.00, DIP' }
+        { pbaCode: '900-A004A', pbaName: 'G1GL-Main', pbaSpec: 'Main, G1GL-Main Assy, V1.00, 외주' },
+        { pbaCode: '900-B007A', pbaName: 'G1GL-POWER', pbaSpec: 'Power, G1GL-POWER Assy, V1.00, 외주' },
+        { pbaCode: '900-C006A', pbaName: 'G1GL-DLD', pbaSpec: 'Interface, G1GL-DLD Assy, V1.00, SMT, 외주' },
+        { pbaCode: '900-C007A', pbaName: 'G1GL-NIM', pbaSpec: 'Interface, G1GL-NIM Assy, V1.00, SMT, 외주' },
+        { pbaCode: '900-C009A', pbaName: 'G1GL-PUMP', pbaSpec: 'Interface, G1GL-PUMP Assy, V1.00, SMT, 외주' },
+        { pbaCode: '900-C008A', pbaName: 'G1GL-ROUT', pbaSpec: 'Interface, G1GL-ROUT Assy, V1.00, SMT, 외주' },
+        { pbaCode: '900-E001A', pbaName: 'G1GL-BUZSW', pbaSpec: 'Front, G1GL-BUZSW Assy, V1.00, SMT, 외주' },
+        { pbaCode: '900-F018P', pbaName: 'G1GL-Terminal', pbaSpec: '' },
+        { pbaCode: '900-F019A', pbaName: 'GT1 SYSTEM', pbaSpec: '' },
+        { pbaCode: '900-Z001P', pbaName: 'G1GL-MB-MIX', pbaSpec: 'ETC, G1GL-MB-MIX Assy, V1.00, 외주' },
+        { pbaCode: '900-Z002P', pbaName: 'G1GL-MB-FDLD', pbaSpec: '' },
+        { pbaCode: '900-Z003P', pbaName: 'G1GL-MB-RELAYPUMP', pbaSpec: '' },
+        { pbaCode: '900-Z004P', pbaName: 'G1GLE-BASE (벽부전용)', pbaSpec: 'ETC, G1GLE-BASE Assy, V1.00, DIP' }
       ]
     },
     {
       id: 'bom_f3p',
       code: 'PFPCE-3400',
-      name: 'P형 수신기 - F3P (공용)',
+      name: 'P형 수신기 - F3P',
       matchKeywords: ['F3P', 'PFPC'],
       pbas: [
-        { pbaCode: '901-A007A', pbaSpec: 'Main, F3PCE_MAIN Assy, 외주' },
-        { pbaCode: '900-B007A', pbaSpec: 'Power, G1GL-POWER Assy, V1.00, 외주' },
-        { pbaCode: '901-D002A', pbaSpec: 'F3PCE_PUMP_CONTROL Assy' },
-        { pbaCode: '901-F019A', pbaSpec: 'F3PCE_IO Assy' },
-        { pbaCode: '901-F020A', pbaSpec: 'F3PCE_PUMP Assy' }
+        { pbaCode: '901-A007A', pbaName: 'F3PCE_MAIN', pbaSpec: 'Main, F3PCE_MAIN Assy, 외주' },
+        { pbaCode: '901-D002A', pbaName: 'F3PCE_PUMP_CONTROL', pbaSpec: 'Key, F3PCE_PUMP_CONTROL ASSY, 외주' },
+        { pbaCode: '901-F019A', pbaName: 'F3PCE_IO', pbaSpec: '' },
+        { pbaCode: '901-F020A', pbaName: 'F3PCE_PUMP', pbaSpec: 'PUMP, F3PCE_PUMP Assy, 외주' },
+        { pbaCode: '901-H005P', pbaName: 'F3PCE_485', pbaSpec: '' },
+        { pbaCode: '901-H006P', pbaName: 'F3PCE_BUZZER', pbaSpec: '' },
+        { pbaCode: '900-B007A', pbaName: 'G1GL-POWER', pbaSpec: 'Power, G1GL-POWER Assy, V1.00, 외주' }
+      ]
+    },
+    {
+      id: 'bom_redbox',
+      code: 'PF3RV-0000',
+      name: 'REDBOX',
+      matchKeywords: ['REDBOX', 'F3RV', 'PF3R'],
+      pbas: [
+        { pbaCode: '900-A003A', pbaName: 'F3RV_MAIN', pbaSpec: 'Main, F3RV_MAIN Assy, 외주' },
+        { pbaCode: '900-B006A', pbaName: 'F3RV_SPM', pbaSpec: 'Power, F3RV_SPM Assy, 외주' },
+        { pbaCode: '900-D007A', pbaName: 'F3RV_SWITCH', pbaSpec: '' },
+        { pbaCode: '900-D008P', pbaName: 'F3RV_USB', pbaSpec: '' },
+        { pbaCode: '900-F017P', pbaName: 'F3RV_TERMINAL', pbaSpec: '' },
+        { pbaCode: '900-G001P', pbaName: 'F3RV_LED', pbaSpec: '' },
+        { pbaCode: '900-H006P', pbaName: 'F3RV_BUZZER', pbaSpec: '' }
       ]
     },
     {
       id: 'bom_t4g',
       code: 'PTGXX-4400',
       name: '중계반 - T4G',
-      matchKeywords: ['T4G', 'PTGX'],
+      matchKeywords: ['T4G', 'PTGX', '중계반'],
       pbas: [
-        { pbaCode: '902-A007A', pbaSpec: 'Main, T4G-40-Main ASSY, V1.00, 외주' },
-        { pbaCode: '902-E006A', pbaSpec: 'FRONT, T4G ASSY' },
-        { pbaCode: '902-F008P', pbaSpec: 'TERMINAL ASSY' }
+        { pbaCode: '902-A007A', pbaName: 'MAIN', pbaSpec: 'Main, T4G-40-Main ASSY, V1.00, 외주' },
+        { pbaCode: '902-E006A', pbaName: 'FRONT', pbaSpec: 'Front, T4G-40-Front ASSY, V1.00, 외주' },
+        { pbaCode: '902-F008P', pbaName: 'TERMINAL', pbaSpec: 'TERMINAL ASSY' }
+      ]
+    },
+    {
+      id: 'bom_pwr20a',
+      code: 'PPXXX-1201',
+      name: '소방전원공급장치 20A',
+      matchKeywords: ['20A', 'PPXXX-120', 'P-20A', 'PM-20A'],
+      pbas: [
+        { pbaCode: '904-A006A', pbaName: 'P-20A,B MAIN', pbaSpec: 'Main, P-20A,B Assy V1.1, SMT, 외주' },
+        { pbaCode: '904-F001P', pbaName: 'P-20A TM', pbaSpec: 'Terminal, P-20A TM, Assy' },
+        { pbaCode: '904-E001P', pbaName: 'P-20A Front', pbaSpec: 'Front, P-20A Front, Assy' }
+      ]
+    },
+    {
+      id: 'bom_pwr15a',
+      code: 'PPBXX-1150',
+      name: '소방전원공급장치 15A',
+      matchKeywords: ['15A', 'PPBXX-115', 'P1-15', 'P1B-15'],
+      pbas: [
+        { pbaCode: '904-B001P', pbaName: 'P1-15_Power', pbaSpec: 'Power, P1-15_Power, ASSY' },
+        { pbaCode: '904-E004P', pbaName: 'P1-15_Front', pbaSpec: 'Front, P1-15_Front, ASSY, DIP' }
+      ]
+    },
+    {
+      id: 'bom_pwr5a',
+      code: 'PPXXX-1050',
+      name: '소방전원공급장치 5A',
+      matchKeywords: ['5A', 'P-05', 'PX_05', 'P_05'],
+      pbas: [
+        { pbaCode: '904-A007A', pbaName: 'Px_05_MAIN', pbaSpec: '' },
+        { pbaCode: '904-E002P', pbaName: 'Px_05_FRONT', pbaSpec: '' },
+        { pbaCode: '904-E003P', pbaName: 'P_05_FRONT', pbaSpec: '' }
+      ]
+    },
+    {
+      id: 'bom_f2pp',
+      code: 'PF2PP-0000',
+      name: 'F2PP - 약제2구역',
+      matchKeywords: ['F2PP', '약제2구역', 'PF2P'],
+      pbas: [
+        { pbaCode: '901-B007A', pbaName: 'POWER', pbaSpec: '' },
+        { pbaCode: '901-E003A', pbaName: 'FRONT', pbaSpec: '' },
+        { pbaCode: '901-F017A', pbaName: 'P8OUT', pbaSpec: '' },
+        { pbaCode: '901-F014A', pbaName: 'LINE8', pbaSpec: '' }
+      ]
+    },
+    {
+      id: 'bom_f3pv',
+      code: 'PF3PV-0000',
+      name: 'F3PV - P형 5회로',
+      matchKeywords: ['F3PV', '5회로'],
+      pbas: [
+        { pbaCode: '901-B008U', pbaName: 'F3PV-POWER', pbaSpec: '' },
+        { pbaCode: '901-E004U', pbaName: 'F3PV FRONT', pbaSpec: '' }
+      ]
+    },
+    {
+      id: 'bom_wireless_ind',
+      code: 'PYAW-0000',
+      name: '무선경보표시기',
+      matchKeywords: ['무선경보표시기'],
+      pbas: [
+        { pbaCode: '901-B008A', pbaName: 'MAIN', pbaSpec: '' },
+        { pbaCode: '900-E002A', pbaName: 'FRONT', pbaSpec: '' }
       ]
     },
     {
       id: 'bom_yaw',
       code: 'PYAWX-1000',
-      name: '비상경보장치 (무선)',
+      name: '비상경보장치',
       matchKeywords: ['PYAWX', '비상경보'],
       pbas: [
-        { pbaCode: '915-A001A', pbaSpec: 'Main, 비상경보장치(Y1AW)Assy, -V1.0, 외주' },
-        { pbaCode: '915-A002P', pbaSpec: 'FRONT, Y1AW' }
+        { pbaCode: '915-A001A', pbaName: 'MAIN', pbaSpec: 'Main,비상경보장치(Y1AW)Assy,-V1.0, 외주' },
+        { pbaCode: '915-A002P', pbaName: 'FRONT', pbaSpec: 'Main,비상경보장치(LED_BOARD),V1.0, 외주' }
+      ]
+    },
+    {
+      id: 'bom_subind',
+      code: 'PFAWW-0202',
+      name: '부표시기',
+      matchKeywords: ['PFAWW', '부표시기'],
+      pbas: [
+        { pbaCode: '929-Z011P', pbaName: 'SUBMAIN', pbaSpec: 'GS-SUBMAIN-V01-No2' },
+        { pbaCode: '929-Z012P', pbaName: 'SUBKEY', pbaSpec: '' },
+        { pbaCode: '929-Z013P', pbaName: 'SUBDAN', pbaSpec: '' }
       ]
     }
   ];
@@ -86,8 +189,15 @@
   let ncrState = {
     rows: [],
     boms: [],
+    erpOrders: {},
+    erpMats: [],
     defectNames: [...DEFAULT_DEFECT_NAMES],
-    subtab: 'ledger',
+    subtab: (() => {
+      try {
+        const s = localStorage.getItem(LS_KEYS.SUBTAB);
+        return (s && ['ledger', 'kpi', 'bom'].includes(s)) ? s : 'ledger';
+      } catch (e) { return 'ledger'; }
+    })(),
     yearFilter: String(new Date().getFullYear()),
     monthFilter: 'ALL',
     procFilter: 'ALL',
@@ -97,6 +207,18 @@
     pageSize: 50,
     currentPage: 1,
     bomSearch: '',
+    targetOverall: 0.20,
+    targetPba: 1.00,
+    kpiPbaSort: 'rate',
+    kpiPbaChartType: 'treemap',
+    kpiView: (() => {
+      try {
+        const v = localStorage.getItem('pms_ncr_kpi_view_v1');
+        return (v && ['monthly', 'cause', 'pba'].includes(v)) ? v : 'monthly';
+      } catch (e) { return 'monthly'; }
+    })(),
+    pbaCollapsedGroups: new Set(),
+    bomTreeCollapsedIds: new Set(),
     selectedIds: new Set(),
     initialized: false
   };
@@ -215,6 +337,39 @@
     sel.value = cur || choices[0] || '';
   }
 
+  function mergeDefaultPbaBoms(existingList) {
+    const base = Array.isArray(existingList) ? existingList.map(b => ({
+      ...b,
+      matchKeywords: Array.isArray(b.matchKeywords) ? [...b.matchKeywords] : [],
+      pbas: Array.isArray(b.pbas) ? b.pbas.map(p => ({ ...p })) : []
+    })) : [];
+    DEFAULT_PBA_BOMS.forEach(def => {
+      const hit = base.find(b => b.id === def.id || (b.code && b.code === def.code) || (b.name && b.name === def.name));
+      if (!hit) {
+        base.push(JSON.parse(JSON.stringify(def)));
+      } else {
+        const kwSet = new Set((hit.matchKeywords || []).map(k => String(k).trim()).filter(Boolean));
+        (def.matchKeywords || []).forEach(k => kwSet.add(k));
+        hit.matchKeywords = Array.from(kwSet);
+        const existingMap = new Map((hit.pbas || []).map(p => [String(p.pbaCode || '').trim().toUpperCase(), p]));
+        (def.pbas || []).forEach(dp => {
+          const pc = String(dp.pbaCode || '').trim().toUpperCase();
+          if (!pc) return;
+          if (!existingMap.has(pc)) {
+            const added = { ...dp };
+            hit.pbas.push(added);
+            existingMap.set(pc, added);
+          } else {
+            const ex = existingMap.get(pc);
+            if (!ex.pbaName && dp.pbaName) ex.pbaName = dp.pbaName;
+            if (!ex.pbaSpec && dp.pbaSpec) ex.pbaSpec = dp.pbaSpec;
+          }
+        });
+      }
+    });
+    return base;
+  }
+
   function loadLocal() {
     try {
       const rawRows = localStorage.getItem(LS_KEYS.ROWS);
@@ -226,9 +381,7 @@
     try {
       const rawBoms = localStorage.getItem(LS_KEYS.BOMS);
       const parsed = rawBoms ? JSON.parse(rawBoms) : null;
-      ncrState.boms = Array.isArray(parsed) && parsed.length > 0
-        ? parsed
-        : JSON.parse(JSON.stringify(DEFAULT_PBA_BOMS));
+      ncrState.boms = mergeDefaultPbaBoms(Array.isArray(parsed) && parsed.length > 0 ? parsed : []);
     } catch (e) {
       ncrState.boms = JSON.parse(JSON.stringify(DEFAULT_PBA_BOMS));
     }
@@ -246,6 +399,32 @@
     } catch (e) {
       ncrState.defectNames = [...DEFAULT_DEFECT_NAMES];
     }
+    try {
+      const rawOrders = localStorage.getItem(LS_KEYS.ERP_ORDERS);
+      const parsedOrders = rawOrders ? JSON.parse(rawOrders) : {};
+      ncrState.erpOrders = parsedOrders && typeof parsedOrders === 'object' && !Array.isArray(parsedOrders) ? parsedOrders : {};
+    } catch (e) {
+      ncrState.erpOrders = {};
+    }
+    try {
+      const rawMats = localStorage.getItem(LS_KEYS.ERP_MATS);
+      const parsedMats = rawMats ? JSON.parse(rawMats) : [];
+      ncrState.erpMats = Array.isArray(parsedMats) ? parsedMats : [];
+    } catch (e) {
+      ncrState.erpMats = [];
+    }
+    try {
+      const savedSubtab = localStorage.getItem(LS_KEYS.SUBTAB);
+      if (savedSubtab && ['ledger', 'kpi', 'bom'].includes(savedSubtab)) {
+        ncrState.subtab = savedSubtab;
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      const tOverall = parseFloat(localStorage.getItem(LS_KEYS.TARGET_OVERALL));
+      if (Number.isFinite(tOverall) && tOverall >= 0) ncrState.targetOverall = tOverall;
+      const tPba = parseFloat(localStorage.getItem(LS_KEYS.TARGET_PBA));
+      if (Number.isFinite(tPba) && tPba >= 0) ncrState.targetPba = tPba;
+    } catch (e) { /* ignore */ }
   }
 
   function saveLocal() {
@@ -253,6 +432,8 @@
       localStorage.setItem(LS_KEYS.ROWS, JSON.stringify(ncrState.rows));
       localStorage.setItem(LS_KEYS.BOMS, JSON.stringify(ncrState.boms));
       localStorage.setItem(LS_KEYS.DEFECT_NAMES, JSON.stringify(ncrState.defectNames));
+      localStorage.setItem(LS_KEYS.ERP_ORDERS, JSON.stringify(ncrState.erpOrders || {}));
+      localStorage.setItem(LS_KEYS.ERP_MATS, JSON.stringify(ncrState.erpMats || []));
     } catch (e) { /* ignore */ }
   }
 
@@ -315,40 +496,63 @@
     return '';
   }
 
+  function getFirestoreHandle() {
+    const active = (typeof isFirestoreActive !== 'undefined' && Boolean(isFirestoreActive)) || Boolean(root.isFirestoreActive);
+    const firestoreDb = (typeof db !== 'undefined' && db) ? db : (root.db || null);
+    return { active, db: firestoreDb };
+  }
+
   async function saveToDb(silent = false) {
     saveLocal();
-    if (!root.isFirestoreActive || !root.db) {
+    const { active, db: firestoreDb } = getFirestoreHandle();
+    if (!active || !firestoreDb) {
       if (!silent && typeof root.showToast === 'function') {
         root.showToast('로컬에 저장되었습니다.');
       }
       return;
     }
     try {
-      await root.db.collection('pms_metadata').doc('ncr_ledger').set({
+      const payload = {
         rows: ncrState.rows,
         boms: ncrState.boms,
         updatedAt: Date.now()
-      });
+      };
+      const erpJsonLen = JSON.stringify(ncrState.erpOrders || {}).length + JSON.stringify(ncrState.erpMats || []).length;
+      if (erpJsonLen < 650000) {
+        payload.erpOrders = ncrState.erpOrders || {};
+        payload.erpMats = ncrState.erpMats || [];
+      }
+      const cleanPayload = JSON.parse(JSON.stringify(payload));
+      await firestoreDb.collection('pms_metadata').doc('ncr_ledger').set(cleanPayload);
       if (!silent && typeof root.showToast === 'function') {
         root.showToast('부적합관리대장이 DB에 저장되었습니다.');
       }
     } catch (err) {
       console.error('부적합관리대장 DB 저장 실패:', err);
       if (!silent && typeof root.showToast === 'function') {
-        root.showToast('DB 저장에 실패했습니다.');
+        root.showToast(`DB 저장 실패: ${err?.message || '알 수 없는 오류'}`);
       }
     }
   }
 
   async function loadFromDb() {
     loadLocal();
-    if (!root.isFirestoreActive || !root.db) return;
+    const { active, db: firestoreDb } = getFirestoreHandle();
+    if (!active || !firestoreDb) return;
     try {
-      const doc = await root.db.collection('pms_metadata').doc('ncr_ledger').get();
+      const doc = await firestoreDb.collection('pms_metadata').doc('ncr_ledger').get();
       if (doc.exists) {
         const d = doc.data() || {};
-        if (Array.isArray(d.rows)) ncrState.rows = d.rows;
-        if (Array.isArray(d.boms) && d.boms.length > 0) ncrState.boms = d.boms;
+        if (Array.isArray(d.rows) && (d.rows.length > 0 || ncrState.rows.length === 0)) {
+          ncrState.rows = d.rows;
+        }
+        if (Array.isArray(d.boms) && d.boms.length > 0) ncrState.boms = mergeDefaultPbaBoms(d.boms);
+        if (d.erpOrders && typeof d.erpOrders === 'object' && (Object.keys(d.erpOrders).length > 0 || Object.keys(ncrState.erpOrders || {}).length === 0)) {
+          ncrState.erpOrders = d.erpOrders;
+        }
+        if (Array.isArray(d.erpMats) && (d.erpMats.length > 0 || (ncrState.erpMats || []).length === 0)) {
+          ncrState.erpMats = d.erpMats;
+        }
         saveLocal();
         renderAll();
       }
@@ -877,168 +1081,1279 @@
     }).join('');
   }
 
+  const kpiChartInstances = {};
+
+  function normalizeProcessGroup(proc) {
+    const p = String(proc || '').trim();
+    if (!p) return '기타';
+    if (p.includes('감지')) return '감지기반';
+    if (p.includes('유도')) return '유도등반';
+    if (p.includes('수신') || p.includes('전원') || p.includes('중계')) return '수신기반';
+    return '기타';
+  }
+
+  function normalizeCauseGroup(rawToken) {
+    const s = String(rawToken || '').trim();
+    if (!s) return '기타';
+    if (s.includes('초기화')) return '초기화';
+    if (/단자|접불|접촉/.test(s)) return '단자눌림/접불';
+    if (s.includes('프로그램')) return '프로그램';
+    if (/파손|소손|불량|이탈|오삽|역삽|누락|퓨즈|동판|LED|IC|U2/i.test(s)) return '부품불량/파손';
+    if (/납|솔더|코팅|패턴|쇼트|단선|이물/i.test(s)) return '납땜/코팅·이물';
+    return '기타';
+  }
+
+  function getCauseGroupSearchKeyword(groupName) {
+    switch (groupName) {
+      case '초기화': return '초기화';
+      case '단자눌림/접불': return '단자';
+      case '프로그램': return '프로그램';
+      case '부품불량/파손': return '불량';
+      case '납땜/코팅·이물': return '코팅';
+      default: return '';
+    }
+  }
+
+  function destroyKpiChart(key) {
+    if (kpiChartInstances[key]) {
+      try { kpiChartInstances[key].destroy(); } catch (e) { /* ignore */ }
+      delete kpiChartInstances[key];
+    }
+  }
+
+  function computePbaKpiSummary(yearTarget, monthTarget, procTarget) {
+    const allBoms = Array.isArray(ncrState.boms) ? ncrState.boms : [];
+    const pbaToBoms = new Map();
+    const bomStats = new Map();
+    const pbaDetailMap = new Map();
+
+    allBoms.forEach(b => {
+      const childrenMap = new Map();
+      (b.pbas || []).forEach(p => {
+        const pc = String(p.pbaCode || '').trim().toUpperCase();
+        if (!pc) return;
+        if (!pbaToBoms.has(pc)) pbaToBoms.set(pc, []);
+        pbaToBoms.get(pc).push(b);
+        if (!childrenMap.has(pc)) {
+          childrenMap.set(pc, {
+            bomId: b.id,
+            bomName: b.name,
+            bomCode: b.code,
+            pbaCode: String(p.pbaCode || '').trim(),
+            pbaName: String(p.pbaName || '').trim(),
+            pbaSpec: String(p.pbaSpec || '').trim(),
+            req: 0,
+            fail: 0,
+            types: new Map(),
+            causes: new Map()
+          });
+        }
+        if (!pbaDetailMap.has(pc)) {
+          pbaDetailMap.set(pc, {
+            pbaCode: String(p.pbaCode || '').trim(),
+            pbaName: String(p.pbaName || '').trim(),
+            pbaSpec: String(p.pbaSpec || '').trim(),
+            bomNames: new Set([b.name]),
+            req: 0,
+            fail: 0,
+            types: new Map(),
+            causes: new Map()
+          });
+        } else {
+          pbaDetailMap.get(pc).bomNames.add(b.name);
+        }
+      });
+      bomStats.set(b.id, { id: b.id, code: b.code, name: b.name, req: 0, fail: 0, childrenMap });
+    });
+
+    const certRows = getCertSavedRows();
+    const certSiteMap = new Map();
+    certRows.forEach(c => {
+      if (!c) return;
+      const site = String(c.site || '').trim().toUpperCase();
+      if (!site || site.length < 2) return;
+      const info = `${c.code || ''} ${c.name || ''} ${c.spec || ''}`.trim();
+      if (info && !certSiteMap.has(site)) certSiteMap.set(site, info);
+    });
+    const findCertInfoByTarget = (targetText) => {
+      const t = String(targetText || '').trim().toUpperCase();
+      if (!t || t.length < 2) return '';
+      if (certSiteMap.has(t)) return certSiteMap.get(t);
+      for (const [site, info] of certSiteMap.entries()) {
+        if (t.includes(site) || site.includes(t)) return info;
+      }
+      return '';
+    };
+
+    (ncrState.erpMats || []).forEach(mat => {
+      if (!mat || !mat.c) return;
+      if (yearTarget !== 'ALL' && String(mat.y || '') !== yearTarget) return;
+      if (monthTarget !== 'ALL' && String(mat.m || '').padStart(2, '0') !== monthTarget) return;
+      const pc = String(mat.c).trim().toUpperCase();
+      const candidates = pbaToBoms.get(pc);
+      if (!candidates || candidates.length === 0) return;
+
+      const order = ncrState.erpOrders[mat.o];
+      const certInfo = (!order && candidates.length > 1) ? findCertInfoByTarget(mat.t) : '';
+      const matchText = `${order?.itemCode || ''} ${order?.itemName || ''} ${mat.t || ''} ${certInfo}`;
+      const targetBom = resolveBomForPba(candidates, matchText);
+      if (!targetBom) return;
+
+      const qty = Number(mat.q) || 0;
+      const bs = bomStats.get(targetBom.id);
+      if (bs) {
+        bs.req += qty;
+        const ch = bs.childrenMap.get(pc);
+        if (ch) ch.req += qty;
+      }
+      const pd = pbaDetailMap.get(pc);
+      if (pd) pd.req += qty;
+    });
+
+    (ncrState.rows || []).forEach(row => {
+      if (!row) return;
+      const rYear = String(row.year || (row.actualDate || '').slice(0, 4) || (row.yearMonth || '').slice(0, 4) || '').trim();
+      const rMonth = String(row.month || (row.actualDate || '').slice(5, 7) || '').trim().padStart(2, '0');
+      if (yearTarget !== 'ALL' && rYear !== yearTarget) return;
+      if (monthTarget !== 'ALL' && rMonth !== monthTarget) return;
+      if (procTarget !== 'ALL' && normalizeProcessGroup(row.processType) !== normalizeProcessGroup(procTarget) && String(row.processType || '').trim() !== procTarget) return;
+
+      const pc = String(row.pbaCode || '').trim().toUpperCase();
+      if (!pc) return;
+      const candidates = pbaToBoms.get(pc);
+      if (!candidates || candidates.length === 0) return;
+
+      const matchText = `${row.code || ''} ${row.name || ''} ${row.spec || ''}`;
+      const targetBom = resolveBomForPba(candidates, matchText);
+      if (!targetBom) return;
+
+      const dQty = Math.max(0, safeInt(row.defectQty));
+      const tName = String(row.defectName || '동작이상').trim() || '동작이상';
+      const rawCause = String(row.cause || '').trim();
+      const bs = bomStats.get(targetBom.id);
+      if (bs) {
+        bs.fail += dQty;
+        const ch = bs.childrenMap.get(pc);
+        if (ch) {
+          ch.fail += dQty;
+          ch.types.set(tName, (ch.types.get(tName) || 0) + dQty);
+          if (rawCause) {
+            rawCause.split(/[,/]/).map(s => s.trim()).filter(Boolean).forEach(tk => {
+              const grp = normalizeCauseGroup(tk);
+              ch.causes.set(grp, (ch.causes.get(grp) || 0) + 1);
+            });
+          }
+        }
+      }
+      const pd = pbaDetailMap.get(pc);
+      if (pd) {
+        pd.fail += dQty;
+        pd.types.set(tName, (pd.types.get(tName) || 0) + dQty);
+        if (rawCause) {
+          rawCause.split(/[,/]/).map(s => s.trim()).filter(Boolean).forEach(tk => {
+            const grp = normalizeCauseGroup(tk);
+            pd.causes.set(grp, (pd.causes.get(grp) || 0) + 1);
+          });
+        }
+      }
+    });
+
+    const bomList = Array.from(bomStats.values()).map(b => {
+      const inp = b.req + b.fail;
+      const rate = inp > 0 ? (b.fail / inp) * 100 : 0;
+      const children = Array.from(b.childrenMap.values()).map(ch => {
+        const cInp = ch.req + ch.fail;
+        const cRate = cInp > 0 ? (ch.fail / cInp) * 100 : 0;
+        const topType = Array.from(ch.types.entries()).sort((a, c) => c[1] - a[1])[0]?.[0] || '-';
+        const topCause = Array.from(ch.causes.entries()).sort((a, c) => c[1] - a[1])[0]?.[0] || '-';
+        return { ...ch, inp: cInp, rate: cRate, topType, topCause };
+      });
+      return { ...b, inp, rate, children };
+    });
+    const pbaList = Array.from(pbaDetailMap.values()).map(p => {
+      const inp = p.req + p.fail;
+      const rate = inp > 0 ? (p.fail / inp) * 100 : 0;
+      const topType = Array.from(p.types.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
+      const topCause = Array.from(p.causes.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
+      return {
+        ...p,
+        bomLabel: Array.from(p.bomNames).join(', '),
+        inp,
+        rate,
+        topType,
+        topCause
+      };
+    });
+    const totPbaInp = bomList.reduce((s, b) => s + b.inp, 0);
+    const totPbaFail = bomList.reduce((s, b) => s + b.fail, 0);
+    const totPbaRate = totPbaInp > 0 ? (totPbaFail / totPbaInp) * 100 : 0;
+
+    return { bomList, pbaList, totPbaInp, totPbaFail, totPbaRate };
+  }
+
   function renderKpi() {
     const cardsEl = document.getElementById('ncr-kpi-cards');
-    const monEl = document.getElementById('ncr-kpi-monthly');
-    const procEl = document.getElementById('ncr-kpi-process');
-    const causeEl = document.getElementById('ncr-kpi-causes');
-    const pbaEl = document.getElementById('ncr-kpi-pba');
     if (!cardsEl) return;
 
-    // KPI는 연도/공정/검색 필터 기준(월 전체 포함 가능)
+    const tOverallInp = document.getElementById('ncr-target-overall');
+    const tPbaInp = document.getElementById('ncr-target-pba');
+    const pbaSortSel = document.getElementById('ncr-kpi-pba-sort');
+    if (tOverallInp && document.activeElement !== tOverallInp) tOverallInp.value = ncrState.targetOverall.toFixed(2);
+    if (tPbaInp && document.activeElement !== tPbaInp) tPbaInp.value = ncrState.targetPba.toFixed(2);
+    if (pbaSortSel) pbaSortSel.value = ncrState.kpiPbaSort || 'rate';
+
+    const targetOverall = Math.max(0, Number(ncrState.targetOverall) || 0);
+    const targetPba = Math.max(0, Number(ncrState.targetPba) || 0);
+
     const rows = getFilteredRows();
     const totalCases = rows.length;
     const totalDef = rows.reduce((s, r) => s + safeInt(r.defectQty), 0);
     const totalIn = sumUniqueLotInputQty(rows);
+    const overallRateNum = totalIn > 0 ? (totalDef / totalIn) * 100 : 0;
     const doneCases = rows.filter(r => r.done).length;
+    const pendingCases = Math.max(0, totalCases - doneCases);
     const donePct = totalCases > 0 ? ((doneCases / totalCases) * 100).toFixed(1) : '0.0';
-    const defRate = formatDefectRate(totalDef, totalIn);
 
-    cardsEl.innerHTML = `
-      <div class="ncr-kpi-card">
-        <span class="ncr-kpi-label">총 부적합 건수</span>
-        <span class="ncr-kpi-value">${totalCases.toLocaleString()}건</span>
-        <span class="ncr-kpi-sub">${ncrState.yearFilter === 'ALL' ? '전체 연도' : ncrState.yearFilter + '년'} 기준</span>
-      </div>
-      <div class="ncr-kpi-card">
-        <span class="ncr-kpi-label">총 불량수량</span>
-        <span class="ncr-kpi-value" style="color:#dc2626;">${totalDef.toLocaleString()}개</span>
-        <span class="ncr-kpi-sub">총 투입 ${totalIn.toLocaleString()}개 대비</span>
-      </div>
-      <div class="ncr-kpi-card">
-        <span class="ncr-kpi-label">전체 불량률</span>
-        <span class="ncr-kpi-value" style="color:#2563eb;">${defRate}</span>
-        <span class="ncr-kpi-sub">불량수량 / 투입수량</span>
-      </div>
-      <div class="ncr-kpi-card">
-        <span class="ncr-kpi-label">조치 완료율</span>
-        <span class="ncr-kpi-value" style="color:#059669;">${donePct}%</span>
-        <span class="ncr-kpi-sub">완료 ${doneCases}건 / 미완료 ${totalCases - doneCases}건</span>
-      </div>
-    `;
-
-    const renderBars = (el, items, fillCls = '', clickableCause = false) => {
-      if (!el) return;
-      if (items.length === 0) {
-        el.innerHTML = '<div style="font-size:12px; color:#94a3b8; padding:12px 0;">집계할 데이터가 없습니다.</div>';
-        return;
-      }
-      const maxVal = Math.max(1, ...items.map(x => x.val));
-      el.innerHTML = items.map(it => {
-        const pct = Math.max(3, Math.round((it.val / maxVal) * 100));
-        const cls = clickableCause ? 'ncr-bar-row is-clickable' : 'ncr-bar-row';
-        const attr = clickableCause ? `data-cause-kw="${esc(it.label)}" title="클릭 시 해당 원인 내역만 대장에서 조회"` : '';
-        return `
-          <div class="${cls}" ${attr}>
-            <span class="ncr-bar-label" title="${esc(it.label)}">${esc(it.label)}</span>
-            <div class="ncr-bar-track"><div class="ncr-bar-fill ${fillCls}" style="width:${pct}%"></div></div>
-            <span class="ncr-bar-val">${esc(it.display)}</span>
-          </div>
-        `;
-      }).join('');
-    };
-
-    // 월별 추이
-    const monthMap = new Map();
+    // 조치/대책별 건수 (수리 / RMA / 폐기 / 기타)
+    let repairCases = 0;
+    let rmaCases = 0;
+    let scrapCases = 0;
+    let otherActionCases = 0;
     rows.forEach(r => {
-      const m = String(r.month || (r.actualDate || '').slice(5, 7) || '00');
-      if (!monthMap.has(m)) monthMap.set(m, { qty: 0, cases: 0 });
-      const b = monthMap.get(m);
-      b.qty += safeInt(r.defectQty);
-      b.cases += 1;
+      const act = String(r.action || '').trim();
+      if (act.includes('수리')) repairCases++;
+      else if (act.includes('RMA')) rmaCases++;
+      else if (act.includes('폐기')) scrapCases++;
+      else if (r.done || act) otherActionCases++;
     });
-    const monthItems = Array.from(monthMap.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([m, b]) => ({ label: `${Number(m) || m}월`, val: b.qty, display: `${b.qty.toLocaleString()}개 (${b.cases}건)` }));
-    renderBars(monEl, monthItems, '');
 
-    // 공정구분별
-    const procMap = new Map();
-    rows.forEach(r => {
-      const p = String(r.processType || '기타');
-      if (!procMap.has(p)) procMap.set(p, { qty: 0, cases: 0 });
-      const b = procMap.get(p);
-      b.qty += safeInt(r.defectQty);
-      b.cases += 1;
-    });
-    const procItems = Array.from(procMap.entries())
-      .sort((a, b) => b[1].qty - a[1].qty)
-      .map(([p, b]) => ({ label: p, val: b.qty, display: `${b.qty.toLocaleString()}개 (${b.cases}건)` }));
-    renderBars(procEl, procItems, 'is-warn');
+    const yearTarget = ncrState.yearFilter || 'ALL';
+    const monthTarget = ncrState.monthFilter || 'ALL';
+    const procTarget = ncrState.procFilter || 'ALL';
+    const pbaSummary = computePbaKpiSummary(yearTarget, monthTarget, procTarget);
 
-    // 원인 파레토 (콤마 분리 집계)
+    // 대표 원인 그룹 집계 + 주요 품목
     const causeMap = new Map();
     rows.forEach(r => {
       const raw = String(r.cause || '').trim();
       if (!raw) return;
-      raw.split(/[,/]/).map(s => s.trim()).filter(Boolean).forEach(kw => {
-        const prev = causeMap.get(kw) || { cases: 0, qty: 0 };
+      const seenInRow = new Set();
+      raw.split(/[,/]/).map(s => s.trim()).filter(Boolean).forEach(tk => {
+        const grp = normalizeCauseGroup(tk);
+        if (seenInRow.has(grp)) return;
+        seenInRow.add(grp);
+        const prev = causeMap.get(grp) || { cases: 0, qty: 0, items: new Map() };
         prev.cases += 1;
-        prev.qty += safeInt(r.defectQty);
-        causeMap.set(kw, prev);
+        const dq = Math.max(0, safeInt(r.defectQty));
+        prev.qty += dq;
+        const itemLabel = String(r.name || r.code || '').trim();
+        if (itemLabel) prev.items.set(itemLabel, (prev.items.get(itemLabel) || 0) + dq);
+        causeMap.set(grp, prev);
       });
     });
-    const causeItems = Array.from(causeMap.entries())
-      .sort((a, b) => b[1].cases - a[1].cases || b[1].qty - a[1].qty)
-      .slice(0, 12)
-      .map(([kw, b]) => ({ label: kw, val: b.cases, display: `${b.cases}건 (${b.qty}개)` }));
-    renderBars(causeEl, causeItems, 'is-danger', true);
+    const causeSorted = Array.from(causeMap.entries()).sort((a, b) => b[1].cases - a[1].cases || b[1].qty - a[1].qty);
+    const topCause = causeSorted[0];
 
-    // PBA 품목별 & 대책별
-    const pbaMap = new Map();
-    rows.forEach(r => {
-      const pc = String(r.pbaCode || '').trim();
-      if (!pc) return;
-      const prev = pbaMap.get(pc) || { qty: 0, cases: 0 };
-      prev.qty += safeInt(r.defectQty);
-      prev.cases += 1;
-      pbaMap.set(pc, prev);
+    const scopeLabel = document.getElementById('ncr-kpi-scope-label');
+    if (scopeLabel) {
+      const yText = yearTarget === 'ALL' ? '전체 연도' : `${yearTarget}년`;
+      const mText = monthTarget === 'ALL' ? '전체 월' : `${Number(monthTarget)}월`;
+      scopeLabel.textContent = `${yText} · ${mText} 기준 (부적합 ${totalCases}건 / PBA ${pbaSummary.bomList.length}종 모품목)`;
+    }
+
+    const overallOver = targetOverall > 0 && overallRateNum > targetOverall;
+    const pbaOver = targetPba > 0 && pbaSummary.totPbaRate > targetPba;
+
+    cardsEl.innerHTML = `
+      <div class="ncr-kpi-card ncr-kpi-anim">
+        <span class="ncr-kpi-label">총 부적합 건수</span>
+        <span class="ncr-kpi-value">${totalCases.toLocaleString()}건</span>
+        <span class="ncr-kpi-sub">불량수량 ${totalDef.toLocaleString()}개 · 투입 ${totalIn.toLocaleString()}개</span>
+      </div>
+      <div class="ncr-kpi-card ncr-kpi-anim" style="animation-delay:0.04s;">
+        <span class="ncr-kpi-label">전체 불량률 vs 목표</span>
+        <span class="ncr-kpi-value" style="color:${overallOver ? '#dc2626' : '#2563eb'};">${overallRateNum.toFixed(2)}%</span>
+        <span class="ncr-kpi-sub">목표 ${targetOverall.toFixed(2)}% · <strong style="color:${overallOver ? '#dc2626' : '#059669'};">${overallOver ? '초과' : '달성'}</strong></span>
+      </div>
+      <div class="ncr-kpi-card ncr-kpi-anim" style="animation-delay:0.08s;">
+        <span class="ncr-kpi-label">PBA 평균 불량률 (F/R)</span>
+        <span class="ncr-kpi-value" style="color:${pbaOver ? '#dc2626' : '#0284c7'};">${pbaSummary.totPbaRate.toFixed(2)}%</span>
+        <span class="ncr-kpi-sub">FAIL ${pbaSummary.totPbaFail.toLocaleString()} / INPUT ${pbaSummary.totPbaInp.toLocaleString()} (목표 ${targetPba.toFixed(2)}%)</span>
+      </div>
+      <div class="ncr-kpi-card ncr-kpi-anim" style="animation-delay:0.12s;">
+        <span class="ncr-kpi-label">최다 대표 원인</span>
+        <span class="ncr-kpi-value" style="font-size:18px; color:#d97706;">${esc(topCause ? topCause[0] : '-')}</span>
+        <span class="ncr-kpi-sub">${topCause ? `${topCause[1].cases}건 (${topCause[1].qty.toLocaleString()}개)` : '-'}</span>
+      </div>
+      <div class="ncr-kpi-card ncr-kpi-anim" style="animation-delay:0.16s;">
+        <span class="ncr-kpi-label">조치 완료율 &amp; 처리 내역</span>
+        <span class="ncr-kpi-value" style="color:#059669;">${donePct}%</span>
+        <div class="ncr-kpi-progress"><div class="ncr-kpi-progress-fill" style="width:${donePct}%"></div></div>
+        <span class="ncr-kpi-sub">수리 ${repairCases} · RMA ${rmaCases} · 폐기 ${scrapCases}${otherActionCases > 0 ? ` · 기타 ${otherActionCases}` : ''} · 미완료 ${pendingCases}</span>
+      </div>
+    `;
+
+    // View tabs state
+    const activeView = ncrState.kpiView || 'monthly';
+    document.querySelectorAll('#ncr-kpi-view-tabs .ncr-chart-seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.kpiView === activeView);
     });
-    const pbaItems = Array.from(pbaMap.entries())
-      .sort((a, b) => b[1].qty - a[1].qty)
-      .slice(0, 12)
-      .map(([pc, b]) => ({ label: pc, val: b.qty, display: `${b.qty}개 (${b.cases}건)` }));
-    renderBars(pbaEl, pbaItems, 'is-ok');
+    const pbaModesWrap = document.getElementById('ncr-kpi-pba-chart-modes');
+    if (pbaModesWrap) {
+      pbaModesWrap.style.display = activeView === 'pba' ? 'inline-flex' : 'none';
+      const activePbaMode = ncrState.kpiPbaChartType || 'treemap';
+      pbaModesWrap.querySelectorAll('.ncr-chart-seg-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.pbaChart === activePbaMode);
+      });
+    }
+
+    const canvasWrap = document.getElementById('ncr-kpi-canvas-wrap');
+    const treemapWrap = document.getElementById('ncr-kpi-treemap-wrap');
+    const chartBadgeEl = document.getElementById('ncr-kpi-chart-badge');
+    const detailTitleEl = document.getElementById('ncr-kpi-detail-title');
+    const detailSubEl = document.getElementById('ncr-kpi-detail-sub');
+    const detailThead = document.getElementById('ncr-kpi-detail-thead');
+    const detailTbody = document.getElementById('ncr-kpi-detail-tbody');
+
+    destroyKpiChart('main');
+
+    const isDark = document.documentElement.classList.contains('dark-mode');
+    const txtColor = isDark ? '#cbd5e1' : '#475569';
+    const gridColor = isDark ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.22)';
+    const baseAnim = { duration: 600, easing: 'easeOutQuart' };
+
+    if (activeView === 'monthly') {
+      if (canvasWrap) canvasWrap.style.display = 'block';
+      if (treemapWrap) treemapWrap.style.display = 'none';
+      if (chartBadgeEl) chartBadgeEl.textContent = `목표 ${targetOverall.toFixed(2)}% (초과 월 빨강)`;
+
+      const monthBuckets = Array.from({ length: 12 }, () => ({ rows: [], qty: 0, causes: new Map() }));
+      rows.forEach(r => {
+        const mNum = parseInt(r.month || (r.actualDate || '').slice(5, 7) || '0', 10);
+        if (mNum >= 1 && mNum <= 12) {
+          const b = monthBuckets[mNum - 1];
+          b.rows.push(r);
+          b.qty += Math.max(0, safeInt(r.defectQty));
+          const rawC = String(r.cause || '').trim();
+          if (rawC) {
+            rawC.split(/[,/]/).map(s => s.trim()).filter(Boolean).forEach(tk => {
+              const g = normalizeCauseGroup(tk);
+              b.causes.set(g, (b.causes.get(g) || 0) + 1);
+            });
+          }
+        }
+      });
+
+      const mLabels = Array.from({ length: 12 }, (_, i) => `${i + 1}월`);
+      const mQtyData = monthBuckets.map(b => b.qty);
+      const mInpData = monthBuckets.map(b => sumUniqueLotInputQty(b.rows));
+      const mRateData = monthBuckets.map((b, idx) => mInpData[idx] > 0 ? Number(((b.qty / mInpData[idx]) * 100).toFixed(3)) : 0);
+
+      const ctx = document.getElementById('ncr-kpi-main-canvas');
+      if (ctx && typeof root.Chart === 'function') {
+        kpiChartInstances.main = new root.Chart(ctx, {
+          data: {
+            labels: mLabels,
+            datasets: [
+              {
+                type: 'bar',
+                label: '불량수량(개)',
+                data: mQtyData,
+                backgroundColor: mRateData.map(r => (targetOverall > 0 && r > targetOverall ? 'rgba(239,68,68,0.78)' : 'rgba(59,130,246,0.78)')),
+                borderRadius: 5,
+                yAxisID: 'y'
+              },
+              {
+                type: 'line',
+                label: '불량률(%)',
+                data: mRateData,
+                borderColor: '#f59e0b',
+                backgroundColor: '#f59e0b',
+                borderWidth: 2.5,
+                pointRadius: 4,
+                tension: 0.25,
+                yAxisID: 'y1'
+              },
+              {
+                type: 'line',
+                label: `목표(${targetOverall.toFixed(2)}%)`,
+                data: Array(12).fill(targetOverall),
+                borderColor: '#ef4444',
+                borderWidth: 1.6,
+                borderDash: [6, 4],
+                pointRadius: 0,
+                fill: false,
+                yAxisID: 'y1'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: baseAnim,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { labels: { color: txtColor, boxWidth: 12, font: { size: 11.5 } } } },
+            scales: {
+              x: { ticks: { color: txtColor, font: { size: 11 } }, grid: { display: false } },
+              y: { position: 'left', ticks: { color: txtColor, font: { size: 11 } }, grid: { color: gridColor } },
+              y1: { position: 'right', ticks: { color: txtColor, font: { size: 11 }, callback: v => `${v}%` }, grid: { drawOnChartArea: false } }
+            }
+          }
+        });
+      }
+
+      if (detailTitleEl) detailTitleEl.textContent = '월별 불량 상세 집계';
+      if (detailSubEl) detailSubEl.textContent = '1월~12월 투입·불량·목표 달성 현황';
+      if (detailThead) {
+        detailThead.innerHTML = '<tr><th>월</th><th class="num-cell">건수</th><th class="num-cell">투입수량</th><th class="num-cell">불량수량</th><th class="num-cell">불량률(%)</th><th>목표 대비</th><th>최다 대표 원인</th></tr>';
+      }
+      if (detailTbody) {
+        detailTbody.innerHTML = monthBuckets.map((b, i) => {
+          const inp = mInpData[i];
+          const rate = mRateData[i];
+          const over = targetOverall > 0 && rate > targetOverall;
+          const statusBadge = b.rows.length === 0
+            ? '<span style="color:#94a3b8;">-</span>'
+            : (over ? '<span class="ncr-status-pill is-over">초과</span>' : '<span class="ncr-status-pill is-ok">달성</span>');
+          const topC = Array.from(b.causes.entries()).sort((a, c) => c[1] - a[1])[0]?.[0] || '-';
+          return `
+            <tr>
+              <td><strong>${i + 1}월</strong></td>
+              <td class="num-cell">${b.rows.length.toLocaleString()}건</td>
+              <td class="num-cell">${inp.toLocaleString()}</td>
+              <td class="num-cell">${b.qty.toLocaleString()}</td>
+              <td class="num-cell" style="font-weight:700; color:${over ? '#dc2626' : '#2563eb'};">${rate.toFixed(2)}%</td>
+              <td>${statusBadge}</td>
+              <td>${esc(topC)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    } else if (activeView === 'cause') {
+      if (canvasWrap) canvasWrap.style.display = 'block';
+      if (treemapWrap) treemapWrap.style.display = 'none';
+      if (chartBadgeEl) chartBadgeEl.textContent = '막대/행 클릭 시 대장 필터링';
+
+      const paretoLabels = causeSorted.map(e => e[0]);
+      const paretoCases = causeSorted.map(e => e[1].cases);
+      const totalCauseCases = Math.max(1, paretoCases.reduce((a, c) => a + c, 0));
+      let accCases = 0;
+      const paretoCumPct = paretoCases.map(c => {
+        accCases += c;
+        return Number(((accCases / totalCauseCases) * 100).toFixed(1));
+      });
+
+      const ctx = document.getElementById('ncr-kpi-main-canvas');
+      if (ctx && typeof root.Chart === 'function') {
+        kpiChartInstances.main = new root.Chart(ctx, {
+          data: {
+            labels: paretoLabels,
+            datasets: [
+              {
+                type: 'bar',
+                label: '발생 건수',
+                data: paretoCases,
+                backgroundColor: 'rgba(239,68,68,0.80)',
+                borderRadius: 5,
+                yAxisID: 'y'
+              },
+              {
+                type: 'line',
+                label: '누적비율(%)',
+                data: paretoCumPct,
+                borderColor: '#2563eb',
+                backgroundColor: '#2563eb',
+                borderWidth: 2.5,
+                pointRadius: 4,
+                tension: 0.2,
+                yAxisID: 'y1'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: baseAnim,
+            onClick: (_, elements) => {
+              if (!elements || elements.length === 0) return;
+              const grpName = paretoLabels[elements[0].index];
+              const kw = getCauseGroupSearchKeyword(grpName);
+              ncrState.searchQuery = kw;
+              const inp = document.getElementById('ncr-search-input');
+              if (inp) inp.value = kw;
+              ncrState.subtab = 'ledger';
+              try { localStorage.setItem(LS_KEYS.SUBTAB, 'ledger'); } catch (err) { /* ignore */ }
+              renderAll();
+            },
+            plugins: {
+              legend: { labels: { color: txtColor, boxWidth: 12, font: { size: 11.5 } } },
+              tooltip: {
+                callbacks: {
+                  afterLabel: (c) => c.datasetIndex === 0 ? `불량수량: ${(causeSorted[c.dataIndex]?.[1]?.qty || 0).toLocaleString()}개 (클릭 시 대장 필터)` : ''
+                }
+              }
+            },
+            scales: {
+              x: { ticks: { color: txtColor, font: { size: 11 } }, grid: { display: false } },
+              y: { position: 'left', ticks: { color: txtColor, font: { size: 11 } }, grid: { color: gridColor } },
+              y1: { position: 'right', min: 0, max: 100, ticks: { color: txtColor, font: { size: 11 }, callback: v => `${v}%` }, grid: { drawOnChartArea: false } }
+            }
+          }
+        });
+      }
+
+      if (detailTitleEl) detailTitleEl.textContent = '대표 원인별 상세 집계 (행 클릭 시 대장 필터)';
+      if (detailSubEl) detailSubEl.textContent = '유사 표기를 대표 원인으로 통합 집계한 내역입니다.';
+      if (detailThead) {
+        detailThead.innerHTML = '<tr><th>순위</th><th>대표 원인</th><th class="num-cell">발생 건수</th><th class="num-cell">불량수량</th><th class="num-cell">점유율(%)</th><th class="num-cell">누적비율(%)</th><th>주요 발생 품목</th></tr>';
+      }
+      if (detailTbody) {
+        if (causeSorted.length === 0) {
+          detailTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:#94a3b8;">집계할 원인 데이터가 없습니다.</td></tr>';
+        } else {
+          detailTbody.innerHTML = causeSorted.map(([grp, info], idx) => {
+            const share = ((info.cases / totalCauseCases) * 100).toFixed(1);
+            const cum = paretoCumPct[idx].toFixed(1);
+            const topItems = Array.from(info.items.entries()).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => `${x[0]}(${x[1]})`).join(', ') || '-';
+            return `
+              <tr class="ncr-kpi-click-row" data-cause-grp="${esc(grp)}" title="클릭 시 해당 원인 내역만 대장에서 조회">
+                <td>${idx + 1}</td>
+                <td><strong>${esc(grp)}</strong></td>
+                <td class="num-cell">${info.cases.toLocaleString()}건</td>
+                <td class="num-cell">${info.qty.toLocaleString()}개</td>
+                <td class="num-cell">${share}%</td>
+                <td class="num-cell" style="font-weight:700; color:#2563eb;">${cum}%</td>
+                <td>${esc(topItems)}</td>
+              </tr>
+            `;
+          }).join('');
+        }
+      }
+    } else {
+      // 'pba' -> Treemap / Bar / Bubble + 모품목·자품목 상세 그리드
+      const pbaMode = ncrState.kpiPbaChartType || 'treemap';
+      const sortMode = ncrState.kpiPbaSort || 'rate';
+      if (chartBadgeEl) chartBadgeEl.textContent = `목표 ${targetPba.toFixed(2)}% · 클릭 시 대장 필터`;
+
+      const activeBoms = pbaSummary.bomList
+        .filter(b => b.fail > 0 || b.inp > 0)
+        .sort((a, b) => b.fail - a.fail || b.rate - a.rate);
+
+      const allChildren = [];
+      activeBoms.forEach(b => {
+        b.children.forEach(ch => {
+          if (ch.fail > 0 || ch.inp > 0) allChildren.push(ch);
+        });
+      });
+      allChildren.sort((a, b) => sortMode === 'qty'
+        ? (b.fail - a.fail || b.rate - a.rate)
+        : (b.rate - a.rate || b.fail - a.fail));
+
+      if (pbaMode === 'treemap') {
+        if (canvasWrap) canvasWrap.style.display = 'none';
+        if (treemapWrap) treemapWrap.style.display = 'block';
+        if (treemapWrap) {
+          const bomsWithFail = activeBoms.filter(b => b.fail > 0);
+          if (bomsWithFail.length === 0) {
+            treemapWrap.innerHTML = '<div style="text-align:center; padding:60px 20px; color:#94a3b8; font-size:13px;">집계된 PBA 불량 데이터가 없습니다.</div>';
+          } else {
+            treemapWrap.innerHTML = `<div class="ncr-treemap-grid">${bomsWithFail.map(b => {
+              const failChildren = b.children
+                .filter(ch => ch.fail > 0)
+                .sort((a, c) => c.fail - a.fail || c.rate - a.rate);
+              const tilesHtml = failChildren.map(ch => {
+                const lvl = (targetPba > 0 && ch.rate > targetPba) ? 'is-danger' : (targetPba > 0 && ch.rate > targetPba * 0.5 ? 'is-warn' : 'is-normal');
+                const weight = Math.max(1, ch.fail);
+                return `
+                  <button type="button" class="ncr-treemap-tile ${lvl}" style="flex-grow:${weight}; flex-basis:${Math.min(130, 62 + weight * 6)}px;" data-pba-code="${esc(ch.pbaCode)}" title="${esc(b.name)} | ${esc(ch.pbaCode)} ${esc(ch.pbaName || '')}&#10;FAIL ${ch.fail}개 / INPUT ${ch.inp.toLocaleString()}개 (F/R ${ch.rate.toFixed(2)}%)&#10;주요 유형: ${esc(ch.topType)} · 대표 원인: ${esc(ch.topCause)}">
+                    <span class="ncr-tm-top"><span class="ncr-tm-code">${esc(ch.pbaCode)}</span><span class="ncr-tm-stat">${ch.fail}개(${ch.rate.toFixed(1)}%)</span></span>
+                    <span class="ncr-tm-name">${esc(ch.pbaName || ch.pbaSpec || '')}</span>
+                  </button>
+                `;
+              }).join('');
+              const grpWeight = Math.max(1, b.fail);
+              return `
+                <div class="ncr-treemap-group" style="flex-grow:${grpWeight}; flex-basis:${Math.min(260, 145 + grpWeight * 6)}px;">
+                  <div class="ncr-treemap-group-head">
+                    <strong>${esc(b.name)}</strong>
+                    <span>${b.fail}개 (${b.rate.toFixed(2)}%)</span>
+                  </div>
+                  <div class="ncr-treemap-tiles">${tilesHtml}</div>
+                </div>
+              `;
+            }).join('')}</div>`;
+          }
+        }
+      } else if (pbaMode === 'bar') {
+        if (canvasWrap) canvasWrap.style.display = 'block';
+        if (treemapWrap) treemapWrap.style.display = 'none';
+        const topList = allChildren.filter(c => c.fail > 0).slice(0, 10);
+        const ctx = document.getElementById('ncr-kpi-main-canvas');
+        if (ctx && typeof root.Chart === 'function') {
+          kpiChartInstances.main = new root.Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: topList.map(p => `[${p.bomName.replace(/R형 수신기 - |P형 수신기 - |소방전원공급장치 /g, '')}] ${p.pbaCode} ${p.pbaName || ''}`),
+              datasets: [{
+                label: sortMode === 'qty' ? '불량수량(개)' : '불량률 F/R (%)',
+                data: topList.map(p => sortMode === 'qty' ? p.fail : Number(p.rate.toFixed(2))),
+                backgroundColor: topList.map(p => (targetPba > 0 && p.rate > targetPba ? 'rgba(239,68,68,0.82)' : 'rgba(14,165,233,0.82)')),
+                borderRadius: 4
+              }]
+            },
+            options: {
+              indexAxis: 'y',
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: baseAnim,
+              onClick: (_, elements) => {
+                if (!elements || elements.length === 0) return;
+                const p = topList[elements[0].index];
+                if (!p) return;
+                ncrState.searchQuery = p.pbaCode;
+                const inp = document.getElementById('ncr-search-input');
+                if (inp) inp.value = p.pbaCode;
+                ncrState.subtab = 'ledger';
+                try { localStorage.setItem(LS_KEYS.SUBTAB, 'ledger'); } catch (err) { /* ignore */ }
+                renderAll();
+              },
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  callbacks: {
+                    label: (c) => {
+                      const p = topList[c.dataIndex];
+                      return `FAIL ${p.fail}개 / INPUT ${p.inp.toLocaleString()}개 (F/R ${p.rate.toFixed(2)}%)`;
+                    },
+                    afterLabel: (c) => {
+                      const p = topList[c.dataIndex];
+                      return [`모품목: ${p.bomName}`, `주요 유형: ${p.topType} · 대표 원인: ${p.topCause}`];
+                    }
+                  }
+                }
+              },
+              scales: {
+                x: { ticks: { color: txtColor, font: { size: 11 }, callback: v => sortMode === 'qty' ? `${v}개` : `${v}%` }, grid: { color: gridColor } },
+                y: { ticks: { color: txtColor, font: { size: 11 } }, grid: { display: false } }
+              }
+            }
+          });
+        }
+      } else {
+        // 'bubble' -> 투입수량(X) vs 불량률(Y) vs 불량수량(R)
+        if (canvasWrap) canvasWrap.style.display = 'block';
+        if (treemapWrap) treemapWrap.style.display = 'none';
+        const failList = allChildren.filter(c => c.fail > 0);
+        const maxFail = Math.max(1, ...failList.map(c => c.fail));
+        const ctx = document.getElementById('ncr-kpi-main-canvas');
+        if (ctx && typeof root.Chart === 'function') {
+          kpiChartInstances.main = new root.Chart(ctx, {
+            type: 'bubble',
+            data: {
+              datasets: [{
+                label: 'PBA (크기: 불량수량)',
+                data: failList.map(p => ({
+                  x: p.inp,
+                  y: Number(p.rate.toFixed(2)),
+                  r: Math.max(6, Math.min(24, 5 + Math.sqrt(p.fail / maxFail) * 19)),
+                  _pba: p
+                })),
+                backgroundColor: failList.map(p => (targetPba > 0 && p.rate > targetPba ? 'rgba(239,68,68,0.72)' : 'rgba(14,165,233,0.72)')),
+                borderColor: failList.map(p => (targetPba > 0 && p.rate > targetPba ? '#dc2626' : '#0284c7')),
+                borderWidth: 1.5
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: baseAnim,
+              onClick: (_, elements) => {
+                if (!elements || elements.length === 0) return;
+                const p = failList[elements[0].index];
+                if (!p) return;
+                ncrState.searchQuery = p.pbaCode;
+                const inp = document.getElementById('ncr-search-input');
+                if (inp) inp.value = p.pbaCode;
+                ncrState.subtab = 'ledger';
+                try { localStorage.setItem(LS_KEYS.SUBTAB, 'ledger'); } catch (err) { /* ignore */ }
+                renderAll();
+              },
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  callbacks: {
+                    label: (c) => {
+                      const p = c.raw._pba;
+                      return `[${p.bomName}] ${p.pbaCode} ${p.pbaName || ''}`;
+                    },
+                    afterLabel: (c) => {
+                      const p = c.raw._pba;
+                      return [`INPUT ${p.inp.toLocaleString()} / FAIL ${p.fail}개 (F/R ${p.rate.toFixed(2)}%)`, `주요 유형: ${p.topType} · 대표 원인: ${p.topCause}`];
+                    }
+                  }
+                }
+              },
+              scales: {
+                x: { title: { display: true, text: '투입수량 (INPUT)', color: txtColor, font: { size: 11 } }, ticks: { color: txtColor, font: { size: 11 } }, grid: { color: gridColor } },
+                y: { title: { display: true, text: '불량률 F/R (%)', color: txtColor, font: { size: 11 } }, ticks: { color: txtColor, font: { size: 11 }, callback: v => `${v}%` }, grid: { color: gridColor } }
+              }
+            }
+          });
+        }
+      }
+
+      if (detailTitleEl) detailTitleEl.textContent = '모품목·자품목 PBA 상세 집계 (행 클릭 시 대장 필터)';
+      if (detailSubEl) detailSubEl.textContent = `총 ${allChildren.length}종 PBA (${sortMode === 'qty' ? '불량수량 순' : '불량률 F/R 순'})`;
+      if (detailThead) {
+        detailThead.innerHTML = '<tr><th>순위</th><th>모품목</th><th>PBA 코드</th><th>품명</th><th class="num-cell">INPUT</th><th class="num-cell">FAIL</th><th class="num-cell">F/R(%)</th><th>목표 대비</th><th>주요 유형</th><th>대표 원인</th></tr>';
+      }
+      if (detailTbody) {
+        if (allChildren.length === 0) {
+          detailTbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:24px; color:#94a3b8;">집계할 PBA 데이터가 없습니다.</td></tr>';
+        } else {
+          detailTbody.innerHTML = allChildren.map((ch, idx) => {
+            const over = targetPba > 0 && ch.rate > targetPba;
+            const statusBadge = ch.fail === 0
+              ? '<span style="color:#94a3b8;">양호</span>'
+              : (over ? '<span class="ncr-status-pill is-over">초과</span>' : '<span class="ncr-status-pill is-ok">달성</span>');
+            return `
+              <tr class="ncr-kpi-click-row" data-pba-code="${esc(ch.pbaCode)}" title="클릭 시 해당 PBA 내역만 대장에서 조회">
+                <td>${idx + 1}</td>
+                <td>${esc(ch.bomName)}</td>
+                <td><code>${esc(ch.pbaCode)}</code></td>
+                <td><strong>${esc(ch.pbaName || ch.pbaSpec || '-')}</strong></td>
+                <td class="num-cell">${ch.inp.toLocaleString()}</td>
+                <td class="num-cell" style="font-weight:700; color:${ch.fail > 0 ? '#dc2626' : '#64748b'};">${ch.fail.toLocaleString()}</td>
+                <td class="num-cell" style="font-weight:700; color:${over ? '#dc2626' : '#2563eb'};">${ch.rate.toFixed(2)}%</td>
+                <td>${statusBadge}</td>
+                <td>${esc(ch.topType)}</td>
+                <td>${esc(ch.topCause)}</td>
+              </tr>
+            `;
+          }).join('');
+        }
+      }
+    }
+  }
+
+  function parseErpDateYMD(val) {
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return `${val.getFullYear()}-${String(val.getMonth() + 1).padStart(2, '0')}-${String(val.getDate()).padStart(2, '0')}`;
+    }
+    if (typeof val === 'number' && Number.isFinite(val) && val > 30000 && val < 70000) {
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.round(val) * 86400000);
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    }
+    const s = String(val ?? '').trim();
+    if (!s) return '';
+    const num = Number(s);
+    if (/^\d{5}(\.\d+)?$/.test(s) && num > 30000 && num < 70000) {
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.round(num) * 86400000);
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    }
+    const m = s.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    const m8 = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m8) return `${m8[1]}-${m8[2]}-${m8[3]}`;
+    return '';
+  }
+
+  function parseErpQty(val) {
+    if (typeof val === 'number' && Number.isFinite(val)) return Math.round(val);
+    const cleaned = String(val ?? '').replace(/[,\s]/g, '');
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? Math.round(n) : 0;
+  }
+
+  function resolveBomForPba(candidateBoms, matchText) {
+    if (!candidateBoms || candidateBoms.length === 0) return null;
+    if (candidateBoms.length === 1) return candidateBoms[0];
+    const upper = String(matchText || '').toUpperCase();
+    if (upper) {
+      const hit = candidateBoms.find(b => {
+        const kws = Array.isArray(b.matchKeywords) ? b.matchKeywords : [];
+        if (kws.some(kw => { const k = String(kw || '').trim().toUpperCase(); return k && upper.includes(k); })) return true;
+        const bc = String(b.code || '').trim().toUpperCase();
+        if (bc && upper.includes(bc)) return true;
+        return false;
+      });
+      if (hit) return hit;
+    }
+    return candidateBoms[0];
+  }
+
+  async function handleErpExcelUpload(file) {
+    if (!file) return;
+    if (!root.XLSXEngine || typeof root.XLSXEngine.parseSpreadsheetFile !== 'function') {
+      alert('엑셀 파싱 엔진(XLSXEngine)이 로드되지 않았습니다.');
+      return;
+    }
+    const parsed = await root.XLSXEngine.parseSpreadsheetFile(file);
+    const sheetList = parsed?.sheets && Object.keys(parsed.sheets).length > 0
+      ? Object.values(parsed.sheets)
+      : [parsed?.data || []];
+
+    let orderAdded = 0;
+    let orderUpdated = 0;
+    let matAdded = 0;
+    let matUpdated = 0;
+
+    const matMap = new Map();
+    (ncrState.erpMats || []).forEach(m => {
+      if (m && m.k) matMap.set(m.k, m);
+    });
+
+    sheetList.forEach(rows => {
+      if (!Array.isArray(rows) || rows.length < 2) return;
+      let headerIdx = -1;
+      let hdr = [];
+      for (let r = 0; r < Math.min(rows.length, 15); r++) {
+        const cand = (rows[r] || []).map(c => String(c ?? '').replace(/[\s\r\n]+/g, ''));
+        if (cand.includes('제조오더번호')) {
+          headerIdx = r;
+          hdr = cand;
+          break;
+        }
+      }
+      if (headerIdx < 0) return;
+
+      const colIdx = (names) => hdr.findIndex(h => names.includes(h));
+      const isMatSheet = colIdx(['부품', '부품코드', '자품목', '자품목코드']) >= 0 && colIdx(['필요량', '소요량']) >= 0;
+      const isOrderSheet = colIdx(['품목', '품목코드', '제품코드']) >= 0;
+
+      if (isMatSheet) {
+        const idxDate = colIdx(['필요일', '소요일', '일자']);
+        const idxOrder = colIdx(['제조오더번호']);
+        const idxPart = colIdx(['부품', '부품코드', '자품목', '자품목코드']);
+        const idxPartName = colIdx(['부품명', '자품목명', '품명']);
+        const idxQty = colIdx(['필요량', '소요량']);
+        const idxTarget = colIdx(['대상', '현장명', '품목명']);
+
+        const registeredPbaSet = new Set();
+        (ncrState.boms || []).forEach(b => {
+          (b.pbas || []).forEach(p => {
+            const pc = String(p.pbaCode || '').trim().toUpperCase();
+            if (pc) registeredPbaSet.add(pc);
+          });
+        });
+
+        for (let r = headerIdx + 1; r < rows.length; r++) {
+          const row = rows[r];
+          if (!Array.isArray(row)) continue;
+          const orderNo = idxOrder >= 0 ? String(row[idxOrder] ?? '').trim() : '';
+          const partCode = idxPart >= 0 ? String(row[idxPart] ?? '').trim().toUpperCase() : '';
+          const partName = idxPartName >= 0 ? String(row[idxPartName] ?? '').trim() : '';
+          const reqQty = idxQty >= 0 ? parseErpQty(row[idxQty]) : 0;
+          if (!orderNo || !partCode || reqQty <= 0) continue;
+
+          // 일반 자재(저항/박스/하네스 등)는 제외하고 등록된 PBA 또는 PCB/9xx- 코드만 저장해 용량 초과 방지
+          const isPbaCandidate = registeredPbaSet.has(partCode) || /^9\d{2}-/i.test(partCode) || /PCB|PBA/i.test(partName);
+          if (!isPbaCandidate) continue;
+
+          let ymd = idxDate >= 0 ? parseErpDateYMD(row[idxDate]) : '';
+          if (!ymd && ncrState.erpOrders[orderNo]?.completeDate) {
+            ymd = ncrState.erpOrders[orderNo].completeDate;
+          }
+          const y = ymd ? ymd.slice(0, 4) : String(ncrState.yearFilter !== 'ALL' ? ncrState.yearFilter : new Date().getFullYear());
+          const m = ymd ? ymd.slice(5, 7) : '01';
+          const target = idxTarget >= 0 ? String(row[idxTarget] ?? '').trim() : '';
+          const key = `${orderNo}__${partCode}`;
+          const rec = { k: key, y, m, o: orderNo, c: partCode, q: reqQty, t: target };
+          if (matMap.has(key)) matUpdated++;
+          else matAdded++;
+          matMap.set(key, rec);
+        }
+      } else if (isOrderSheet) {
+        const idxOrder = colIdx(['제조오더번호']);
+        const idxSite = colIdx(['현장명']);
+        const idxItem = colIdx(['품목', '품목코드', '제품코드']);
+        const idxName = colIdx(['품목명', '제품명']);
+        const idxComp = colIdx(['실완료일', '완료예정', '실착수일', '착수예정']);
+
+        for (let r = headerIdx + 1; r < rows.length; r++) {
+          const row = rows[r];
+          if (!Array.isArray(row)) continue;
+          const orderNo = idxOrder >= 0 ? String(row[idxOrder] ?? '').trim() : '';
+          const itemCode = idxItem >= 0 ? String(row[idxItem] ?? '').trim() : '';
+          if (!orderNo || !itemCode) continue;
+          const itemName = idxName >= 0 ? String(row[idxName] ?? '').trim() : '';
+          const site = idxSite >= 0 ? String(row[idxSite] ?? '').trim() : '';
+          const completeDate = idxComp >= 0 ? parseErpDateYMD(row[idxComp]) : '';
+          if (ncrState.erpOrders[orderNo]) orderUpdated++;
+          else orderAdded++;
+          ncrState.erpOrders[orderNo] = {
+            itemCode,
+            itemName: `${itemName} ${site}`.trim(),
+            completeDate
+          };
+        }
+      }
+    });
+
+    ncrState.erpMats = Array.from(matMap.values());
+    if (orderAdded + orderUpdated + matAdded + matUpdated === 0) {
+      alert('유효한 ERP 제조오더 또는 소요자재 데이터를 찾지 못했습니다. 엑셀 헤더(제조오더번호, 품목/부품, 필요량)를 확인해 주세요.');
+      return;
+    }
+
+    await saveToDb(false);
+    renderBom();
+    const parts = [];
+    if (orderAdded + orderUpdated > 0) parts.push(`제조오더 신규 ${orderAdded}건·갱신 ${orderUpdated}건`);
+    if (matAdded + matUpdated > 0) parts.push(`소요자재 신규 ${matAdded}건·갱신 ${matUpdated}건`);
+    if (typeof root.showToast === 'function') {
+      root.showToast(`ERP 반영 완료 (${parts.join(', ')})`);
+    }
   }
 
   function renderBom() {
-    const grid = document.getElementById('ncr-bom-grid');
-    if (!grid) return;
+    const thead = document.getElementById('ncr-pba-analysis-thead');
+    const tbody = document.getElementById('ncr-pba-analysis-tbody');
+    const statusEl = document.getElementById('ncr-pba-erp-status');
+    const toggleBtn = document.getElementById('btn-ncr-pba-toggle-all');
+    if (!thead || !tbody) return;
+
+    const yearTarget = ncrState.yearFilter || 'ALL';
+    const monthTarget = ncrState.monthFilter || 'ALL';
+    const procTarget = ncrState.procFilter || 'ALL';
+    const searchQ = String(ncrState.searchQuery || '').trim().toLowerCase();
+    const visibleMonths = (monthTarget !== 'ALL' && /^\d{2}$/.test(monthTarget))
+      ? [Math.max(0, Math.min(11, parseInt(monthTarget, 10) - 1))]
+      : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+    const allBoms = Array.isArray(ncrState.boms) ? ncrState.boms : [];
+    const totalPbaCount = allBoms.reduce((acc, b) => acc + ((b.pbas || []).length), 0);
+
+    if (toggleBtn) {
+      const allCollapsed = allBoms.length > 0 && allBoms.every(b => ncrState.pbaCollapsedGroups.has(b.id));
+      toggleBtn.textContent = allCollapsed ? '전체 펼치기' : '전체 접기';
+    }
+
+    const monthHeaders = visibleMonths.map(i => `<th colspan="3" class="ncr-pba-m-head">${i + 1}월</th>`).join('');
+    const subHeaders = visibleMonths.map(() => '<th>INPUT</th><th>FAIL</th><th>F/R</th>').join('');
+    const totHeadLabel = visibleMonths.length === 1 ? `${visibleMonths[0] + 1}월 계` : '총 계';
+    thead.innerHTML = `
+      <tr class="header-row-primary">
+        <th rowspan="2" class="ncr-pba-sticky-col ncr-pba-col-code">품목코드</th>
+        <th rowspan="2" class="ncr-pba-sticky-col ncr-pba-col-name">모품목 / PBA명</th>
+        <th colspan="3" class="ncr-pba-total-head">${totHeadLabel}</th>
+        ${monthHeaders}
+      </tr>
+      <tr class="header-row-secondary">
+        <th class="ncr-pba-total-sub">총투입수</th>
+        <th class="ncr-pba-total-sub">총불량수</th>
+        <th class="ncr-pba-total-sub">총불량률</th>
+        ${subHeaders}
+      </tr>
+    `;
+
+    // Build lookup: pbaCode -> [bom, ...]
+    const pbaToBoms = new Map();
+    const groupMap = new Map();
+    allBoms.forEach(b => {
+      const pbaMap = new Map();
+      (b.pbas || []).forEach(p => {
+        const pc = String(p.pbaCode || '').trim().toUpperCase();
+        if (!pc) return;
+        if (!pbaToBoms.has(pc)) pbaToBoms.set(pc, []);
+        pbaToBoms.get(pc).push(b);
+        if (!pbaMap.has(pc)) {
+          pbaMap.set(pc, {
+            pbaCode: String(p.pbaCode || '').trim(),
+            pbaName: String(p.pbaName || '').trim(),
+            pbaSpec: String(p.pbaSpec || '').trim(),
+            req: new Array(12).fill(0),
+            fail: new Array(12).fill(0)
+          });
+        }
+      });
+      groupMap.set(b.id, { bom: b, pbas: pbaMap });
+    });
+
+    // Build site -> product lookup from 검정현황 (certSavedRows) so shared PBAs resolve even without ERP 제조오더
+    const certRows = getCertSavedRows();
+    const certSiteMap = new Map();
+    certRows.forEach(c => {
+      if (!c) return;
+      const site = String(c.site || '').trim().toUpperCase();
+      if (!site || site.length < 2) return;
+      const info = `${c.code || ''} ${c.name || ''} ${c.spec || ''}`.trim();
+      if (info && !certSiteMap.has(site)) certSiteMap.set(site, info);
+    });
+    const findCertInfoByTarget = (targetText) => {
+      const t = String(targetText || '').trim().toUpperCase();
+      if (!t || t.length < 2) return '';
+      if (certSiteMap.has(t)) return certSiteMap.get(t);
+      for (const [site, info] of certSiteMap.entries()) {
+        if (t.includes(site) || site.includes(t)) return info;
+      }
+      return '';
+    };
+
+    // Aggregate ERP 소요자재 (only registered PBA codes)
+    (ncrState.erpMats || []).forEach(mat => {
+      if (!mat || !mat.c) return;
+      if (yearTarget !== 'ALL' && String(mat.y || '') !== yearTarget) return;
+      const pc = String(mat.c).trim().toUpperCase();
+      const candidates = pbaToBoms.get(pc);
+      if (!candidates || candidates.length === 0) return;
+
+      const order = ncrState.erpOrders[mat.o];
+      const certInfo = (!order && candidates.length > 1) ? findCertInfoByTarget(mat.t) : '';
+      const matchText = `${order?.itemCode || ''} ${order?.itemName || ''} ${mat.t || ''} ${certInfo}`;
+      const targetBom = resolveBomForPba(candidates, matchText);
+      if (!targetBom) return;
+
+      const mIdx = Math.max(0, Math.min(11, (parseInt(mat.m, 10) || 1) - 1));
+      const pbaEntry = groupMap.get(targetBom.id)?.pbas.get(pc);
+      if (pbaEntry) pbaEntry.req[mIdx] += (Number(mat.q) || 0);
+    });
+
+    // Aggregate 부적합관리대장 FAIL (only registered PBA codes)
+    let yearNcrCount = 0;
+    let matchedFailCount = 0;
+    (ncrState.rows || []).forEach(row => {
+      if (!row) return;
+      const rYear = String(row.year || (row.actualDate || '').slice(0, 4) || (row.yearMonth || '').slice(0, 4) || '').trim();
+      if (yearTarget !== 'ALL' && rYear !== yearTarget) return;
+      if (procTarget !== 'ALL' && String(row.processType || '').trim() !== procTarget) return;
+      yearNcrCount++;
+      const pc = String(row.pbaCode || '').trim().toUpperCase();
+      if (!pc) return;
+      const candidates = pbaToBoms.get(pc);
+      if (!candidates || candidates.length === 0) return;
+
+      const matchText = `${row.code || ''} ${row.name || ''} ${row.spec || ''}`;
+      const targetBom = resolveBomForPba(candidates, matchText);
+      if (!targetBom) return;
+
+      const mNum = parseInt(row.month || (row.actualDate || '').slice(5, 7) || '1', 10);
+      const mIdx = Math.max(0, Math.min(11, (Number.isFinite(mNum) ? mNum : 1) - 1));
+      const pbaEntry = groupMap.get(targetBom.id)?.pbas.get(pc);
+      if (pbaEntry) {
+        pbaEntry.fail[mIdx] += Math.max(0, safeInt(row.defectQty));
+        matchedFailCount++;
+      }
+    });
+
+    if (statusEl) {
+      const orderCount = Object.keys(ncrState.erpOrders || {}).length;
+      const matCount = (ncrState.erpMats || []).length;
+      const yLabel = yearTarget === 'ALL' ? '전체 연도' : `${yearTarget}년`;
+      statusEl.innerHTML = `
+        <span>기준: <strong>${esc(yLabel)}${visibleMonths.length === 1 ? ` ${visibleMonths[0] + 1}월` : ''}</strong></span>
+        <span>·</span>
+        <span>등록 BOM: <strong>${allBoms.length}개 모품목 / ${totalPbaCount}종 PBA</strong></span>
+        <span>·</span>
+        <span>부적합대장: <strong>${yearNcrCount.toLocaleString()}건</strong> (PBA 매칭 <strong>${matchedFailCount.toLocaleString()}건</strong>)</span>
+        <span>·</span>
+        <span>ERP 제조오더: <strong>${orderCount.toLocaleString()}건</strong></span>
+        <span>·</span>
+        <span>ERP 소요자재: <strong>${matCount.toLocaleString()}건</strong></span>
+        ${(orderCount > 0 || matCount > 0) ? '<button type="button" class="btn btn-xs btn-outline text-danger" id="btn-ncr-erp-clear" style="margin-left:auto;">ERP 초기화</button>' : ''}
+      `;
+    }
+
+    const fmtNum = (n) => (n > 0 ? n.toLocaleString() : '0');
+    const fmtRate = (fail, inp) => (inp > 0 && fail > 0 ? ((fail / inp) * 100).toFixed(2) + '%' : '0.00%');
+
+    const grandInp = new Array(12).fill(0);
+    const grandFail = new Array(12).fill(0);
+    const groupRowsData = [];
+
+    allBoms.forEach(b => {
+      const grp = groupMap.get(b.id);
+      const parentMatch = !searchQ || `${b.code || ''} ${b.name || ''} ${(b.matchKeywords || []).join(' ')}`.toLowerCase().includes(searchQ);
+      const grpInp = new Array(12).fill(0);
+      const grpFail = new Array(12).fill(0);
+      const children = [];
+
+      grp.pbas.forEach(entry => {
+        const childMatch = !searchQ || `${entry.pbaCode} ${entry.pbaName || ''} ${entry.pbaSpec}`.toLowerCase().includes(searchQ);
+        if (!parentMatch && !childMatch) return;
+
+        let totInp = 0;
+        let totFail = 0;
+        const mCells = [];
+        for (let i = 0; i < 12; i++) {
+          const f = entry.fail[i];
+          const inp = entry.req[i] + f;
+          if (visibleMonths.includes(i)) {
+            totInp += inp;
+            totFail += f;
+            grpInp[i] += inp;
+            grpFail[i] += f;
+            grandInp[i] += inp;
+            grandFail[i] += f;
+          }
+          mCells.push({ inp, fail: f });
+        }
+        children.push({ ...entry, totInp, totFail, mCells });
+      });
+
+      if (searchQ && !parentMatch && children.length === 0) return;
+
+      const grpTotInp = visibleMonths.reduce((a, i) => a + grpInp[i], 0);
+      const grpTotFail = visibleMonths.reduce((a, i) => a + grpFail[i], 0);
+      groupRowsData.push({ bom: b, grpInp, grpFail, grpTotInp, grpTotFail, children });
+    });
+
+    const grandTotInp = visibleMonths.reduce((a, i) => a + grandInp[i], 0);
+    const grandTotFail = visibleMonths.reduce((a, i) => a + grandFail[i], 0);
+
+    const renderMetricCells = (inpArr, failArr, totInp, totFail, isTotalRow = false) => {
+      const totFr = fmtRate(totFail, totInp);
+      const totFailCls = totFail > 0 ? ' is-has-fail' : '';
+      let html = `
+        <td class="num-cell ncr-pba-tot-col">${fmtNum(totInp)}</td>
+        <td class="num-cell ncr-pba-tot-col${totFailCls}">${fmtNum(totFail)}</td>
+        <td class="num-cell ncr-pba-tot-col${totFailCls}">${totFr}</td>
+      `;
+      visibleMonths.forEach(i => {
+        const inp = inpArr[i];
+        const f = failArr[i];
+        const fr = fmtRate(f, inp);
+        const failCls = f > 0 ? ' is-has-fail' : '';
+        const dimCls = (!isTotalRow && inp === 0 && f === 0) ? ' is-zero' : '';
+        html += `
+          <td class="num-cell${dimCls}">${fmtNum(inp)}</td>
+          <td class="num-cell${failCls}${dimCls}">${fmtNum(f)}</td>
+          <td class="num-cell${failCls}${dimCls}">${fr}</td>
+        `;
+      });
+      return html;
+    };
+
+    if (allBoms.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="41" style="text-align:center; padding:32px; color:#94a3b8;">등록된 PCB BOM이 없습니다. 우측 상단 <strong>PCB BOM 관리</strong> 버튼에서 모품목(폴더)과 자품목(PBA)을 추가하세요.</td></tr>';
+      return;
+    }
+
+    if (groupRowsData.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="${5 + visibleMonths.length * 3}" style="text-align:center; padding:32px; color:#94a3b8;">검색 조건(<strong>${esc(ncrState.searchQuery)}</strong>)에 일치하는 모품목 또는 자품목(PBA)이 없습니다.</td></tr>`;
+      return;
+    }
+
+    const rowsHtml = [];
+    // Grand Total Row
+    rowsHtml.push(`
+      <tr class="ncr-pba-grand-row">
+        <td class="ncr-pba-sticky-col ncr-pba-col-code">전체 합계</td>
+        <td class="ncr-pba-sticky-col ncr-pba-col-name">모품목 ${groupRowsData.length}개 (${groupRowsData.reduce((s, g) => s + g.children.length, 0)}종 PBA)</td>
+        ${renderMetricCells(grandInp, grandFail, grandTotInp, grandTotFail, true)}
+      </tr>
+    `);
+
+    const FOLDER_SVG = '<svg class="ncr-svg-icon ncr-icon-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>';
+    groupRowsData.forEach(g => {
+      const isCollapsed = !searchQ && ncrState.pbaCollapsedGroups.has(g.bom.id);
+      const chevron = isCollapsed ? '▸' : '▾';
+      rowsHtml.push(`
+        <tr class="ncr-pba-group-row${isCollapsed ? ' is-collapsed' : ''}" data-bom-id="${esc(g.bom.id)}">
+          <td class="ncr-pba-sticky-col ncr-pba-col-code">
+            <span class="ncr-pba-chevron">${chevron}</span>${FOLDER_SVG}<span>${esc(g.bom.code || '품목코드')}</span>
+          </td>
+          <td class="ncr-pba-sticky-col ncr-pba-col-name" title="${esc(g.bom.name)}">${esc(g.bom.name)} <span class="ncr-pba-cnt-badge">${g.children.length}</span></td>
+          ${renderMetricCells(g.grpInp, g.grpFail, g.grpTotInp, g.grpTotFail, true)}
+        </tr>
+      `);
+
+      if (!isCollapsed) {
+        g.children.forEach(ch => {
+          const inpArr = ch.mCells.map(c => c.inp);
+          const failArr = ch.mCells.map(c => c.fail);
+          rowsHtml.push(`
+            <tr class="ncr-pba-child-row" data-parent-bom-id="${esc(g.bom.id)}">
+              <td class="ncr-pba-sticky-col ncr-pba-col-code ncr-pba-child-code"><code>${esc(ch.pbaCode)}</code></td>
+              <td class="ncr-pba-sticky-col ncr-pba-col-name" title="${esc(ch.pbaSpec || ch.pbaName || '')}">${esc(ch.pbaName || ch.pbaSpec || '-')}</td>
+              ${renderMetricCells(inpArr, failArr, ch.totInp, ch.totFail, false)}
+            </tr>
+          `);
+        });
+      }
+    });
+
+    tbody.innerHTML = rowsHtml.join('');
+  }
+
+  function renderBomTree() {
+    const treeEl = document.getElementById('ncr-bom-folder-tree');
+    if (!treeEl) return;
     const q = ncrState.bomSearch.trim().toLowerCase();
-    const list = ncrState.boms.filter(b => {
+    const list = (ncrState.boms || []).filter(b => {
       if (!q) return true;
-      const pbaText = (b.pbas || []).map(p => `${p.pbaCode} ${p.pbaSpec}`).join(' ');
+      const pbaText = (b.pbas || []).map(p => `${p.pbaCode} ${p.pbaName || ''} ${p.pbaSpec}`).join(' ');
       return `${b.code} ${b.name} ${(b.matchKeywords || []).join(' ')} ${pbaText}`.toLowerCase().includes(q);
     });
 
     if (list.length === 0) {
-      grid.innerHTML = '<div style="color:#94a3b8; font-size:12.5px; padding:16px;">등록된 수신기 PBA BOM이 없습니다.</div>';
+      treeEl.innerHTML = '<div style="color:#94a3b8; font-size:12.5px; padding:24px; text-align:center;">등록된 모품목(폴더)이 없습니다. 상단 <strong>+ 모품목(폴더) 추가</strong> 버튼을 눌러 등록하세요.</div>';
       return;
     }
 
-    grid.innerHTML = list.map(b => {
-      const pbaHtml = (b.pbas || []).map(p => `
-        <div class="ncr-bom-pba-item">
-          <code>${esc(p.pbaCode)}</code>
-          <span style="color:#475569; flex:1; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(p.pbaSpec)}">${esc(p.pbaSpec)}</span>
-        </div>
-      `).join('');
+    const FOLDER_SVG = '<svg class="ncr-svg-icon ncr-icon-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>';
+    const FILE_SVG = '<svg class="ncr-svg-icon ncr-icon-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>';
+    treeEl.innerHTML = list.map(b => {
+      const isCollapsed = !q && ncrState.bomTreeCollapsedIds.has(b.id);
+      const chevron = isCollapsed ? '▸' : '▾';
+      const kws = Array.isArray(b.matchKeywords) && b.matchKeywords.length > 0 ? b.matchKeywords.join(', ') : '-';
+      const pbas = Array.isArray(b.pbas) ? b.pbas : [];
+      const filesHtml = pbas.length > 0
+        ? pbas.map((p, idx) => `
+          <div class="ncr-bom-tree-file">
+            ${FILE_SVG}
+            <code class="ncr-bom-file-code">${esc(p.pbaCode)}</code>
+            <span class="ncr-bom-file-name">${esc(p.pbaName || '-')}</span>
+            <span class="ncr-bom-file-spec" title="${esc(p.pbaSpec)}">${esc(p.pbaSpec || '규격 미매칭')}</span>
+            <button type="button" class="btn btn-xs btn-outline text-danger btn-ncr-tree-del-pba" data-bom-id="${esc(b.id)}" data-idx="${idx}" title="이 자품목(PBA) 삭제">삭제</button>
+          </div>
+        `).join('')
+        : '<div class="ncr-bom-tree-empty">등록된 자품목(PBA)이 없습니다. 우측 <strong>+ 자품목</strong>으로 추가하세요.</div>';
+
       return `
-        <div class="ncr-bom-card">
-          <div class="ncr-bom-card-head">
-            <div>
-              <div style="font-weight:800; font-size:13px;">${esc(b.name)}</div>
-              <div style="font-size:11px; color:#64748b;">대표코드: <code>${esc(b.code)}</code> · PBA ${(b.pbas || []).length}종</div>
-            </div>
-            <div style="display:flex; gap:4px;">
+        <div class="ncr-bom-tree-folder" data-bom-id="${esc(b.id)}">
+          <div class="ncr-bom-tree-folder-head">
+            <button type="button" class="ncr-bom-tree-toggle" data-bom-id="${esc(b.id)}" title="폴더 접기/펼치기">
+              <span class="ncr-pba-chevron">${chevron}</span>
+              ${FOLDER_SVG}
+              <strong>${esc(b.name)}</strong>
+              <code class="ncr-bom-folder-code">${esc(b.code)}</code>
+              <span class="ncr-bom-folder-meta">자품목 ${pbas.length}종 · 키워드: ${esc(kws)}</span>
+            </button>
+            <div style="display:flex; gap:4px; flex-shrink:0;">
+              <button type="button" class="btn btn-xs btn-outline btn-ncr-tree-quick-add" data-bom-id="${esc(b.id)}">+ 자품목</button>
               <button type="button" class="btn btn-xs btn-outline btn-ncr-bom-edit" data-id="${esc(b.id)}">수정</button>
               <button type="button" class="btn btn-xs btn-outline text-danger btn-ncr-bom-del" data-id="${esc(b.id)}">삭제</button>
             </div>
           </div>
-          ${pbaHtml || '<div style="font-size:11px; color:#94a3b8;">등록된 PBA가 없습니다.</div>'}
+          <div class="ncr-bom-tree-children" style="display:${isCollapsed ? 'none' : 'flex'};">
+            ${filesHtml}
+            <div class="ncr-bom-quick-add-form" data-bom-id="${esc(b.id)}" style="display:none;">
+              <input type="text" class="form-input form-input-sm ncr-quick-pba-code" placeholder="품목코드 (예: 900-A004A)" style="width:140px;">
+              <input type="text" class="form-input form-input-sm ncr-quick-pba-name" placeholder="품명 (예: G1GL-Main)" style="width:145px;">
+              <input type="text" class="form-input form-input-sm ncr-quick-pba-spec" placeholder="규격 (자재소요량 업로드 시 자동매칭)" style="flex:1;">
+              <button type="button" class="btn btn-xs btn-primary btn-ncr-quick-save" data-bom-id="${esc(b.id)}">추가</button>
+              <button type="button" class="btn btn-xs btn-outline btn-ncr-quick-cancel" data-bom-id="${esc(b.id)}">취소</button>
+            </div>
+          </div>
         </div>
       `;
     }).join('');
+  }
+
+  function openBomTreeModal() {
+    const overlay = document.getElementById('ncr-bom-tree-modal-overlay');
+    if (!overlay) return;
+    renderBomTree();
+    overlay.classList.add('is-open');
+    overlay.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeBomTreeModal() {
+    const overlay = document.getElementById('ncr-bom-tree-modal-overlay');
+    if (!overlay) return;
+    overlay.classList.remove('is-open');
+    overlay.setAttribute('aria-hidden', 'true');
   }
 
   function renderAll() {
@@ -1271,15 +2586,16 @@
     overlay.setAttribute('aria-hidden', 'true');
   }
 
-  function appendBomEditorRow(pbaCode = '', pbaSpec = '') {
+  function appendBomEditorRow(pbaCode = '', pbaName = '', pbaSpec = '') {
     const wrap = document.getElementById('ncr-bom-rows-editor');
     if (!wrap) return;
     const div = document.createElement('div');
     div.className = 'ncr-bom-editor-row';
-    div.style.cssText = 'display:grid; grid-template-columns:130px 1fr 32px; gap:6px; align-items:center;';
+    div.style.cssText = 'display:grid; grid-template-columns:115px 140px 1fr 32px; gap:6px; align-items:center;';
     div.innerHTML = `
-      <input type="text" class="form-input form-input-sm ncr-bom-pba-code" placeholder="PBA 코드" value="${esc(pbaCode)}">
-      <input type="text" class="form-input form-input-sm ncr-bom-pba-spec" placeholder="PBA 규격/설명" value="${esc(pbaSpec)}">
+      <input type="text" class="form-input form-input-sm ncr-bom-pba-code" placeholder="품목코드" value="${esc(pbaCode)}">
+      <input type="text" class="form-input form-input-sm ncr-bom-pba-name" placeholder="품명 (표시명)" value="${esc(pbaName)}">
+      <input type="text" class="form-input form-input-sm ncr-bom-pba-spec" placeholder="규격 (자재소요량 매칭)" value="${esc(pbaSpec)}">
       <button type="button" class="btn btn-xs btn-outline text-danger ncr-bom-row-del">×</button>
     `;
     wrap.appendChild(div);
@@ -1289,17 +2605,21 @@
     const overlay = document.getElementById('ncr-bom-modal-overlay');
     if (!overlay) return;
     const b = bomId ? ncrState.boms.find(x => x.id === bomId) : null;
-    document.getElementById('ncr-bom-modal-title').textContent = b ? '수신기 PBA BOM 수정' : '수신기 PBA BOM 추가';
+    document.getElementById('ncr-bom-modal-title').textContent = b ? '모품목(폴더) PCB BOM 수정' : '모품목(폴더) PCB BOM 추가';
     document.getElementById('ncr-bom-edit-id').value = b ? b.id : '';
     document.getElementById('ncr-bom-code').value = b ? b.code : '';
     document.getElementById('ncr-bom-name').value = b ? b.name : '';
+    const kwInp = document.getElementById('ncr-bom-keywords');
+    if (kwInp) {
+      kwInp.value = b && Array.isArray(b.matchKeywords) ? b.matchKeywords.join(', ') : '';
+    }
     const editor = document.getElementById('ncr-bom-rows-editor');
     if (editor) {
       editor.innerHTML = '';
       if (b && Array.isArray(b.pbas) && b.pbas.length > 0) {
-        b.pbas.forEach(p => appendBomEditorRow(p.pbaCode, p.pbaSpec));
+        b.pbas.forEach(p => appendBomEditorRow(p.pbaCode, p.pbaName || '', p.pbaSpec || ''));
       } else {
-        appendBomEditorRow('', '');
+        appendBomEditorRow('', '', '');
       }
     }
     overlay.classList.add('is-open');
@@ -2170,6 +3490,7 @@
       const btn = e.target.closest('[data-ncr-subtab]');
       if (!btn) return;
       ncrState.subtab = btn.dataset.ncrSubtab;
+      try { localStorage.setItem(LS_KEYS.SUBTAB, ncrState.subtab); } catch (err) { /* ignore */ }
       renderAll();
     });
 
@@ -2210,7 +3531,7 @@
     });
     document.getElementById('ncr-bom-search')?.addEventListener('input', (e) => {
       ncrState.bomSearch = e.target.value || '';
-      renderBom();
+      renderBomTree();
     });
 
     document.getElementById('btn-ncr-add')?.addEventListener('click', () => {
@@ -2252,7 +3573,63 @@
       renderAll();
       if (typeof root.showToast === 'function') root.showToast('새 부적합 행이 추가되었습니다.');
     });
-    document.getElementById('btn-ncr-save-db')?.addEventListener('click', () => saveToDb(false));
+    document.getElementById('btn-ncr-save-db')?.addEventListener('click', async () => {
+      if (typeof root.withButtonLoading === 'function') {
+        await root.withButtonLoading('btn-ncr-save-db', '저장 중...', () => saveToDb(false));
+      } else {
+        await saveToDb(false);
+      }
+    });
+    document.getElementById('ncr-target-overall')?.addEventListener('change', (e) => {
+      const v = parseFloat(e.target.value);
+      ncrState.targetOverall = Number.isFinite(v) && v >= 0 ? v : 0.20;
+      try { localStorage.setItem(LS_KEYS.TARGET_OVERALL, String(ncrState.targetOverall)); } catch (err) { /* ignore */ }
+      if (ncrState.subtab === 'kpi') renderKpi();
+    });
+    document.getElementById('ncr-target-pba')?.addEventListener('change', (e) => {
+      const v = parseFloat(e.target.value);
+      ncrState.targetPba = Number.isFinite(v) && v >= 0 ? v : 1.00;
+      try { localStorage.setItem(LS_KEYS.TARGET_PBA, String(ncrState.targetPba)); } catch (err) { /* ignore */ }
+      if (ncrState.subtab === 'kpi') renderKpi();
+    });
+    document.getElementById('ncr-kpi-pba-sort')?.addEventListener('change', (e) => {
+      ncrState.kpiPbaSort = e.target.value || 'rate';
+      if (ncrState.subtab === 'kpi') renderKpi();
+    });
+    document.getElementById('ncr-kpi-view-tabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-kpi-view]');
+      if (!btn) return;
+      ncrState.kpiView = btn.dataset.kpiView || 'monthly';
+      try { localStorage.setItem(LS_KEYS.KPI_VIEW, ncrState.kpiView); } catch (err) { /* ignore */ }
+      if (ncrState.subtab === 'kpi') renderKpi();
+    });
+    document.getElementById('ncr-kpi-pba-chart-modes')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pba-chart]');
+      if (!btn) return;
+      ncrState.kpiPbaChartType = btn.dataset.pbaChart || 'treemap';
+      if (ncrState.subtab === 'kpi') renderKpi();
+    });
+    const jumpToLedgerFilter = (kw) => {
+      ncrState.searchQuery = kw || '';
+      const inp = document.getElementById('ncr-search-input');
+      if (inp) inp.value = ncrState.searchQuery;
+      ncrState.subtab = 'ledger';
+      try { localStorage.setItem(LS_KEYS.SUBTAB, 'ledger'); } catch (err) { /* ignore */ }
+      renderAll();
+    };
+    document.getElementById('ncr-kpi-treemap-wrap')?.addEventListener('click', (e) => {
+      const tile = e.target.closest('[data-pba-code]');
+      if (tile) jumpToLedgerFilter(tile.dataset.pbaCode);
+    });
+    document.getElementById('ncr-kpi-detail-tbody')?.addEventListener('click', (e) => {
+      const row = e.target.closest('.ncr-kpi-click-row');
+      if (!row) return;
+      if (row.dataset.causeGrp) {
+        jumpToLedgerFilter(getCauseGroupSearchKeyword(row.dataset.causeGrp));
+      } else if (row.dataset.pbaCode) {
+        jumpToLedgerFilter(row.dataset.pbaCode);
+      }
+    });
     document.getElementById('btn-ncr-export-xlsx')?.addEventListener('click', exportMonthlyExcel);
     document.getElementById('btn-ncr-export-combined-xlsx')?.addEventListener('click', exportCombinedMonthlyExcel);
 
@@ -2824,50 +4201,176 @@
       renderAll();
     });
 
+    // PBA 불량분석 & ERP 업로드 & 폴더형 PCB BOM 팝업 이벤트
+    document.getElementById('btn-ncr-erp-order-upload')?.addEventListener('click', () => {
+      const inp = document.getElementById('ncr-erp-order-input');
+      if (inp) { inp.value = ''; inp.click(); }
+    });
+    document.getElementById('ncr-erp-order-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (file) await handleErpExcelUpload(file);
+    });
+    document.getElementById('btn-ncr-erp-mat-upload')?.addEventListener('click', () => {
+      const inp = document.getElementById('ncr-erp-mat-input');
+      if (inp) { inp.value = ''; inp.click(); }
+    });
+    document.getElementById('ncr-erp-mat-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (file) await handleErpExcelUpload(file);
+    });
+
+    document.getElementById('ncr-pba-erp-status')?.addEventListener('click', async (e) => {
+      if (!e.target.closest('#btn-ncr-erp-clear')) return;
+      if (!confirm('업로드된 ERP 제조오더·소요자재 데이터를 초기화하시겠습니까?')) return;
+      ncrState.erpOrders = {};
+      ncrState.erpMats = [];
+      await saveToDb(true);
+      renderBom();
+    });
+
+    document.getElementById('btn-ncr-pba-toggle-all')?.addEventListener('click', () => {
+      const boms = ncrState.boms || [];
+      const allCollapsed = boms.length > 0 && boms.every(b => ncrState.pbaCollapsedGroups.has(b.id));
+      if (allCollapsed) {
+        ncrState.pbaCollapsedGroups.clear();
+      } else {
+        boms.forEach(b => ncrState.pbaCollapsedGroups.add(b.id));
+      }
+      renderBom();
+    });
+
+    document.getElementById('ncr-pba-analysis-tbody')?.addEventListener('click', (e) => {
+      const grpRow = e.target.closest('.ncr-pba-group-row');
+      if (!grpRow) return;
+      const bomId = grpRow.dataset.bomId;
+      if (!bomId) return;
+      if (ncrState.pbaCollapsedGroups.has(bomId)) ncrState.pbaCollapsedGroups.delete(bomId);
+      else ncrState.pbaCollapsedGroups.add(bomId);
+      renderBom();
+    });
+
+    // 폴더형 PCB BOM 관리 팝업
+    document.getElementById('btn-ncr-bom-manager')?.addEventListener('click', openBomTreeModal);
+    document.getElementById('btn-close-ncr-bom-tree-modal')?.addEventListener('click', closeBomTreeModal);
+    document.getElementById('btn-done-ncr-bom-tree-modal')?.addEventListener('click', closeBomTreeModal);
+
+    document.getElementById('ncr-bom-folder-tree')?.addEventListener('click', (e) => {
+      const toggle = e.target.closest('.ncr-bom-tree-toggle');
+      if (toggle) {
+        const bomId = toggle.dataset.bomId;
+        if (ncrState.bomTreeCollapsedIds.has(bomId)) ncrState.bomTreeCollapsedIds.delete(bomId);
+        else ncrState.bomTreeCollapsedIds.add(bomId);
+        renderBomTree();
+        return;
+      }
+
+      const quickAdd = e.target.closest('.btn-ncr-tree-quick-add');
+      if (quickAdd) {
+        const bomId = quickAdd.dataset.bomId;
+        ncrState.bomTreeCollapsedIds.delete(bomId);
+        renderBomTree();
+        const form = document.querySelector(`.ncr-bom-quick-add-form[data-bom-id="${bomId}"]`);
+        if (form) {
+          form.style.display = 'flex';
+          form.querySelector('.ncr-quick-pba-code')?.focus();
+        }
+        return;
+      }
+
+      const quickCancel = e.target.closest('.btn-ncr-quick-cancel');
+      if (quickCancel) {
+        const form = quickCancel.closest('.ncr-bom-quick-add-form');
+        if (form) form.style.display = 'none';
+        return;
+      }
+
+      const quickSave = e.target.closest('.btn-ncr-quick-save');
+      if (quickSave) {
+        const bomId = quickSave.dataset.bomId;
+        const form = quickSave.closest('.ncr-bom-quick-add-form');
+        const pc = form?.querySelector('.ncr-quick-pba-code')?.value.trim();
+        const pn = form?.querySelector('.ncr-quick-pba-name')?.value.trim() || '';
+        const ps = form?.querySelector('.ncr-quick-pba-spec')?.value.trim() || '';
+        if (!pc) { alert('자품목 품목코드를 입력하세요.'); return; }
+        const bom = ncrState.boms.find(x => x.id === bomId);
+        if (bom) {
+          if (!Array.isArray(bom.pbas)) bom.pbas = [];
+          if (!bom.pbas.some(p => String(p.pbaCode).trim().toUpperCase() === pc.toUpperCase())) {
+            bom.pbas.push({ pbaCode: pc, pbaName: pn, pbaSpec: ps });
+          }
+          saveToDb(true);
+          renderBomTree();
+          renderBom();
+        }
+        return;
+      }
+
+      const delPba = e.target.closest('.btn-ncr-tree-del-pba');
+      if (delPba) {
+        const bomId = delPba.dataset.bomId;
+        const idx = parseInt(delPba.dataset.idx, 10);
+        const bom = ncrState.boms.find(x => x.id === bomId);
+        if (bom && Array.isArray(bom.pbas) && idx >= 0 && confirm('이 자품목(PBA)을 삭제하시겠습니까?')) {
+          bom.pbas.splice(idx, 1);
+          saveToDb(true);
+          renderBomTree();
+          renderBom();
+        }
+        return;
+      }
+
+      const edit = e.target.closest('.btn-ncr-bom-edit');
+      if (edit) return openBomModal(edit.dataset.id);
+      const del = e.target.closest('.btn-ncr-bom-del');
+      if (del && confirm('이 모품목(폴더) BOM을 삭제하시겠습니까?')) {
+        ncrState.boms = ncrState.boms.filter(x => x.id !== del.dataset.id);
+        saveToDb(true);
+        renderBomTree();
+        renderBom();
+      }
+    });
+
     // BOM 모달 이벤트
     document.getElementById('btn-ncr-bom-add')?.addEventListener('click', () => openBomModal(''));
     document.getElementById('btn-close-ncr-bom-modal')?.addEventListener('click', closeBomModal);
     document.getElementById('btn-cancel-ncr-bom')?.addEventListener('click', closeBomModal);
-    document.getElementById('btn-ncr-bom-add-row')?.addEventListener('click', () => appendBomEditorRow('', ''));
+    document.getElementById('btn-ncr-bom-add-row')?.addEventListener('click', () => appendBomEditorRow('', '', ''));
     document.getElementById('ncr-bom-rows-editor')?.addEventListener('click', (e) => {
       const del = e.target.closest('.ncr-bom-row-del');
       if (del) del.closest('.ncr-bom-editor-row')?.remove();
-    });
-    document.getElementById('ncr-bom-grid')?.addEventListener('click', (e) => {
-      const edit = e.target.closest('.btn-ncr-bom-edit');
-      if (edit) return openBomModal(edit.dataset.id);
-      const del = e.target.closest('.btn-ncr-bom-del');
-      if (del && confirm('이 수신기 BOM을 삭제하시겠습니까?')) {
-        ncrState.boms = ncrState.boms.filter(x => x.id !== del.dataset.id);
-        saveToDb(true);
-        renderBom();
-      }
     });
     document.getElementById('form-ncr-bom')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const editId = document.getElementById('ncr-bom-edit-id').value;
       const code = document.getElementById('ncr-bom-code').value.trim();
       const name = document.getElementById('ncr-bom-name').value.trim();
+      const kwRaw = document.getElementById('ncr-bom-keywords')?.value || '';
+      const parsedKws = kwRaw.split(',').map(s => s.trim()).filter(Boolean);
+      const matchKeywords = parsedKws.length > 0 ? parsedKws : [code].filter(Boolean);
       const pbas = [];
       document.querySelectorAll('#ncr-bom-rows-editor .ncr-bom-editor-row').forEach(row => {
         const pc = row.querySelector('.ncr-bom-pba-code')?.value.trim();
-        const ps = row.querySelector('.ncr-bom-pba-spec')?.value.trim();
-        if (pc) pbas.push({ pbaCode: pc, pbaSpec: ps || '' });
+        const pn = row.querySelector('.ncr-bom-pba-name')?.value.trim() || '';
+        const ps = row.querySelector('.ncr-bom-pba-spec')?.value.trim() || '';
+        if (pc) pbas.push({ pbaCode: pc, pbaName: pn, pbaSpec: ps });
       });
       if (editId) {
         const idx = ncrState.boms.findIndex(x => x.id === editId);
-        if (idx >= 0) ncrState.boms[idx] = { ...ncrState.boms[idx], code, name, pbas };
+        if (idx >= 0) ncrState.boms[idx] = { ...ncrState.boms[idx], code, name, matchKeywords, pbas };
       } else {
         ncrState.boms.push({
           id: `bom_${Date.now()}`,
           code,
           name,
-          matchKeywords: [code],
+          matchKeywords,
           pbas
         });
       }
       closeBomModal();
       saveToDb(true);
+      renderBomTree();
       renderBom();
     });
   }

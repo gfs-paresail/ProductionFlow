@@ -11,6 +11,9 @@
           document.documentElement.classList.add('dark-mode');
           document.documentElement.dataset.theme = 'dark';
         }
+        if (localStorage.getItem('pms_nav_layout_v1') === 'sidebar') {
+          document.documentElement.classList.add('nav-layout-sidebar');
+        }
       } catch (e) {}
     })();
   </script>
@@ -37,8 +40,18 @@
         </div>
       </div>
 
-      <!-- 탭 네비게이션 -->
+      <!-- 탭 네비게이션 (상단: 아이콘 접힘 -> 마우스오버 전체/하위메뉴 펼침, 좌측: 사이드바 모드) -->
+      <div class="nav-top-slot" id="nav-top-slot">
       <nav class="nav-tabs" role="tablist">
+        <!-- 0. 사업계획 -->
+        <button class="nav-tab" data-tab="tab-biz-plan" role="tab" aria-selected="false">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
+            <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
+          </svg>
+          <span>사업계획</span>
+        </button>
+
         <!-- 1. 생산계획 (하위메뉴: 생산계획, 수신기계획) -->
         <div class="nav-dropdown-wrap">
           <button class="nav-tab" data-tab="tab-plan" role="tab" aria-selected="false">
@@ -194,6 +207,7 @@
           <span>설정</span>
         </button>
       </nav>
+      </div>
 
       <!-- 우측 상단 유틸리티: 테마 전환 + 뷰 모드 아이콘 + DB 상태 + 시계 + 사용자 배지 -->
       <div class="header-right">
@@ -228,6 +242,18 @@
             <polyline points="20 10 14 10 14 4"></polyline>
             <line x1="14" y1="10" x2="21" y2="3"></line>
             <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+        </button>
+
+        <!-- 메뉴 레이아웃 전환 버튼 (상단 메뉴바 ↔ 좌측 사이드바) -->
+        <button type="button" class="btn-nav-layout-toggle" id="btn-nav-layout-toggle" title="좌측 사이드바 메뉴로 전환" aria-label="메뉴 위치 전환">
+          <svg class="nav-layout-icon icon-sidebar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+          </svg>
+          <svg class="nav-layout-icon icon-topbar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="3" y1="9" x2="21" y2="9"></line>
           </svg>
         </button>
 
@@ -329,6 +355,154 @@
 
           <!-- 뷰 2: 생산계획 KPI 대시보드 -->
           <div id="dash-view-kpi" class="dash-view-pane" style="display:none;"></div>
+        </div>
+      </section>
+
+      <!-- ============================================ -->
+      <!-- 탭 0-1: [사업계획] (생산계획 선행 엑셀형 그리드) -->
+      <!-- ============================================ -->
+      <section id="tab-biz-plan" class="tab-pane" role="tabpanel">
+        <div class="plan-container">
+          <div class="plan-toolbar card">
+            <div class="plan-toolbar-left">
+              <div class="plan-title-group">
+                <h2 class="plan-title">사업계획</h2>
+              </div>
+
+              <div class="plan-filter-group">
+                <label class="plan-inline-label" for="bp-year-select">연도</label>
+                <select id="bp-year-select" class="form-select form-select-sm" style="width:92px;"></select>
+              </div>
+
+              <div class="plan-filter-group">
+                <div class="plan-dropdown-wrap" id="bp-month-dropdown-wrap">
+                  <button type="button" class="btn btn-sm btn-outline ui-custom-select-btn" id="btn-bp-months">
+                    <span>기간</span>
+                    <svg class="dropdown-arrow-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                      <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                    </svg>
+                  </button>
+                  <div class="plan-dropdown-menu plan-months-menu" id="bp-month-dropdown-menu">
+                    <div class="plan-months-quick">
+                      <button type="button" class="btn btn-xs btn-ghost" id="btn-bp-months-all">전체</button>
+                      <button type="button" class="btn btn-xs btn-ghost" data-bp-q="1">1분기</button>
+                      <button type="button" class="btn btn-xs btn-ghost" data-bp-q="2">2분기</button>
+                      <button type="button" class="btn btn-xs btn-ghost" data-bp-q="3">3분기</button>
+                      <button type="button" class="btn btn-xs btn-ghost" data-bp-q="4">4분기</button>
+                    </div>
+                    <div class="plan-months-grid" id="bp-months-checkbox-grid"></div>
+                  </div>
+                </div>
+                <span class="plan-months-badge" id="bp-months-badge">전체 (1~12월)</span>
+              </div>
+
+              <div class="plan-filter-group">
+                <select id="bp-group-filter" class="form-select form-select-sm" title="작업반 필터">
+                  <option value="ALL">전체 반</option>
+                  <option value="감지기반">감지기반</option>
+                  <option value="유도등반">유도등반</option>
+                  <option value="수신기반">수신기반</option>
+                  <option value="기타">기타</option>
+                </select>
+              </div>
+
+              <div class="plan-filter-group">
+                <input type="text" id="bp-search-input" class="form-input form-input-sm" placeholder="품목코드 / 품명 / 모델명 검색" style="width:185px;">
+              </div>
+            </div>
+
+            <div class="bp-toolbar-center">
+              <div class="ncr-chart-seg-group" id="bp-team-tabs" role="group" aria-label="사업계획 팀별 보기">
+                <button type="button" class="ncr-chart-seg-btn active" data-bp-team="summary">전체 취합</button>
+                <button type="button" class="ncr-chart-seg-btn" data-bp-team="sales">판매팀</button>
+                <button type="button" class="ncr-chart-seg-btn" data-bp-team="marketing">영업팀</button>
+                <button type="button" class="ncr-chart-seg-btn" data-bp-team="construct">시공팀</button>
+                <button type="button" class="ncr-chart-seg-btn" data-bp-team="special">특수사업팀</button>
+                <button type="button" class="ncr-chart-seg-btn" data-bp-team="vina">금성비나</button>
+              </div>
+            </div>
+
+            <div class="plan-toolbar-right">
+              <!-- 품목그룹 보기(ON/OFF) · 체크리스트 드롭다운 -->
+              <div class="plan-dropdown-wrap" id="bp-item-group-dropdown-wrap">
+                <button type="button" class="btn btn-sm btn-outline" id="btn-bp-item-groups">품목그룹 <svg class="dropdown-arrow-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" /></svg></button>
+                <div class="plan-dropdown-menu" id="bp-item-group-dropdown-menu" style="min-width:268px;">
+                  <div class="plan-ig-top-bar">
+                    <label class="plan-ig-mode-toggle" title="품목그룹별로 묶어서 합산 및 펼침/접기 보기">
+                      <input type="checkbox" id="chk-bp-group-by" checked>
+                      <span class="plan-ig-mode-switch" aria-hidden="true"></span>
+                      <span class="plan-ig-mode-label">그룹상태로 보기</span>
+                    </label>
+                    <div class="plan-ig-expand-actions" id="bp-ig-expand-actions">
+                      <button type="button" class="btn btn-xs btn-ghost" id="btn-bp-ig-expand-all" title="모든 그룹 펼치기">모두펼침</button>
+                      <button type="button" class="btn btn-xs btn-ghost" id="btn-bp-ig-collapse-all" title="모든 그룹 접기">모두접기</button>
+                    </div>
+                  </div>
+                  <div class="plan-ig-sub-bar">
+                    <span style="font-size:10.5px; color:var(--text-sub);">선택된 그룹만 표시</span>
+                    <div style="display:flex; gap:4px;">
+                      <button type="button" class="btn btn-xs btn-ghost" id="btn-bp-ig-show-all" style="font-size:11px; padding:1px 4px;">전체표시</button>
+                      <button type="button" class="btn btn-xs btn-ghost" id="btn-bp-ig-hide-all" style="font-size:11px; padding:1px 4px;">전체숨김</button>
+                    </div>
+                  </div>
+                  <div id="bp-item-group-checklist" style="max-height:250px; overflow-y:auto;"></div>
+                </div>
+              </div>
+
+              <button type="button" class="btn btn-sm btn-outline" id="btn-bp-price-modal" title="품목별 표준단가 설정 (단가 × 수량 = 금액 자동계산)">단가 관리</button>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-bp-copy-sales-to-prod" style="display:none;" title="취합된 영업 수량을 생산 수량 초안으로 복사합니다">영업→생산 복사</button>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-bp-export-xlsx" title="현재 사업계획 그리드를 엑셀(.xls)로 내려받기">내려받기</button>
+              <button type="button" class="btn btn-sm btn-save-success" id="btn-bp-save-db">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                저장
+              </button>
+            </div>
+          </div>
+
+          <div class="plan-main-body">
+            <div class="plan-grid-card card">
+              <div class="plan-grid-scroll-wrap" id="bp-grid-scroll-wrap" tabindex="0">
+                <table class="plan-excel-table bp-excel-table" id="bp-grid-table">
+                  <thead id="bp-grid-thead"></thead>
+                  <tbody id="bp-grid-tbody"></tbody>
+                  <tfoot id="bp-grid-tfoot"></tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 사업계획 품목 단가 관리 모달 -->
+        <div class="att-modal-overlay" id="bp-price-modal-overlay" aria-hidden="true">
+          <div class="att-modal-box" role="dialog" aria-modal="true" style="max-width:680px; width:94vw;">
+            <div class="att-modal-head">
+              <h3>사업계획 품목 단가 관리</h3>
+              <button type="button" class="btn-close-modal" id="btn-close-bp-price-modal">×</button>
+            </div>
+            <div class="att-modal-body" style="display:flex; flex-direction:column; gap:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <input type="text" id="bp-price-search" class="form-input form-input-sm" placeholder="품목코드·품명 검색..." style="width:220px;">
+                <span style="font-size:11.5px; color:#64748b;">단가 입력 시 영업금액/생산금액이 자동 계산됩니다. (엑셀 열 붙여넣기 지원)</span>
+              </div>
+              <div class="table-container" style="max-height:52vh; overflow-y:auto;">
+                <table class="grid-table" id="bp-price-table">
+                  <thead>
+                    <tr>
+                      <th style="width:110px;">품목코드</th>
+                      <th>품명</th>
+                      <th>규격</th>
+                      <th style="width:130px; text-align:right;">기준 단가(원)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bp-price-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="att-modal-foot" style="display:flex; justify-content:flex-end; gap:8px; padding:10px 16px; border-top:1px solid #e2e8f0;">
+              <button type="button" class="btn btn-sm btn-outline" id="btn-cancel-bp-price">취소</button>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-save-bp-price">단가 저장</button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1597,7 +1771,7 @@
 
             <div class="doc-toolbar-center">
               <div class="dash-view-switcher" id="cs-view-tabs" role="group" aria-label="정산 시트 보기">
-                <button type="button" class="plan-seg-btn dash-seg-btn active" data-cs-view="spec">
+                <button type="button" class="plan-seg-btn dash-seg-btn" data-cs-view="spec">
                   <svg class="dash-view-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
                   수수료 명세서
                 </button>
@@ -1638,7 +1812,7 @@
           </div>
 
           <!-- 1. 수수료 명세서 -->
-          <div class="table-section-card cs-view-panel" id="cs-view-spec">
+          <div class="table-section-card cs-view-panel" id="cs-view-spec" style="display:none;">
             <div class="table-section-header header-assembly" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
               <div class="section-title-wrap">
                 <span class="section-indicator bar-assembly"></span>
@@ -2401,7 +2575,7 @@
             </div>
             <div class="doc-toolbar-center">
               <div class="dash-view-switcher ls-subtabs" role="tablist">
-                <button type="button" class="ls-subtab-btn dash-seg-btn active" data-ls-subtab="compare">
+                <button type="button" class="ls-subtab-btn dash-seg-btn" data-ls-subtab="compare">
                   <svg class="dash-view-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
                   로트 수량비교
                 </button>
@@ -2438,7 +2612,7 @@
           </div>
 
           <!-- 서브탭 1: 로트 수량비교 (클릭 시 출하내역 편집으로 자동 이동) -->
-          <div id="ls-pane-compare" class="ls-subpane active">
+          <div id="ls-pane-compare" class="ls-subpane">
             <!-- 상단 KPI 요약 바 -->
             <div class="ls-kpi-bar" id="ls-kpi-bar">
               <div class="ls-kpi-progress-card">
@@ -2767,17 +2941,17 @@
             </div>
             <div class="doc-toolbar-center">
               <div class="dash-view-switcher" id="ncr-subtab-group" role="group" aria-label="부적합관리대장 보기 전환">
-                <button type="button" class="plan-seg-btn dash-seg-btn active" data-ncr-subtab="ledger">
+                <button type="button" class="plan-seg-btn dash-seg-btn" data-ncr-subtab="ledger">
                   <svg class="dash-view-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
                   부적합대장
+                </button>
+                <button type="button" class="plan-seg-btn dash-seg-btn" data-ncr-subtab="bom">
+                  <svg class="dash-view-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+                  PBA 불량분석
                 </button>
                 <button type="button" class="plan-seg-btn dash-seg-btn" data-ncr-subtab="kpi">
                   <svg class="dash-view-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
                   KPI · 원인분석
-                </button>
-                <button type="button" class="plan-seg-btn dash-seg-btn" data-ncr-subtab="bom">
-                  <svg class="dash-view-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
-                  수신기 PBA BOM
                 </button>
               </div>
             </div>
@@ -2810,7 +2984,7 @@
           </div>
 
           <!-- 서브탭 1: 부적합대장(통합) -->
-          <div id="ncr-pane-ledger" class="ncr-subpane">
+          <div id="ncr-pane-ledger" class="ncr-subpane" style="display:none;">
             <div class="table-section-card" style="flex:1; min-height:0; display:flex; flex-direction:column;">
               <div class="table-section-header ls-card-head" id="ncr-ledger-summary-strip" style="gap:8px;"></div>
               <div class="table-container ncr-table-scroll">
@@ -2856,43 +3030,93 @@
             </div>
           </div>
 
-          <!-- 서브탭 2: KPI · 원인분석 -->
-          <div id="ncr-pane-kpi" class="ncr-subpane" style="display:none;">
-            <div id="ncr-kpi-cards" class="ncr-kpi-grid"></div>
-            <div class="ncr-analysis-grid">
-              <div class="table-section-card ncr-panel-card">
-                <div class="ncr-panel-head">월별 불량 추이</div>
-                <div id="ncr-kpi-monthly" class="ncr-panel-body"></div>
+          <!-- 서브탭 2: PBA 불량분석 (월별 부적합품 집계표) -->
+          <div id="ncr-pane-bom" class="ncr-subpane" style="display:none; flex-direction:column; gap:10px;">
+            <div class="table-section-card" style="padding:12px 14px; flex:1; min-height:0; display:flex; flex-direction:column;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <div>
+                  <strong style="font-size:14px;">PBA 월별 부적합품 집계표</strong>
+                  <span class="section-desc" style="margin-left:8px;">ERP 소요자재(필요량) + 부적합관리대장(FAIL) 자동 집계 (INPUT = 필요량 + FAIL)</span>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-ncr-erp-order-upload" title="ERP 제조오더 목록 엑셀(.xlsx/.xls/.csv) 업로드 (중복 갱신)">
+                    ERP 제조오더 업로드
+                  </button>
+                  <input type="file" id="ncr-erp-order-input" accept=".xlsx,.xls,.csv" style="display:none;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-ncr-erp-mat-upload" title="ERP 오더별 소요자재(필요량) 엑셀(.xlsx/.xls/.csv) 업로드 (중복 갱신)">
+                    ERP 소요자재 업로드
+                  </button>
+                  <input type="file" id="ncr-erp-mat-input" accept=".xlsx,.xls,.csv" style="display:none;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-ncr-pba-toggle-all">전체 접기</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-ncr-bom-manager">PCB BOM 관리</button>
+                </div>
               </div>
-              <div class="table-section-card ncr-panel-card">
-                <div class="ncr-panel-head">작업반별 현황</div>
-                <div id="ncr-kpi-process" class="ncr-panel-body"></div>
-              </div>
-              <div class="table-section-card ncr-panel-card">
-                <div class="ncr-panel-head">불량 원인 파레토 (클릭 시 대장 필터)</div>
-                <div id="ncr-kpi-causes" class="ncr-panel-body"></div>
-              </div>
-              <div class="table-section-card ncr-panel-card">
-                <div class="ncr-panel-head">수신기 PBA 품목별 불량 &amp; 대책 현황</div>
-                <div id="ncr-kpi-pba" class="ncr-panel-body"></div>
+              <div id="ncr-pba-erp-status" class="ncr-pba-erp-status"></div>
+              <div class="table-container ncr-pba-table-scroll" style="flex:1; min-height:0; overflow:auto;">
+                <table class="grid-table ncr-pba-analysis-table" id="ncr-pba-analysis-table">
+                  <thead id="ncr-pba-analysis-thead"></thead>
+                  <tbody id="ncr-pba-analysis-tbody"></tbody>
+                </table>
               </div>
             </div>
           </div>
 
-          <!-- 서브탭 3: 수신기 PBA BOM 설정 -->
-          <div id="ncr-pane-bom" class="ncr-subpane" style="display:none;">
-            <div class="table-section-card" style="padding:12px 14px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-                <div>
-                  <strong style="font-size:14px;">수신기 품목별 PBA BOM 관리</strong>
-                  <span class="section-desc" style="margin-left:8px;">수신기 부적합 등록 시 품목에 등록된 PBA 목록이 자동으로 선택 목록에 표시됩니다.</span>
+          <!-- 서브탭 3: KPI · 원인분석 (전환형 대형 차트 + 상세 그리드) -->
+          <div id="ncr-pane-kpi" class="ncr-subpane" style="display:none; flex-direction:column; gap:10px;">
+            <div class="ncr-kpi-toolbar card">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="font-size:13.5px;">품질·PBA KPI 분석</strong>
+                <span class="section-desc" id="ncr-kpi-scope-label">부적합대장 + PBA 불량분석 통합</span>
+              </div>
+              <div class="ncr-kpi-target-controls">
+                <label class="ncr-target-field">
+                  <span>전체 목표 불량률(%)</span>
+                  <input type="number" id="ncr-target-overall" class="form-input form-input-sm" step="0.01" min="0" max="100" value="0.20">
+                </label>
+                <label class="ncr-target-field">
+                  <span>PBA 목표 불량률(%)</span>
+                  <input type="number" id="ncr-target-pba" class="form-input form-input-sm" step="0.01" min="0" max="100" value="1.00">
+                </label>
+                <label class="ncr-target-field">
+                  <span>PBA 정렬</span>
+                  <select id="ncr-kpi-pba-sort" class="form-select form-select-sm">
+                    <option value="rate">불량률(F/R) 순</option>
+                    <option value="qty">불량수량 순</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div id="ncr-kpi-cards" class="ncr-kpi-grid-hd"></div>
+            <div class="table-section-card ncr-panel-card ncr-kpi-single-card">
+              <div class="ncr-panel-head ncr-kpi-chart-head">
+                <div class="ncr-chart-seg-group" id="ncr-kpi-view-tabs" role="group" aria-label="KPI 차트 전환">
+                  <button type="button" class="ncr-chart-seg-btn active" data-kpi-view="monthly">월별 불량 추이</button>
+                  <button type="button" class="ncr-chart-seg-btn" data-kpi-view="cause">대표 원인 파레토</button>
+                  <button type="button" class="ncr-chart-seg-btn" data-kpi-view="pba">모품목·자품목 PBA 현황</button>
                 </div>
-                <div style="display:flex; gap:8px; align-items:center;">
-                  <input type="text" id="ncr-bom-search" class="form-input form-input-sm" placeholder="수신기 코드·품명·PBA 검색..." style="width:220px;">
-                  <button type="button" class="btn btn-sm btn-primary" id="btn-ncr-bom-add">+ 수신기 품목 추가</button>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <div class="ncr-chart-seg-group ncr-pba-mode-group" id="ncr-kpi-pba-chart-modes" style="display:none;">
+                    <button type="button" class="ncr-chart-seg-btn active" data-pba-chart="treemap">트리맵</button>
+                    <button type="button" class="ncr-chart-seg-btn" data-pba-chart="bar">가로막대</button>
+                    <button type="button" class="ncr-chart-seg-btn" data-pba-chart="bubble">버블</button>
+                  </div>
+                  <span class="ncr-panel-badge" id="ncr-kpi-chart-badge"></span>
                 </div>
               </div>
-              <div id="ncr-bom-grid" class="ncr-bom-grid"></div>
+              <div class="ncr-chart-wrap" id="ncr-kpi-canvas-wrap"><canvas id="ncr-kpi-main-canvas"></canvas></div>
+              <div id="ncr-kpi-treemap-wrap" class="ncr-treemap-wrap" style="display:none;"></div>
+            </div>
+            <div class="table-section-card ncr-kpi-detail-card">
+              <div class="ncr-panel-head" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <span id="ncr-kpi-detail-title">상세 집계 내역</span>
+                <span class="section-desc" id="ncr-kpi-detail-sub"></span>
+              </div>
+              <div class="table-container" style="max-height:340px; overflow:auto;">
+                <table class="grid-table ncr-kpi-detail-table" id="ncr-kpi-detail-table">
+                  <thead id="ncr-kpi-detail-thead"></thead>
+                  <tbody id="ncr-kpi-detail-tbody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -3006,29 +3230,56 @@
           </div>
         </div>
 
+        <!-- 폴더형 PCB BOM 관리 팝업 모달 -->
+        <div class="att-modal-overlay" id="ncr-bom-tree-modal-overlay" aria-hidden="true">
+          <div class="att-modal-box" role="dialog" aria-modal="true" style="max-width:840px; width:95vw;">
+            <div class="att-modal-head">
+              <h3>PCB BOM 관리 (모품목 폴더 · 자품목 파일)</h3>
+              <button type="button" class="btn-close-modal" id="btn-close-ncr-bom-tree-modal">×</button>
+            </div>
+            <div class="att-modal-body" style="display:flex; flex-direction:column; gap:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <input type="text" id="ncr-bom-search" class="form-input form-input-sm" placeholder="모품목명·코드·자품목 PBA 검색..." style="width:260px;">
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <span style="font-size:11.5px; color:#64748b;">모품목/자품목 변경 시 집계표가 자동 갱신됩니다.</span>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-ncr-bom-add">+ 모품목(폴더) 추가</button>
+                </div>
+              </div>
+              <div id="ncr-bom-folder-tree" class="ncr-bom-folder-tree"></div>
+            </div>
+            <div class="att-modal-foot" style="display:flex; justify-content:flex-end; gap:8px; padding:10px 16px; border-top:1px solid #e2e8f0;">
+              <button type="button" class="btn btn-sm btn-outline" id="btn-done-ncr-bom-tree-modal">닫기</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 수신기 PBA BOM 추가/수정 모달 -->
         <div class="att-modal-overlay" id="ncr-bom-modal-overlay" aria-hidden="true">
-          <div class="att-modal-box" role="dialog" aria-modal="true" style="max-width:560px;">
+          <div class="att-modal-box" role="dialog" aria-modal="true" style="max-width:680px; width:94vw;">
             <div class="att-modal-head">
-              <h3 id="ncr-bom-modal-title">수신기 PBA BOM 설정</h3>
+              <h3 id="ncr-bom-modal-title">모품목(폴더) PCB BOM 설정</h3>
               <button type="button" class="btn-close-modal" id="btn-close-ncr-bom-modal">×</button>
             </div>
             <form id="form-ncr-bom" class="att-modal-body">
               <input type="hidden" id="ncr-bom-edit-id" value="">
               <div class="ncr-form-grid">
                 <div>
-                  <label class="att-form-label" for="ncr-bom-code">수신기 제품코드</label>
-                  <input type="text" id="ncr-bom-code" class="form-input form-input-sm" list="ncr-master-code-list" placeholder="예: PGGLB-1163 또는 GT1" required>
+                  <label class="att-form-label" for="ncr-bom-code">대표 제품코드</label>
+                  <input type="text" id="ncr-bom-code" class="form-input form-input-sm" list="ncr-master-code-list" placeholder="예: PGGLB-1163" required>
                 </div>
                 <div>
-                  <label class="att-form-label" for="ncr-bom-name">수신기 제품명</label>
+                  <label class="att-form-label" for="ncr-bom-name">모품목(폴더)명</label>
                   <input type="text" id="ncr-bom-name" class="form-input form-input-sm" placeholder="예: R형 수신기 - GT1" required>
+                </div>
+                <div>
+                  <label class="att-form-label" for="ncr-bom-keywords">매칭 키워드 (쉼표 구분)</label>
+                  <input type="text" id="ncr-bom-keywords" class="form-input form-input-sm" placeholder="예: GT1, PGGL">
                 </div>
               </div>
               <div style="margin-top:12px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                  <label class="att-form-label" style="margin:0;">포함 PBA 목록</label>
-                  <button type="button" class="btn btn-xs btn-outline" id="btn-ncr-bom-add-row">+ PBA 행 추가</button>
+                  <label class="att-form-label" style="margin:0;">포함 자품목(PBA) 목록</label>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-ncr-bom-add-row">+ 자품목(PBA) 추가</button>
                 </div>
                 <div id="ncr-bom-rows-editor" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
               </div>
@@ -4702,7 +4953,18 @@
   <script src="lot-shipment.js?v=1.3"></script>
   <!-- 문서관리: 부적합관리대장 모듈 -->
   <script src="ncr-ledger.js?v=2.33"></script>
+  <!-- 사업계획 모듈 -->
+  <script src="biz-plan.js?v=1.0"></script>
   <script src="app.js?v=12.86"></script>
+  <!-- 사업계획 고정열 개별 숨김 팝오버 (NO. / 고정열 헤더 클릭·우클릭) -->
+  <div class="plan-dropdown-menu" id="bp-fixed-cols-popover" style="position:fixed; display:none; z-index:2600; right:auto; width:195px; min-width:195px;">
+    <label class="plan-opt-item" style="font-weight:700; border-bottom:1px solid var(--border-light); padding-bottom:6px; margin-bottom:4px;">
+      <input type="checkbox" id="chk-bp-hide-all-fixed">
+      <span>고정열 전체 숨김</span>
+    </label>
+    <label class="plan-opt-item"><input type="checkbox" id="chk-bp-hide-spec"><span>규격 숨김</span></label>
+    <label class="plan-opt-item"><input type="checkbox" id="chk-bp-hide-price"><span>기준단가 숨김</span></label>
+  </div>
   <!-- 생산계획 고정열 개별 숨김 팝오버 (NO. / 고정열 헤더 우클릭) -->
   <div class="plan-dropdown-menu" id="plan-fixed-cols-popover" style="position:fixed; display:none; z-index:2600; right:auto; width:205px; min-width:205px;">
     <label class="plan-opt-item" style="font-weight:700; border-bottom:1px solid var(--border-light); padding-bottom:6px; margin-bottom:4px;">
@@ -4715,8 +4977,9 @@
     <label class="plan-opt-item"><input type="checkbox" id="chk-plan-hide-base"><span>기초재고 숨김</span></label>
     <label class="plan-opt-item"><input type="checkbox" id="chk-plan-hide-minmax"><span>최소/최대재고 숨김</span></label>
   </div>
-  <!-- 생산계획 · 부적합관리대장 행 호버 툴팁 & 우클릭 메뉴 -->
+  <!-- 생산계획 · 부적합관리대장 · 사업계획 행 호버 툴팁 & 우클릭 메뉴 -->
   <div class="doc-row-hover-tooltip" id="plan-row-hover-tooltip" style="display:none;" aria-hidden="true"></div>
+  <div class="doc-row-hover-tooltip" id="bp-row-hover-tooltip" style="display:none;" aria-hidden="true"></div>
   <div class="doc-row-hover-tooltip" id="ncr-row-hover-tooltip" style="display:none;" aria-hidden="true"></div>
   <div class="doc-sign-context-menu" id="ncr-row-context-menu" style="display:none;">
     <button type="button" class="doc-ctx-item" id="ncr-ctx-add-pba">+ 자품목 추가 (행 추가)</button>

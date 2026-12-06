@@ -47,6 +47,7 @@
     LAST_INSP_TARGET: 'pms_last_insp_target_v4',
     LAST_PROD_DATE: 'pms_last_prod_date_v4',
     VIEW_MODE: 'pms_view_mode_v4',
+    NAV_LAYOUT: 'pms_nav_layout_v1',
     INSP_DATA_PREFIX: 'pms_insp_data_v4_',
     INSP_SCHEDULES: 'pms_insp_schedules_v4',
     PROD_DATA_PREFIX: 'pms_prod_data_v4_',
@@ -219,6 +220,7 @@
   const state = {
     currentTab: 'tab-dashboard',
     viewMode: localStorage.getItem(STORAGE_KEYS.VIEW_MODE) || 'default',
+    navLayout: localStorage.getItem(STORAGE_KEYS.NAV_LAYOUT) || 'topbar',
     dashboardView: 'issues', // 'issues' | 'kpi'
     dashboardIssueLine: 'ALL',
     dashboardKpiYear: String(new Date().getFullYear()),
@@ -441,6 +443,21 @@
     }
   }
 
+  function applyNavLayout(mode) {
+    const isSidebar = mode === 'sidebar';
+    document.documentElement.classList.toggle('nav-layout-sidebar', isSidebar);
+    state.navLayout = isSidebar ? 'sidebar' : 'topbar';
+    const btnLayout = document.getElementById('btn-nav-layout-toggle');
+    if (btnLayout) {
+      const iconSidebar = btnLayout.querySelector('.icon-sidebar');
+      const iconTopbar = btnLayout.querySelector('.icon-topbar');
+      if (iconSidebar) iconSidebar.style.display = isSidebar ? 'none' : 'inline-block';
+      if (iconTopbar) iconTopbar.style.display = isSidebar ? 'inline-block' : 'none';
+      btnLayout.classList.toggle('is-sidebar', isSidebar);
+      btnLayout.title = isSidebar ? '상단 메뉴바로 전환' : '좌측 사이드바 메뉴로 전환';
+    }
+  }
+
   function applyThemeMode(mode) {
     const isDark = mode === 'dark';
     document.documentElement.classList.toggle('dark-mode', isDark);
@@ -518,6 +535,7 @@
       global: {
         themeMode: document.documentElement.classList.contains('dark-mode') ? 'dark' : 'light',
         viewMode: state.viewMode === 'wide' ? 'wide' : 'default',
+        navLayout: state.navLayout === 'sidebar' ? 'sidebar' : 'topbar',
         lastActiveTab: state.currentTab || 'tab-dashboard',
         lastCalMode: state.calendarMode || 'attendance',
         lastDailyMode: (state.activeLines && state.activeLines.daily) || 'daily'
@@ -801,6 +819,10 @@
         applyViewMode(g.viewMode);
         try { localStorage.setItem(STORAGE_KEYS.VIEW_MODE, g.viewMode); } catch (e) {}
       }
+      if (g.navLayout === 'sidebar' || g.navLayout === 'topbar') {
+        applyNavLayout(g.navLayout);
+        try { localStorage.setItem(STORAGE_KEYS.NAV_LAYOUT, g.navLayout); } catch (e) {}
+      }
       if (g.lastCalMode === 'schedule' || g.lastCalMode === 'attendance') {
         state.calendarMode = g.lastCalMode;
         const calChip = document.getElementById('chip-cal-mode');
@@ -895,7 +917,10 @@
         certMasterLimitEl.value = String(c.certMasterRowLimit);
         if (typeof syncCustomSelect === 'function') syncCustomSelect('cert-master-row-limit');
       }
-      if (c.csView) state.csView = c.csView;
+      if (c.csView) {
+        state.csView = c.csView;
+        try { localStorage.setItem('pms_cs_active_view_v1', c.csView); } catch (e) { /* ignore */ }
+      }
       if (c.csFilterYear) state.csFilterYear = c.csFilterYear;
       if (c.csFilterMonth) state.csFilterMonth = c.csFilterMonth;
       if (c.csSpecApplyType) state.csSpecApplyType = c.csSpecApplyType;
@@ -1939,6 +1964,8 @@
       btn.innerHTML = origHtml;
     }
   }
+  window.showToast = showToast;
+  window.withButtonLoading = withButtonLoading;
 
   function updateDbStatus(isConnected, message = 'DB 연결됨') {
     const badge = document.getElementById('db-status-badge');
@@ -2301,6 +2328,8 @@
         }
         db = instrumentFirestoreUsage(firebase.firestore());
         isFirestoreActive = true;
+        window.db = db;
+        window.isFirestoreActive = true;
 
         // Firestore에서 최신 마스터 데이터 및 일정 인덱스를 1회 get()으로 로드
         const masterLoaded = await loadMasterDataFromDb();
@@ -2318,6 +2347,9 @@
         }
         if (window.NcrLedgerModule && typeof window.NcrLedgerModule.loadFromDb === 'function') {
           window.NcrLedgerModule.loadFromDb();
+        }
+        if (window.BizPlanModule && typeof window.BizPlanModule.loadFromDb === 'function') {
+          window.BizPlanModule.loadFromDb();
         }
         if (typeof syncAllInspectionV2FromDb === 'function') await syncAllInspectionV2FromDb();
         await loadPlanDataFromDb();
@@ -2337,6 +2369,7 @@
 
   function fallbackToLocal() {
     isFirestoreActive = false;
+    window.isFirestoreActive = false;
     updateDbStatus(false, '로컬 모드');
     loadLocalMasterData();
     loadLocalInspectionSchedules();
@@ -4234,6 +4267,10 @@
           if (window.LotShipmentModule && typeof window.LotShipmentModule.onActivate === 'function') {
             window.LotShipmentModule.onActivate();
           }
+        } else if (tabId === 'tab-biz-plan') {
+          if (window.BizPlanModule && typeof window.BizPlanModule.onActivate === 'function') {
+            window.BizPlanModule.onActivate();
+          }
         } else if (tabId === 'tab-ncr-ledger') {
           if (window.NcrLedgerModule && typeof window.NcrLedgerModule.onActivate === 'function') {
             window.NcrLedgerModule.onActivate();
@@ -4255,12 +4292,78 @@
     // 전역 및 디버그용 노출
     window.activateTab = activateTab;
 
+    // 상단 메뉴 클릭 시 펼침 패널 즉시 닫힘 처리 (마우스가 벗어날 때까지 유지)
+    const navTopSlot = document.getElementById('nav-top-slot');
+    const collapseTopNavMenu = () => {
+      if (!navTopSlot || state.navLayout === 'sidebar') return;
+      navTopSlot.classList.add('is-menu-collapsed');
+    };
+    if (navTopSlot) {
+      navTopSlot.addEventListener('mouseleave', () => {
+        navTopSlot.classList.remove('is-menu-collapsed');
+      });
+    }
+
+    // 상단 메뉴 1줄 수용 여부에 따라 넓은 화면(메뉴명 표시) / 좁은 화면(아이콘 축소) 자동 전환
+    let cachedFullTopNavWidth = 0;
+    const updateTopNavCompactMode = () => {
+      const root = document.documentElement;
+      const header = document.querySelector('.app-header');
+      const hLeft = document.querySelector('.header-left');
+      const hRight = document.querySelector('.header-right');
+      const tabsEl = document.querySelector('.nav-tabs');
+      if (!header || !hLeft || !hRight || !tabsEl || !navTopSlot) return;
+
+      if (state.navLayout === 'sidebar') {
+        root.classList.remove('nav-topbar-compact');
+        navTopSlot.style.removeProperty('--nav-slot-w');
+        return;
+      }
+      if (navTopSlot.matches(':hover') && !navTopSlot.classList.contains('is-menu-collapsed')) return;
+
+      const isCompact = root.classList.contains('nav-topbar-compact');
+      if (!isCompact) {
+        cachedFullTopNavWidth = tabsEl.offsetWidth || cachedFullTopNavWidth || 960;
+      } else if (!cachedFullTopNavWidth) {
+        root.classList.remove('nav-topbar-compact');
+        cachedFullTopNavWidth = tabsEl.offsetWidth || 960;
+        root.classList.add('nav-topbar-compact');
+      }
+
+      const sideMax = Math.max(hLeft.offsetWidth, hRight.offsetWidth);
+      const availW = header.clientWidth - sideMax * 2 - 48;
+      const threshold = isCompact ? cachedFullTopNavWidth + 16 : cachedFullTopNavWidth;
+
+      if (availW < threshold) {
+        root.classList.add('nav-topbar-compact');
+        navTopSlot.style.removeProperty('--nav-slot-w');
+      } else {
+        root.classList.remove('nav-topbar-compact');
+        navTopSlot.style.setProperty('--nav-slot-w', cachedFullTopNavWidth + 'px');
+      }
+    };
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const headerEl = document.querySelector('.app-header');
+      if (headerEl) {
+        let navResizeRaf = null;
+        const ro = new ResizeObserver(() => {
+          if (navResizeRaf) cancelAnimationFrame(navResizeRaf);
+          navResizeRaf = requestAnimationFrame(updateTopNavCompactMode);
+        });
+        ro.observe(headerEl);
+      }
+    }
+    window.addEventListener('resize', updateTopNavCompactMode);
+    requestAnimationFrame(updateTopNavCompactMode);
+
     // 네비게이션 탭 이벤트 바인딩 (이벤트 위임 방식 도입으로 무결성 보장)
     const navTabsContainer = document.querySelector('.nav-tabs');
     if (navTabsContainer) {
       navTabsContainer.addEventListener('click', async (e) => {
         const tabBtn = e.target.closest('.nav-tab');
         if (!tabBtn) return;
+        collapseTopNavMenu();
         const tabId = tabBtn.getAttribute('data-tab');
         if (!tabId) return;
         if (state.currentTab === tabId) return;
@@ -4296,9 +4399,10 @@
     dropdownItems.forEach(item => {
       item.addEventListener('click', async (e) => {
         e.stopPropagation();
+        collapseTopNavMenu();
         const wrap = item.closest('.nav-dropdown-wrap');
-        if (wrap) {
-          // 하위 메뉴 클릭 시 즉시 드롭다운 닫힘 처리
+        if (wrap && state.navLayout !== 'sidebar') {
+          // 하위 메뉴 클릭 시 즉시 드롭다운 닫힘 처리 (상단 바 모드)
           wrap.classList.remove('is-open');
           wrap.classList.add('is-closed');
           setTimeout(() => wrap.classList.remove('is-closed'), 350);
@@ -4345,9 +4449,10 @@
     });
 
     // -------------------------------------------------------------
-    // (D) 뷰 모드 전환
+    // (D) 뷰 모드 및 메뉴 레이아웃 전환
     // -------------------------------------------------------------
     applyViewMode(state.viewMode || 'default');
+    applyNavLayout(state.navLayout || 'topbar');
 
     const btnViewModeToggle = document.getElementById('btn-view-mode-toggle');
     if (btnViewModeToggle) {
@@ -4355,6 +4460,16 @@
         const nextMode = state.viewMode === 'wide' ? 'default' : 'wide';
         applyViewMode(nextMode);
         localStorage.setItem(STORAGE_KEYS.VIEW_MODE, nextMode);
+        scheduleUserPrefsSave();
+      });
+    }
+
+    const btnNavLayoutToggle = document.getElementById('btn-nav-layout-toggle');
+    if (btnNavLayoutToggle) {
+      btnNavLayoutToggle.addEventListener('click', () => {
+        const nextLayout = state.navLayout === 'sidebar' ? 'topbar' : 'sidebar';
+        applyNavLayout(nextLayout);
+        localStorage.setItem(STORAGE_KEYS.NAV_LAYOUT, nextLayout);
         scheduleUserPrefsSave();
       });
     }
@@ -11067,6 +11182,7 @@
     document.querySelectorAll('#cs-view-tabs .plan-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.csView = btn.dataset.csView || 'spec';
+        try { localStorage.setItem('pms_cs_active_view_v1', state.csView); } catch (e) { /* ignore */ }
         renderCertSettlementModule();
       });
     });
@@ -25837,7 +25953,7 @@
   // 15. 로그인 · 회원가입 승인 · 임시비밀번호 · 권한 관리 모듈
   // =========================================================================
   const AUTH_PERM_KEYS = [
-    'plan', 'receiverPlan', 'cert', 'inspection', 'production', 'workhours', 'attendance', 'quality', 'docManage', 'settings'
+    'bizPlan', 'plan', 'receiverPlan', 'cert', 'inspection', 'production', 'workhours', 'attendance', 'quality', 'docManage', 'settings'
   ];
 
   const DEFAULT_AUTH_DEPTS = ['감지기반', '유도등반', '수신기반', '생산관리', '품질', '제조기술', '기타'];
@@ -25846,35 +25962,35 @@
     admin: {
       label: '관리자', desc: '전체 메뉴 수정 및 가입·비밀번호 승인', short: 'A', cls: 'role-master', canApprove: true,
       permissions: {
-        plan: 'edit', receiverPlan: 'edit', cert: 'edit', inspection: 'edit',
+        bizPlan: 'edit', plan: 'edit', receiverPlan: 'edit', cert: 'edit', inspection: 'edit',
         production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', docManage: 'edit', settings: 'edit'
       }
     },
     manager: {
       label: '생산/팀장', desc: '생산·일정·품질 전체 관리 및 설정 조회', short: 'M', cls: 'role-manager', canApprove: false,
       permissions: {
-        plan: 'edit', receiverPlan: 'edit', cert: 'edit', inspection: 'edit',
+        bizPlan: 'edit', plan: 'edit', receiverPlan: 'edit', cert: 'edit', inspection: 'edit',
         production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', docManage: 'edit', settings: 'view'
       }
     },
     leader: {
       label: '현장반장', desc: '생산일보 입력 및 계획·일정·품질 조회', short: 'L', cls: 'role-leader', canApprove: false,
       permissions: {
-        plan: 'view', receiverPlan: 'view', cert: 'none', inspection: 'view',
+        bizPlan: 'view', plan: 'view', receiverPlan: 'view', cert: 'none', inspection: 'view',
         production: 'edit', workhours: 'none', attendance: 'view', quality: 'view', docManage: 'view', settings: 'none'
       }
     },
     qa: {
       label: '품질/검정', desc: '검정현황·품질검사 입력 및 계획 조회', short: 'Q', cls: 'role-qa', canApprove: false,
       permissions: {
-        plan: 'view', receiverPlan: 'view', cert: 'edit', inspection: 'view',
+        bizPlan: 'view', plan: 'view', receiverPlan: 'view', cert: 'edit', inspection: 'view',
         production: 'none', workhours: 'none', attendance: 'view', quality: 'edit', docManage: 'edit', settings: 'none'
       }
     },
     viewer: {
       label: '조회전용', desc: '설정 제외 전체 화면 조회만 가능', short: 'V', cls: 'role-viewer', canApprove: false,
       permissions: {
-        plan: 'view', receiverPlan: 'view', cert: 'view', inspection: 'view',
+        bizPlan: 'view', plan: 'view', receiverPlan: 'view', cert: 'view', inspection: 'view',
         production: 'view', workhours: 'view', attendance: 'view', quality: 'view', docManage: 'view', settings: 'none'
       }
     }
@@ -26360,6 +26476,7 @@
 
     const isAdminRole = u.role === 'admin';
     const perms = u.permissions || {};
+    const bizPlanPerm = isAdminRole ? 'edit' : (perms.bizPlan || perms.plan || 'view');
     const planPerm = isAdminRole ? 'edit' : (perms.plan || 'view');
     const recvPerm = isAdminRole ? 'edit' : (perms.receiverPlan || planPerm);
     const prodPerm = isAdminRole ? 'edit' : (perms.production || 'view');
@@ -26368,6 +26485,7 @@
 
     const tabMap = {
       'tab-dashboard': 'view',
+      'tab-biz-plan': bizPlanPerm,
       'tab-plan': (planPerm === 'none' && recvPerm === 'none') ? 'none' : (planPerm === 'edit' || recvPerm === 'edit' ? 'edit' : 'view'),
       'tab-receiver-plan': recvPerm,
       'tab-certification': isAdminRole ? 'edit' : (perms.cert || 'view'),
@@ -26473,6 +26591,7 @@
       const isAdminRole = u.role === 'admin';
       const perms = u.permissions || {};
       const pagePermDefs = [
+        { key: 'bizPlan', label: '사업계획' },
         { key: 'plan', label: '생산계획' },
         { key: 'receiverPlan', label: '수신기계획' },
         { key: 'cert', label: '검정현황' },
@@ -26513,6 +26632,7 @@
   const authPermModalState = { uid: null, draftPerms: {} };
 
   const AUTH_PERM_MODAL_LABELS = {
+    bizPlan: '사업계획',
     plan: '생산계획',
     receiverPlan: '수신기계획',
     cert: '검정현황',
@@ -33628,6 +33748,10 @@
         state.activeLines.daily = savedDailyMode;
         const dChip = document.getElementById('chip-daily-line');
         if (dChip) dChip.textContent = savedDailyMode === 'workhours' ? '공수집계' : '일보작성';
+      }
+      const savedCsView = localStorage.getItem('pms_cs_active_view_v1');
+      if (savedCsView && ['spec', 'summary', 'ledger', 'monthly'].includes(savedCsView)) {
+        state.csView = savedCsView;
       }
       const savedTab = bootPrefs?.global?.lastActiveTab || localStorage.getItem('pms_last_active_tab');
       if (savedTab && document.getElementById(savedTab)) {
