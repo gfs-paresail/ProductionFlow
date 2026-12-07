@@ -16724,13 +16724,14 @@
   }
 
   function saveLocalInspectionV2(targetWeekOnly) {
-    if (!state.inspectionTargetDate || !state.inspV2Data) return;
-    const weeksToSave = new Set([state.inspectionTargetDate]);
+    const weeksToSave = new Set();
+    if (state.inspectionTargetDate && state.inspV2Data) weeksToSave.add(state.inspectionTargetDate);
     if (!targetWeekOnly && state.inspV2DirtyWeeks) {
       state.inspV2DirtyWeeks.forEach(w => { if (w) weeksToSave.add(w); });
     }
+    if (weeksToSave.size === 0) return;
     weeksToSave.forEach(wk => {
-      const doc = wk === state.inspectionTargetDate
+      const doc = (wk === state.inspectionTargetDate && state.inspV2Data)
         ? state.inspV2Data
         : (state.inspV2Cache && state.inspV2Cache[wk]);
       if (!doc) return;
@@ -16835,20 +16836,20 @@
 
   async function saveInspectionV2ToDb() {
     if (isGuestReadOnly(true)) return;
-    const weekDate = state.inspectionTargetDate;
-    if (!weekDate) return;
-
-    saveLocalInspectionV2();
-
-    const weeksToSave = new Set([weekDate]);
+    const weekDate = state.inspectionTargetDate || '';
+    const weeksToSave = new Set();
+    if (weekDate && state.inspV2Data) weeksToSave.add(weekDate);
     if (state.inspV2DirtyWeeks) {
       state.inspV2DirtyWeeks.forEach(w => { if (w) weeksToSave.add(w); });
     }
+    if (weeksToSave.size === 0) return;
+
+    saveLocalInspectionV2();
 
     let dbSaved = false;
     if (isFirestoreActive && db) {
       for (const wk of weeksToSave) {
-        const doc = wk === weekDate ? state.inspV2Data : (state.inspV2Cache && state.inspV2Cache[wk]);
+        const doc = (wk === weekDate && state.inspV2Data) ? state.inspV2Data : (state.inspV2Cache && state.inspV2Cache[wk]);
         if (!doc) continue;
         const payload = {
           weekDate: wk,
@@ -16871,9 +16872,12 @@
         }
       }
     }
-    if (state.inspV2DirtyWeeks) state.inspV2DirtyWeeks.clear();
+    if (state.inspV2DirtyWeeks) {
+      weeksToSave.forEach(w => state.inspV2DirtyWeeks.delete(w));
+    }
     markAsDirty(false);
-    showToast(dbSaved ? `${weekDate} 일정계획이 DB에 저장되었습니다.` : `${weekDate} 일정계획이 로컬에 저장되었습니다.`);
+    const labelWeek = weekDate || Array.from(weeksToSave)[0] || '';
+    showToast(dbSaved ? `${labelWeek} 일정계획이 DB에 저장되었습니다.` : `${labelWeek} 일정계획이 로컬에 저장되었습니다.`);
     renderSidebarSchedulesV2();
     renderInspectionV2();
   }
@@ -18481,9 +18485,10 @@
           moved = true;
         } else if (curGoalOnDay < inspectVal) {
           let needed = inspectVal - curGoalOnDay;
+          // 초과 작업 시 일정의 가장 마지막 날(최신 날짜) 예정 수량부터 차감
           const otherEntries = Object.entries(dGoals)
             .filter(([d, g]) => d !== dateStr && parseSafeInt(g) > 0)
-            .sort((a, b) => a[0].localeCompare(b[0]));
+            .sort((a, b) => b[0].localeCompare(a[0]));
 
           otherEntries.forEach(([otherDate, otherGoalRaw]) => {
             if (needed <= 0) return;
@@ -21321,6 +21326,7 @@
     const wrap = document.getElementById('cal-pool-weeks-wrap');
     const countEl = document.getElementById('cal-pool-total-count');
     if (!wrap) return;
+    const prevScrollTop = wrap.scrollTop;
 
     const lineFilter = state.calSchedLineFilter || 'ALL';
     const searchQ = String(document.getElementById('cal-pool-search')?.value || '').trim().toLowerCase();
@@ -21328,7 +21334,9 @@
     const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
     const lineOrder = { '감지기반': 1, '유도등반': 2, '수신기반': 3 };
 
+    if (!state._calPoolSelectedRowIds) state._calPoolSelectedRowIds = new Set();
     const weekMap = new Map();
+    const visibleUnallocIds = new Set();
     let totalChips = 0;
 
     (state.certSavedRows || []).forEach(cRow => {
@@ -21352,6 +21360,7 @@
       const unallocQty = Math.max(0, lotQty - goalSum);
       if (hideAllocated && unallocQty <= 0) return;
 
+      if (unallocQty > 0) visibleUnallocIds.add(cRow.id);
       totalChips++;
       if (!weekMap.has(wk)) weekMap.set(wk, []);
       weekMap.get(wk).push({
@@ -21366,7 +21375,16 @@
       });
     });
 
-    if (countEl) countEl.textContent = `(${totalChips})`;
+    Array.from(state._calPoolSelectedRowIds).forEach(id => {
+      if (!visibleUnallocIds.has(id)) state._calPoolSelectedRowIds.delete(id);
+    });
+    const selectedCnt = state._calPoolSelectedRowIds.size;
+
+    if (countEl) {
+      countEl.innerHTML = selectedCnt > 0
+        ? `(${totalChips}) <span id="cal-pool-sel-clear" class="cal-pool-sel-badge" title="클릭 시 선택 해제">${selectedCnt}선택 ×</span>`
+        : `(${totalChips})`;
+    }
     const tabCntEl = document.getElementById('cal-pool-tab-cnt');
     if (tabCntEl) tabCntEl.textContent = `(${totalChips})`;
 
@@ -21392,6 +21410,7 @@
       const chipsHtml = items.map(it => {
         const lineCls = getCalSchedLineClass(it.lineName);
         const isDone = it.unallocQty <= 0;
+        const isSelected = !isDone && state._calPoolSelectedRowIds.has(it.cRow.id);
         const qtyLabel = isDone ? '배분완료' : `잔여 ${it.unallocQty.toLocaleString()}`;
         const siteText = String(it.cRow.site || '').trim();
         const siteHtml = siteText
@@ -21401,7 +21420,7 @@
           ? ` · 검정 ${typeof getInspWeekShortLabel === 'function' ? getInspWeekShortLabel(it.certWk) : it.certWk}`
           : '';
         return `
-          <div class="cal-pool-chip ${lineCls} ${isDone ? 'is-done' : ''}" draggable="${!isDone}" data-row-id="${escapeHtmlPlan(it.cRow.id)}" data-unalloc="${it.unallocQty}" title="달력 날짜 칸으로 드래그하여 배분 (총 ${it.lotQty.toLocaleString()} / 배분 ${it.goalSum.toLocaleString()})">
+          <div class="cal-pool-chip ${lineCls} ${isDone ? 'is-done' : ''} ${isSelected ? 'is-selected' : ''}" draggable="${!isDone}" data-row-id="${escapeHtmlPlan(it.cRow.id)}" data-unalloc="${it.unallocQty}" title="클릭으로 다중 선택/해제 · 달력 날짜 칸으로 드래그하여 배분 (총 ${it.lotQty.toLocaleString()} / 배분 ${it.goalSum.toLocaleString()})">
             <div class="cal-pool-chip-main">
               <span class="cal-pool-chip-name">${escapeHtmlPlan(it.dispName)}</span>
               ${siteHtml}
@@ -21422,6 +21441,7 @@
         </div>
       `;
     }).join('');
+    wrap.scrollTop = prevScrollTop;
   }
 
   function syncCalSchedSidebarPaneUI() {
@@ -21435,9 +21455,64 @@
     });
   }
 
+  function assignCalPoolChipsToDate(rowIds, targetDateStr) {
+    const ids = Array.from(new Set((Array.isArray(rowIds) ? rowIds : []).filter(Boolean)));
+    if (ids.length === 0 || !targetDateStr) return false;
+
+    const candidates = [];
+    ids.forEach(id => {
+      const cRow = (state.certSavedRows || []).find(r => r.id === id);
+      if (!cRow) return;
+      const itemSt = ensureInspItemState(cRow);
+      if (!itemSt.dailyGoals) itemSt.dailyGoals = {};
+      const lotQty = parseSafeInt(cRow.qty);
+      const totalAllocated = Object.values(itemSt.dailyGoals).reduce((acc, v) => acc + parseSafeInt(v), 0);
+      const unalloc = Math.max(0, lotQty - totalAllocated);
+      if (unalloc > 0) candidates.push({ cRow, itemSt, unalloc });
+    });
+
+    if (candidates.length === 0) {
+      showToast('배분 가능한 잔여 수량이 없습니다.');
+      return false;
+    }
+
+    const daySt = getAttendanceDayStatus(targetDateStr);
+    if (daySt.isOffDay) {
+      if (!confirm(`[${targetDateStr}]는 ${daySt.holidayName || daySt.closedReason || '주말/휴무일'}입니다.\n선택한 ${candidates.length}건의 일정을 배정하시겠습니까?`)) {
+        return false;
+      }
+    }
+
+    let totalQty = 0;
+    candidates.forEach(({ itemSt, unalloc }) => {
+      itemSt.dailyGoals[targetDateStr] = parseSafeInt(itemSt.dailyGoals[targetDateStr]) + unalloc;
+      totalQty += unalloc;
+    });
+
+    if (state._calPoolSelectedRowIds) state._calPoolSelectedRowIds.clear();
+    renderAttendanceModule();
+    try {
+      saveLocalInspectionV2();
+      if (typeof saveInspectionV2ToDb === 'function') saveInspectionV2ToDb(true);
+      markAsDirty(true);
+    } catch (err) {
+      console.warn('일정 일괄 배정 저장 중 오류:', err);
+    }
+
+    if (candidates.length === 1) {
+      const only = candidates[0];
+      const dispName = getDisplayNameByCode(only.cRow.code, only.cRow.name || only.cRow.code || '-');
+      showToast(`${dispName}: ${targetDateStr}에 ${only.unalloc.toLocaleString()}개 배정되었습니다.`);
+    } else {
+      showToast(`${candidates.length}개 로트(총 ${totalQty.toLocaleString()}개)가 ${targetDateStr}에 일괄 배정되었습니다.`);
+    }
+    return true;
+  }
+
   function assignCalPoolChipToDate(rowId, targetDateStr, fromDateStr = null) {
     if (!rowId || !targetDateStr) return false;
-    if (fromDateStr && fromDateStr === targetDateStr) return false;
+    if (!fromDateStr) return assignCalPoolChipsToDate([rowId], targetDateStr);
+    if (fromDateStr === targetDateStr) return false;
     const cRow = (state.certSavedRows || []).find(r => r.id === rowId);
     if (!cRow) return false;
 
@@ -21468,10 +21543,14 @@
     itemSt.dailyGoals[targetDateStr] = parseSafeInt(itemSt.dailyGoals[targetDateStr]) + qty;
 
     if (fromDateStr) state.calSchedSelectedDate = targetDateStr;
-    saveLocalInspectionV2();
-    if (typeof saveInspectionV2ToDb === 'function') saveInspectionV2ToDb(true);
-    markAsDirty(true);
     renderAttendanceModule();
+    try {
+      saveLocalInspectionV2();
+      if (typeof saveInspectionV2ToDb === 'function') saveInspectionV2ToDb(true);
+      markAsDirty(true);
+    } catch (err) {
+      console.warn('일정 배정 저장 중 오류:', err);
+    }
     showToast(
       fromDateStr
         ? `${dispName}: ${fromDateStr} → ${targetDateStr} (${qty.toLocaleString()}개) 이동되었습니다.`
@@ -22487,9 +22566,16 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule' && state.calSchedExpandedWeekIdx !== null) {
-        state.calSchedExpandedWeekIdx = null;
-        renderAttendanceModule();
+      if (e.key === 'Escape' && state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule') {
+        if (state._calPoolSelectedRowIds && state._calPoolSelectedRowIds.size > 0) {
+          state._calPoolSelectedRowIds.clear();
+          renderCalSchedUnallocPool();
+          return;
+        }
+        if (state.calSchedExpandedWeekIdx !== null) {
+          state.calSchedExpandedWeekIdx = null;
+          renderAttendanceModule();
+        }
       }
     });
 
@@ -22692,10 +22778,16 @@
         poolWrap.addEventListener('dragstart', (e) => {
           const chip = e.target.closest('.cal-pool-chip');
           if (!chip || chip.getAttribute('draggable') !== 'true') return;
-          draggingCalPool = { rowId: chip.dataset.rowId, fromDate: null };
+          const rowId = chip.dataset.rowId;
+          const sel = state._calPoolSelectedRowIds;
+          if (sel && sel.has(rowId) && sel.size > 1) {
+            draggingCalPool = { rowIds: Array.from(sel), fromDate: null };
+          } else {
+            draggingCalPool = { rowId, fromDate: null };
+          }
           if (e.dataTransfer) {
             e.dataTransfer.effectAllowed = 'copyMove';
-            e.dataTransfer.setData('text/plain', chip.dataset.rowId);
+            e.dataTransfer.setData('text/plain', rowId);
           }
         });
         poolWrap.addEventListener('dragend', () => {
@@ -22705,6 +22797,11 @@
           });
         });
         poolWrap.addEventListener('click', (e) => {
+          if (e.target.closest('#cal-pool-sel-clear')) {
+            if (state._calPoolSelectedRowIds) state._calPoolSelectedRowIds.clear();
+            renderCalSchedUnallocPool();
+            return;
+          }
           const wkHead = e.target.closest('.cal-pool-week-head');
           if (wkHead) {
             const wk = wkHead.dataset.poolWeek;
@@ -22712,16 +22809,16 @@
             if (state._calPoolFoldedWeeks.has(wk)) state._calPoolFoldedWeeks.delete(wk);
             else state._calPoolFoldedWeeks.add(wk);
             renderCalSchedUnallocPool();
-    syncCalSchedSidebarPaneUI();
+            syncCalSchedSidebarPaneUI();
             return;
           }
           const chip = e.target.closest('.cal-pool-chip');
           if (chip && parseSafeInt(chip.dataset.unalloc) > 0) {
-            if (state.calSchedSelectedDate) {
-              assignCalPoolChipToDate(chip.dataset.rowId, state.calSchedSelectedDate, null);
-            } else {
-              showToast('달력의 날짜 칸으로 드래그하거나, 날짜를 먼저 클릭한 뒤 칩을 클릭하세요.');
-            }
+            const rowId = chip.dataset.rowId;
+            if (!state._calPoolSelectedRowIds) state._calPoolSelectedRowIds = new Set();
+            if (state._calPoolSelectedRowIds.has(rowId)) state._calPoolSelectedRowIds.delete(rowId);
+            else state._calPoolSelectedRowIds.add(rowId);
+            renderCalSchedUnallocPool();
           }
         });
       }
@@ -22792,7 +22889,9 @@
           draggingCalPool = null;
           if (!cell || !cell.dataset.date) return;
           if (payload.fromDate && payload.fromDate === cell.dataset.date) return;
-          if (payload.fromDate && e.altKey) {
+          if (Array.isArray(payload.rowIds) && payload.rowIds.length > 0) {
+            assignCalPoolChipsToDate(payload.rowIds, cell.dataset.date);
+          } else if (payload.fromDate && e.altKey) {
             shiftCalLotScheduleByDelta(payload.rowId, payload.fromDate, cell.dataset.date);
           } else {
             assignCalPoolChipToDate(payload.rowId, cell.dataset.date, payload.fromDate);
@@ -28746,6 +28845,32 @@
     };
   }
 
+  function getDefaultReportCells() {
+    return {
+      lot: 'E6',
+      qty: 'E8',
+      defectQty: 'G6',
+      inspectQty: 'G8',
+      remark: 'C10'
+    };
+  }
+
+  function normalizeReportCells(srcCells) {
+    const def = getDefaultReportCells();
+    const s = (srcCells && typeof srcCells === 'object') ? srcCells : {};
+    const cleanAddr = (val, fallback) => {
+      const up = String(val || '').trim().toUpperCase();
+      return /^[A-Z]{1,3}\d{1,5}$/.test(up) ? up : fallback;
+    };
+    return {
+      lot: cleanAddr(s.lot, def.lot),
+      qty: cleanAddr(s.qty, def.qty),
+      defectQty: cleanAddr(s.defectQty, def.defectQty),
+      inspectQty: cleanAddr(s.inspectQty, def.inspectQty),
+      remark: cleanAddr(s.remark, def.remark)
+    };
+  }
+
   function saveDefaultReportPositions(pos) {
     if (pos) localStorage.setItem(STORAGE_KEYS.REPORT_DEFAULT_POS, JSON.stringify(pos));
   }
@@ -28827,11 +28952,16 @@
     if (!cRow) return;
     const tpl = findReportTemplateForCode(cRow.code);
     if (!tpl || !tpl.fileBase64) {
-      alert(`[설정 > 공정검사 보고서 양식]에서 품목(${cRow.code})에 연결된 .pdf 양식을 먼저 등록해 주세요.`);
+      alert(`[설정 > 공정검사 보고서 양식]에서 품목(${cRow.code})에 연결된 .xlsx 양식을 먼저 등록해 주세요.`);
       return;
     }
-    if (typeof PDFLib === 'undefined') {
-      alert('PDF 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하거나 새로고침해 주세요.');
+    const isXlsxTpl = /\.xlsx$/i.test(String(tpl.fileName || '')) || String(tpl.fileBase64 || '').includes('spreadsheetml');
+    if (!isXlsxTpl) {
+      alert(`등록된 양식(${tpl.fileName || tpl.name})이 .xlsx 파일이 아닙니다. 설정에서 .xlsx 양식으로 다시 등록해 주세요.`);
+      return;
+    }
+    if (typeof ExcelJS === 'undefined') {
+      alert('Excel 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하거나 새로고침해 주세요.');
       return;
     }
 
@@ -28848,97 +28978,64 @@
 
     try {
       const bytes = base64ToUint8Array(tpl.fileBase64);
-      const pdfDoc = await PDFLib.PDFDocument.load(bytes);
-      const pages = pdfDoc.getPages();
-      const page = pages[0];
-      if (!page) {
-        alert('PDF 파일에서 첫 번째 페이지를 찾을 수 없습니다.');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(bytes.buffer);
+      const ws = wb.worksheets[0];
+      if (!ws) {
+        alert('엑셀 파일에서 첫 번째 시트를 찾을 수 없습니다.');
         return;
       }
 
-      const box = page.getCropBox ? page.getCropBox() : page.getMediaBox();
-      const rot = ((page.getRotation ? page.getRotation().angle : 0) % 360 + 360) % 360;
-      const visW = (rot === 90 || rot === 270) ? box.height : box.width;
-      const visH = (rot === 90 || rot === 270) ? box.width : box.height;
-      // PDF 내부 MediaBox 배율과 무관하게 실제 A4 용지 기준 pt 크기로 보정
-      const a4RefH = visW > visH ? 595.28 : 841.89;
-      const ptScale = visH / a4RefH;
+      const cells = normalizeReportCells(tpl.cells);
+      const lotText = String(cRow.lotNo || '').trim();
+      const remarkText = String(cRow.site || '').trim();
 
-      const pos = normalizeReportPositions(tpl.positions);
-      const fontSizePt = Number(tpl.fontSize) || 10;
+      if (cells.lot) ws.getCell(cells.lot).value = lotText;
+      if (cells.qty) ws.getCell(cells.qty).value = lotQty;
+      if (cells.defectQty) ws.getCell(cells.defectQty).value = defectQty;
+      if (cells.inspectQty) ws.getCell(cells.inspectQty).value = inspectQty;
+      if (cells.remark) ws.getCell(cells.remark).value = remarkText;
 
-      const fields = [
-        { key: 'lot', text: String(cRow.lotNo || '').trim(), align: 'center' },
-        { key: 'qty', text: String(lotQty), align: 'center' },
-        { key: 'remark', text: String(cRow.site || '').trim(), align: 'left' },
-        { key: 'defectQty', text: String(defectQty), align: 'center' },
-        { key: 'inspectQty', text: String(inspectQty), align: 'center' }
-      ];
+      const outBuf = await wb.xlsx.writeBuffer();
+      const outBytes = new Uint8Array(outBuf);
+      let binStr = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < outBytes.length; i += chunkSize) {
+        binStr += String.fromCharCode.apply(null, outBytes.subarray(i, i + chunkSize));
+      }
+      const outBase64 = btoa(binStr);
 
-      for (const f of fields) {
-        if (f.text === '') continue;
-        const p = pos[f.key];
-        if (!p) continue;
-        const pngInfo = renderTextToPngDataUrl(f.text, fontSizePt);
-        if (!pngInfo) continue;
-        const pngBytes = base64ToUint8Array(pngInfo.dataUrl);
-        const embedded = await pdfDoc.embedPng(pngBytes);
-        const imgW = pngInfo.widthPt * ptScale;
-        const imgH = pngInfo.heightPt * ptScale;
-        const hasBox = Number(p.w) > 0 && Number(p.h) > 0;
-        const isLeft = f.align === 'left';
-        const ux = (hasBox && !isLeft) ? (p.x + p.w / 2) : p.x;
-        const uy = hasBox ? (p.y + p.h / 2) : p.y;
-        const xShift = (hasBox && !isLeft) ? (-imgW / 2) : (isLeft ? 4 * ptScale : 0);
+      const safeCode = String(cRow.code || 'report').replace(/[\\/:*?"<>|]/g, '_');
+      const safeLot = lotText.replace(/[\\/:*?"<>|]/g, '_');
+      const fileName = `공정검사보고서_${safeCode}${safeLot ? '_' + safeLot : ''}.xlsx`;
 
-        let drawX = box.x + ux * box.width + xShift;
-        let drawY = box.y + (1 - uy) * box.height - (imgH / 2);
-        let deg = 0;
-
-        if (rot === 90) {
-          drawX = box.x + uy * box.width + (imgH / 2);
-          drawY = box.y + ux * box.height + xShift;
-          deg = 90;
-        } else if (rot === 180) {
-          drawX = box.x + (1 - ux) * box.width - xShift;
-          drawY = box.y + uy * box.height + (imgH / 2);
-          deg = 180;
-        } else if (rot === 270) {
-          drawX = box.x + (1 - uy) * box.width - (imgH / 2);
-          drawY = box.y + (1 - ux) * box.height - xShift;
-          deg = 270;
-        }
-
-        page.drawImage(embedded, {
-          x: drawX,
-          y: drawY,
-          width: imgW,
-          height: imgH,
-          rotate: PDFLib.degrees(deg)
+      let previewOpened = false;
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 2500);
+        const res = await fetch('http://127.0.0.1:18520/print-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileName, base64: outBase64 }),
+          signal: ctrl.signal
         });
+        clearTimeout(timer);
+        if (res.ok) previewOpened = true;
+      } catch (helperErr) {
+        /* 로컬 도우미 미실행 시 파일 다운로드로 폴백 */
       }
 
-      const pdfBytes = await pdfDoc.save();
-      const pdfBlobUrl = URL.createObjectURL(new Blob([pdfBytes], { type: 'application/pdf' }));
-
-      let iframe = document.getElementById('rpt-print-iframe');
-      if (!iframe) {
-        iframe = document.createElement('iframe');
-        iframe.id = 'rpt-print-iframe';
-        iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
-        document.body.appendChild(iframe);
+      if (!previewOpened) {
+        const blob = new Blob([outBytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
-      iframe.onload = () => {
-        setTimeout(() => {
-          try {
-            iframe.contentWindow.focus();
-            iframe.contentWindow.print();
-          } catch (printErr) {
-            window.open(pdfBlobUrl, '_blank');
-          }
-        }, 180);
-      };
-      iframe.src = pdfBlobUrl;
 
       state.reportPrintedMap[cRow.id] = {
         printedAt: new Date().toISOString(),
@@ -28949,10 +29046,15 @@
       };
       await saveReportPrintedToDb();
       renderInspectionTable();
-      showToast(`공정검사보고서 인쇄 화면을 열었습니다 (${cRow.code})`);
+      if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule' && typeof renderAttendanceModule === 'function') {
+        renderAttendanceModule();
+      }
+      showToast(previewOpened
+        ? `Excel 인쇄 미리보기를 실행했습니다 (${cRow.code})`
+        : 'Excel 도우미(excel-print-helper.ps1)가 꺼져 있어 .xlsx 파일로 다운로드했습니다.');
     } catch (err) {
-      console.error('PDF 보고서 생성 실패:', err);
-      alert('PDF 보고서 생성 중 오류가 발생했습니다: ' + (err?.message || err));
+      console.error('Excel 보고서 생성 실패:', err);
+      alert('Excel 보고서 생성 중 오류가 발생했습니다: ' + (err?.message || err));
     }
   }
 
@@ -28983,8 +29085,8 @@
     const dzText = document.getElementById('rpt-dropzone-text');
     if (dzText) {
       dzText.textContent = activeRptGroup === '분류대기'
-        ? '.pdf 양식 파일을 여기에 드래그&드롭하거나 클릭하세요 → [분류대기]로 즉시 등록됩니다'
-        : `.pdf 양식 파일을 여기에 드래그&드롭하거나 클릭하세요 → [${activeRptGroup}]으로 즉시 등록됩니다`;
+        ? '.xlsx 양식 파일을 여기에 드래그&드롭하거나 클릭하세요 → [분류대기]로 즉시 등록됩니다'
+        : `.xlsx 양식 파일을 여기에 드래그&드롭하거나 클릭하세요 → [${activeRptGroup}]으로 즉시 등록됩니다`;
     }
 
     if (!rptGroupTouched && allTpls.length > 0 && !allTpls.some(t => (t.group || '분류대기') === activeRptGroup)) {
@@ -28999,8 +29101,8 @@
         const dzText2 = document.getElementById('rpt-dropzone-text');
         if (dzText2) {
           dzText2.textContent = activeRptGroup === '분류대기'
-            ? '.pdf 양식 파일을 여기에 드래그&드롭하거나 클릭하여 업로드하세요 (여러 개 가능)'
-            : `.pdf 양식 파일을 여기에 드래그&드롭하거나 클릭하세요 → [${activeRptGroup}]으로 즉시 등록됩니다`;
+            ? '.xlsx 양식 파일을 여기에 드래그&드롭하거나 클릭하여 업로드하세요 (여러 개 가능)'
+            : `.xlsx 양식 파일을 여기에 드래그&드롭하거나 클릭하세요 → [${activeRptGroup}]으로 즉시 등록됩니다`;
         }
       }
     }
@@ -29011,7 +29113,7 @@
     const curTpl = tpls.find(t => t.id === state.activeReportTemplateId) || null;
 
     if (tpls.length === 0) {
-      listEl.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:18px 12px; text-align:center;">[${esc(activeRptGroup)}]에 등록된 양식이 없습니다.<br>왼쪽 영역에 .pdf 파일을 드래그&amp;드롭하세요.</div>`;
+      listEl.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:18px 12px; text-align:center;">[${esc(activeRptGroup)}]에 등록된 양식이 없습니다.<br>왼쪽 영역에 .xlsx 파일을 드래그&amp;드롭하세요.</div>`;
     } else {
       listEl.innerHTML = tpls.map(t => `
         <div class="rpt-tpl-item ${curTpl && curTpl.id === t.id ? 'active' : ''}" data-tpl-id="${esc(t.id)}">
@@ -29024,28 +29126,33 @@
     }
 
     const fileInfo = document.getElementById('rpt-tpl-file-info');
-    const fontSel = document.getElementById('rpt-font-size');
-    const posBtn = document.getElementById('btn-rpt-open-pos-modal');
     const posSum = document.getElementById('rpt-pos-summary');
     const delBtn = document.getElementById('btn-rpt-tpl-delete');
     const saveBtn = document.getElementById('btn-rpt-tpl-save');
+    const cellKeys = ['lot', 'qty', 'defectQty', 'inspectQty', 'remark'];
+    const cells = normalizeReportCells(curTpl?.cells);
 
     if (curTpl) {
       if (fileInfo) fileInfo.textContent = curTpl.fileName || curTpl.name || '선택된 파일 없음';
-      if (fontSel) { fontSel.value = String(curTpl.fontSize || 10); fontSel.disabled = false; syncCustomSelect('rpt-font-size'); }
-      if (posBtn) posBtn.disabled = false;
+      cellKeys.forEach(k => {
+        const inp = document.getElementById(`rpt-cell-${k}`);
+        if (inp) { inp.value = cells[k]; inp.disabled = false; }
+      });
+      const isXlsx = /\.xlsx$/i.test(String(curTpl.fileName || '')) || String(curTpl.fileBase64 || '').includes('spreadsheetml');
       if (posSum) {
-        posSum.textContent = curTpl.positions
-          ? `출력 위치 지정 완료 (${curTpl.fontSize || 10}pt · Pretendard)`
-          : '기본 위치 적용 중 — [클릭으로 위치 지정]으로 맞춰주세요.';
+        posSum.textContent = isXlsx
+          ? `셀 매핑: 로트 ${cells.lot} · 수량 ${cells.qty} · 불량 ${cells.defectQty} · 검사 ${cells.inspectQty} · 비고 ${cells.remark}`
+          : '기존 .pdf 양식입니다. .xlsx 파일로 다시 업로드해 주세요.';
       }
       if (delBtn) delBtn.style.display = 'inline-flex';
       if (saveBtn) saveBtn.disabled = false;
     } else {
       if (fileInfo) fileInfo.textContent = '선택된 양식 없음';
-      if (fontSel) { fontSel.value = '10'; fontSel.disabled = true; syncCustomSelect('rpt-font-size'); }
-      if (posBtn) posBtn.disabled = true;
-      if (posSum) posSum.textContent = '가운데 [등록된 양식 목록]에서 양식을 선택하거나 .pdf 양식을 업로드해 주세요.';
+      cellKeys.forEach(k => {
+        const inp = document.getElementById(`rpt-cell-${k}`);
+        if (inp) { inp.value = cells[k]; inp.disabled = true; }
+      });
+      if (posSum) posSum.textContent = '가운데 [등록된 양식 목록]에서 양식을 선택하거나 .xlsx 양식을 업로드해 주세요.';
       if (delBtn) delBtn.style.display = 'none';
       if (saveBtn) saveBtn.disabled = true;
     }
@@ -29133,16 +29240,16 @@
     loadLocalReportTemplates();
 
     const handleDroppedReportFiles = (files) => {
-      const pdfFiles = Array.from(files || []).filter(f => f && f.name.toLowerCase().endsWith('.pdf'));
-      if (pdfFiles.length === 0) {
-        alert('.pdf 형식의 파일만 업로드할 수 있습니다.');
+      const xlsxFiles = Array.from(files || []).filter(f => f && f.name.toLowerCase().endsWith('.xlsx'));
+      if (xlsxFiles.length === 0) {
+        alert('.xlsx 형식의 엑셀 파일만 업로드할 수 있습니다.');
         return;
       }
 
       const existingNames = new Set((state.reportTemplates || []).map(t => String(t.fileName || t.name || '').trim().toLowerCase()));
       const uniqueFiles = [];
       const dupNames = [];
-      pdfFiles.forEach(file => {
+      xlsxFiles.forEach(file => {
         const normName = String(file.name || '').trim().toLowerCase();
         if (existingNames.has(normName)) {
           dupNames.push(file.name);
@@ -29164,12 +29271,11 @@
         reader.onload = async () => {
           const newTpl = {
             id: 'rpt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-            name: file.name.replace(/\.pdf$/i, ''),
+            name: file.name.replace(/\.xlsx$/i, ''),
             group: targetGroup,
             fileName: file.name,
             fileBase64: reader.result,
-            fontSize: 10,
-            positions: getDefaultReportPositions(),
+            cells: getDefaultReportCells(),
             itemCodes: [],
             updatedAt: new Date().toISOString()
           };
@@ -29406,15 +29512,21 @@
         return;
       }
       await withButtonLoading('btn-rpt-tpl-save', '저장 중...', async () => {
-        curTpl.fontSize = Number(document.getElementById('rpt-font-size')?.value || curTpl.fontSize || 10);
+        curTpl.cells = normalizeReportCells({
+          lot: document.getElementById('rpt-cell-lot')?.value,
+          qty: document.getElementById('rpt-cell-qty')?.value,
+          defectQty: document.getElementById('rpt-cell-defectQty')?.value,
+          inspectQty: document.getElementById('rpt-cell-inspectQty')?.value,
+          remark: document.getElementById('rpt-cell-remark')?.value
+        });
         curTpl.updatedAt = new Date().toISOString();
 
         const savedOk = await saveReportTemplateToDb(curTpl);
         renderReportTemplatesPane();
         if (savedOk) {
-          showToast('양식 설정이 저장되었습니다.');
+          showToast('양식 셀 설정이 저장되었습니다.');
         } else {
-          showToast('양식 DB 저장에 실패했습니다. PDF 용량(1MB 이하)을 확인해 주세요.');
+          showToast('양식 DB 저장에 실패했습니다. 파일 용량(1MB 이하)을 확인해 주세요.');
         }
       });
     });

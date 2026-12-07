@@ -16003,6 +16003,24 @@ html.dark-mode .grid-cf-btn-link:hover {
   opacity: 0.55;
   background: #f8fafc;
 }
+.cal-pool-chip.is-selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+.cal-pool-sel-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
 .cal-pool-chip-main {
   min-width: 0;
   flex: 1;
@@ -16275,6 +16293,11 @@ html.dark-mode .cal-pool-chip {
 }
 html.dark-mode .cal-pool-chip.is-done {
   background: #0f172a;
+}
+html.dark-mode .cal-pool-chip.is-selected {
+  border-color: #60a5fa;
+  background: rgba(37, 99, 235, 0.22);
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.28);
 }
 html.dark-mode .cal-pool-chip-qty {
   background: rgba(37, 99, 235, 0.25);
