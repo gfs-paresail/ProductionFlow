@@ -2339,6 +2339,7 @@
         await loadInspectionSchedulesFromDb();
         await loadInspectionDataFromDb(state.inspectionTargetDate);
         await loadCertDataFromDb();
+        if (typeof startCertAndQualityRealtimeSync === 'function') startCertAndQualityRealtimeSync();
         if (typeof startDocLedgerRealtimeSync === 'function') startDocLedgerRealtimeSync();
         if (typeof startWorkTimerRealtimeSync === 'function') startWorkTimerRealtimeSync();
         if (typeof startUserRequestsRealtimeSync === 'function') startUserRequestsRealtimeSync();
@@ -5533,17 +5534,128 @@
     saveLocalCertData();
   }
 
+  function syncCertSnapshotTracking(kind, rows, deletedIds) {
+    const list = Array.isArray(rows) ? rows : [];
+    const baseIds = new Set();
+    const baseMap = new Map();
+    list.forEach(r => {
+      if (r && r.id) {
+        baseIds.add(r.id);
+        try { baseMap.set(r.id, JSON.stringify(r)); } catch (e) { /* ignore */ }
+      }
+    });
+    const delList = Array.isArray(deletedIds) ? deletedIds.filter(Boolean).slice(-400) : [];
+    if (kind === 'quality') {
+      state._qualityBaseIds = baseIds;
+      state._qualityBaseMap = baseMap;
+      state._qualityDeletedIds = new Set(delList);
+    } else {
+      state._certBaseIds = baseIds;
+      state._certBaseMap = baseMap;
+      state._certDeletedIds = new Set(delList);
+    }
+  }
+
+  function mergeRowArraysWithBase(localRows, remoteRows, baseIds, baseMap, deletedIdsSet, forceOverwrite = false) {
+    if (forceOverwrite) {
+      return {
+        mergedRows: Array.isArray(localRows) ? [...localRows] : [],
+        mergedDeletedIds: []
+      };
+    }
+    const localList = Array.isArray(localRows) ? localRows : [];
+    const remoteList = Array.isArray(remoteRows) ? remoteRows : [];
+    const prevBaseIds = baseIds instanceof Set ? baseIds : new Set();
+    const prevBaseMap = baseMap instanceof Map ? baseMap : new Map();
+
+    const localIdSet = new Set(localList.map(r => r && r.id).filter(Boolean));
+    const mergedDel = new Set(deletedIdsSet instanceof Set ? deletedIdsSet : []);
+    // 이전 스냅샷에 있었으나 로컬에서 제거된 ID도 자동으로 삭제 이력에 추가
+    prevBaseIds.forEach(id => {
+      if (!localIdSet.has(id)) mergedDel.add(id);
+    });
+
+    const remoteMap = new Map();
+    remoteList.forEach(r => {
+      if (r && r.id) remoteMap.set(r.id, r);
+    });
+
+    const result = [];
+    const seen = new Set();
+
+    // 1) 로컬 행 기준: 삭제 이력에 없는 행 유지 (로컬에서 수정되지 않았고 원격에 최신본이 있으면 원격본 우선)
+    localList.forEach(lr => {
+      if (!lr || !lr.id || mergedDel.has(lr.id) || seen.has(lr.id)) return;
+      seen.add(lr.id);
+      const rr = remoteMap.get(lr.id);
+      if (rr && prevBaseMap.has(lr.id)) {
+        let localJson = '';
+        try { localJson = JSON.stringify(lr); } catch (e) { /* ignore */ }
+        if (localJson && localJson === prevBaseMap.get(lr.id)) {
+          result.push(rr);
+          return;
+        }
+      }
+      result.push(lr);
+    });
+
+    // 2) 다른 PC가 새로 추가한 원격 행 보존 (prevBaseIds에도 없고 mergedDel에도 없는 행)
+    const remoteNewRows = [];
+    remoteList.forEach(rr => {
+      if (!rr || !rr.id || seen.has(rr.id) || mergedDel.has(rr.id)) return;
+      if (!prevBaseIds.has(rr.id)) {
+        seen.add(rr.id);
+        remoteNewRows.push(rr);
+      }
+    });
+
+    const mergedRows = remoteNewRows.length > 0 ? [...remoteNewRows, ...result] : result;
+    const mergedDeletedIds = Array.from(mergedDel).slice(-400);
+    return { mergedRows, mergedDeletedIds };
+  }
+
   async function saveQualityRowsToDb() {
     saveLocalCertData();
-    if (isFirestoreActive && db) {
-      try {
-        await db.collection('pms_metadata').doc('quality_rows').set({
-          rows: state.qualityRows || [],
+    if (!isFirestoreActive || !db) return;
+    state._qualitySavingInProgress = true;
+    try {
+      const docRef = db.collection('pms_metadata').doc('quality_rows');
+      const forceOverwrite = !!state._qualityForceOverwrite;
+      let finalRows = state.qualityRows || [];
+      let finalDeletedIds = [];
+
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(docRef);
+        const rData = snap.exists ? (snap.data() || {}) : {};
+        const remoteRows = Array.isArray(rData.rows) ? rData.rows : [];
+        const remoteDel = Array.isArray(rData.deletedIds) ? rData.deletedIds : [];
+        const delSet = new Set([...(state._qualityDeletedIds || []), ...remoteDel]);
+        const merged = mergeRowArraysWithBase(
+          state.qualityRows || [],
+          remoteRows,
+          state._qualityBaseIds,
+          state._qualityBaseMap,
+          delSet,
+          forceOverwrite
+        );
+        finalRows = merged.mergedRows;
+        finalDeletedIds = merged.mergedDeletedIds;
+        tx.set(docRef, {
+          rows: finalRows,
+          deletedIds: finalDeletedIds,
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         });
-      } catch (err) {
-        console.error('품질검사 DB 저장 실패:', err);
-      }
+      });
+
+      state._qualityForceOverwrite = false;
+      state.qualityRows = finalRows;
+      syncCertSnapshotTracking('quality', finalRows, finalDeletedIds);
+      saveLocalCertData();
+    } catch (err) {
+      console.error('품질검사 DB 저장 실패:', err);
+      showToast('⚠️ 품질검사 DB 저장 실패 — 새로고침 시 되돌아갈 수 있습니다.');
+    } finally {
+      state._qualitySavingInProgress = false;
     }
   }
 
@@ -5691,15 +5803,23 @@
       }
 
       if (savedDoc.exists && Array.isArray(savedDoc.data().rows)) {
-        state.certSavedRows = savedDoc.data().rows;
+        const sd = savedDoc.data();
+        const delSet = new Set(Array.isArray(sd.deletedIds) ? sd.deletedIds : []);
+        state.certSavedRows = sd.rows.filter(r => r && !delSet.has(r.id));
+        syncCertSnapshotTracking('cert', state.certSavedRows, sd.deletedIds || []);
       } else {
-        metaRef.doc('cert_saved_rows').set({ rows: state.certSavedRows });
+        metaRef.doc('cert_saved_rows').set({ rows: state.certSavedRows, deletedIds: [] });
+        syncCertSnapshotTracking('cert', state.certSavedRows, []);
       }
 
       if (qualDoc.exists && Array.isArray(qualDoc.data().rows)) {
-        state.qualityRows = qualDoc.data().rows;
+        const qd = qualDoc.data();
+        const qDelSet = new Set(Array.isArray(qd.deletedIds) ? qd.deletedIds : []);
+        state.qualityRows = qd.rows.filter(r => r && !qDelSet.has(r.id));
+        syncCertSnapshotTracking('quality', state.qualityRows, qd.deletedIds || []);
       } else {
-        metaRef.doc('quality_rows').set({ rows: state.qualityRows || [] });
+        metaRef.doc('quality_rows').set({ rows: state.qualityRows || [], deletedIds: [] });
+        syncCertSnapshotTracking('quality', state.qualityRows || [], []);
       }
 
       if (attDoc && attDoc.exists) {
@@ -5740,6 +5860,79 @@
     }
   }
 
+  let certSavedUnsubscribe = null;
+  let qualityRowsUnsubscribe = null;
+
+  function startCertAndQualityRealtimeSync() {
+    if (!isFirestoreActive || !db) return;
+    const metaRef = db.collection('pms_metadata');
+
+    if (!certSavedUnsubscribe) {
+      try {
+        certSavedUnsubscribe = metaRef.doc('cert_saved_rows').onSnapshot((snap) => {
+          if (!snap.exists) return;
+          if (snap.metadata && snap.metadata.hasPendingWrites) return;
+          if (state._certSavingInProgress) return;
+          const d = snap.data() || {};
+          if (!Array.isArray(d.rows)) return;
+          const delSet = new Set(Array.isArray(d.deletedIds) ? d.deletedIds : []);
+          const nextRows = d.rows.filter(r => r && !delSet.has(r.id));
+          let nextJson = '', prevJson = '';
+          try {
+            nextJson = JSON.stringify(nextRows);
+            prevJson = JSON.stringify(state.certSavedRows || []);
+          } catch (e) { /* ignore */ }
+          if (nextJson && nextJson === prevJson) {
+            syncCertSnapshotTracking('cert', nextRows, d.deletedIds || []);
+            return;
+          }
+          state.certSavedRows = nextRows;
+          syncCertSnapshotTracking('cert', nextRows, d.deletedIds || []);
+          saveLocalCertData();
+          if (state.currentTab === 'tab-certification' && typeof renderCertSavedTable === 'function') renderCertSavedTable();
+          if (state.currentTab === 'tab-inspection' && typeof renderInspectionV2 === 'function') renderInspectionV2();
+          if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule' && typeof renderAttendanceModule === 'function') renderAttendanceModule();
+          if (state.currentTab === 'tab-cert-settlement' && typeof renderCertSettlementModule === 'function') renderCertSettlementModule();
+        }, (err) => {
+          console.warn('검정현황 실시간 동기화 오류:', err);
+        });
+      } catch (err) {
+        console.warn('검정현황 실시간 리스너 등록 실패:', err);
+      }
+    }
+
+    if (!qualityRowsUnsubscribe) {
+      try {
+        qualityRowsUnsubscribe = metaRef.doc('quality_rows').onSnapshot((snap) => {
+          if (!snap.exists) return;
+          if (snap.metadata && snap.metadata.hasPendingWrites) return;
+          if (state._qualitySavingInProgress) return;
+          const d = snap.data() || {};
+          if (!Array.isArray(d.rows)) return;
+          const delSet = new Set(Array.isArray(d.deletedIds) ? d.deletedIds : []);
+          const nextRows = d.rows.filter(r => r && !delSet.has(r.id));
+          let nextJson = '', prevJson = '';
+          try {
+            nextJson = JSON.stringify(nextRows);
+            prevJson = JSON.stringify(state.qualityRows || []);
+          } catch (e) { /* ignore */ }
+          if (nextJson && nextJson === prevJson) {
+            syncCertSnapshotTracking('quality', nextRows, d.deletedIds || []);
+            return;
+          }
+          state.qualityRows = nextRows;
+          syncCertSnapshotTracking('quality', nextRows, d.deletedIds || []);
+          saveLocalCertData();
+          if (state.currentTab === 'tab-quality' && typeof renderQualityTable === 'function') renderQualityTable();
+        }, (err) => {
+          console.warn('품질검사 실시간 동기화 오류:', err);
+        });
+      } catch (err) {
+        console.warn('품질검사 실시간 리스너 등록 실패:', err);
+      }
+    }
+  }
+
   async function saveCertDataToDb(silent = false) {
     if (isGuestReadOnly(!silent)) return;
     saveLocalCertData();
@@ -5748,20 +5941,58 @@
       return;
     }
 
+    state._certSavingInProgress = true;
     try {
       const metaRef = db.collection('pms_metadata');
+      const savedRef = metaRef.doc('cert_saved_rows');
+      const forceOverwrite = !!state._certForceOverwrite;
+      let finalRows = state.certSavedRows || [];
+      let finalDeletedIds = [];
+
+      const savedTxPromise = db.runTransaction(async (tx) => {
+        const snap = await tx.get(savedRef);
+        const rData = snap.exists ? (snap.data() || {}) : {};
+        const remoteRows = Array.isArray(rData.rows) ? rData.rows : [];
+        const remoteDel = Array.isArray(rData.deletedIds) ? rData.deletedIds : [];
+        const delSet = new Set([...(state._certDeletedIds || []), ...remoteDel]);
+        const merged = mergeRowArraysWithBase(
+          state.certSavedRows || [],
+          remoteRows,
+          state._certBaseIds,
+          state._certBaseMap,
+          delSet,
+          forceOverwrite
+        );
+        finalRows = merged.mergedRows;
+        finalDeletedIds = merged.mergedDeletedIds;
+        tx.set(savedRef, {
+          rows: finalRows,
+          deletedIds: finalDeletedIds,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      });
+
       await Promise.all([
         metaRef.doc('cert_master_items').set({ items: state.certMasterItems }),
         metaRef.doc('cert_kfi_map').set({ map: state.kfiDataMap }),
         metaRef.doc('cert_kfi_records').set({ records: state.kfiRecords || [] }),
         metaRef.doc('departments').set({ departments: state.departments }),
-        metaRef.doc('cert_saved_rows').set({ rows: state.certSavedRows }),
-        metaRef.doc('quality_rows').set({ rows: state.qualityRows || [] })
+        savedTxPromise,
+        saveQualityRowsToDb()
       ]);
+
+      state._certForceOverwrite = false;
+      state.certSavedRows = finalRows;
+      syncCertSnapshotTracking('cert', finalRows, finalDeletedIds);
+      saveLocalCertData();
       if (!silent) showToast('DB에 안전하게 저장되었습니다');
     } catch (err) {
       console.error('검정현황 DB 저장 실패:', err);
-      if (!silent) showToast('로컬에 임시 저장되었습니다 (DB 오류)');
+      showToast(silent
+        ? '⚠️ 검정현황 DB 저장 실패 — 새로고침 시 되돌아갈 수 있습니다.'
+        : '로컬에 임시 저장되었습니다 (DB 오류)');
+    } finally {
+      state._certSavingInProgress = false;
     }
   }
 
@@ -21186,8 +21417,8 @@
       ? calBody.clientHeight
       : Math.max(420, window.innerHeight - 230);
     const rowH = bodyH / Math.max(weekCount || 5, 5);
-    const availableForChips = rowH - 32;
-    return Math.max(2, Math.min(14, Math.floor(availableForChips / 21)));
+    const availableForChips = rowH - 24;
+    return Math.max(2, Math.min(8, Math.floor(availableForChips / 19)));
   }
 
   function normalizeCalSchedStatus(rawStatus) {
@@ -21350,6 +21581,7 @@
       if (!certWk) return;
       const mItem = masterMap.get(cRow.code) || {};
       const lineName = String(cRow.group || mItem.group || '기타').trim();
+      if (!['감지기반', '유도등반', '수신기반'].includes(lineName)) return;
       if (lineFilter !== 'ALL' && lineName !== lineFilter) return;
       const wk = getInspProdWeekDate(certWk, lineName);
 
@@ -21811,11 +22043,12 @@
         { key: '유도등반', cls: 'line-guide' },
         { key: '수신기반', cls: 'line-receiver' }
       ];
+      const allLinePill = `<span class="att-legend-pill is-clickable ${lineFilter === 'ALL' ? 'is-active-filter' : ''}" data-cal-line="ALL" title="전체 작업반 보기">전체</span>`;
       const linePills = lineDefs.map(ld => {
         const isActive = lineFilter === ld.key;
         return `<span class="att-legend-pill cal-line-chip ${ld.cls} is-clickable ${isActive ? 'is-active-filter' : ''}" data-cal-line="${ld.key}" title="클릭 시 [${ld.key}]만 필터링 (다시 클릭 시 전체)">${ld.key}</span>`;
       }).join('');
-      legendEl.innerHTML = `${linePills}<span style="color:#cbd5e1; margin:0 2px;">|</span>${statusPills}`;
+      legendEl.innerHTML = `${allLinePill}${linePills}<span style="color:#cbd5e1; margin:0 2px;">|</span>${statusPills}`;
     }
 
     const dateMap = collectScheduleCalendarData();
@@ -22548,7 +22781,7 @@
       const linePill = e.target.closest('[data-cal-line]');
       if (linePill) {
         const ln = linePill.dataset.calLine;
-        state.calSchedLineFilter = (state.calSchedLineFilter === ln) ? 'ALL' : ln;
+        state.calSchedLineFilter = (ln === 'ALL' || state.calSchedLineFilter === ln) ? 'ALL' : ln;
         state.calSchedExpandedWeekIdx = null;
         scheduleUserPrefsSave();
         renderAttendanceModule();
@@ -29956,6 +30189,8 @@
       if (modKey === 'cert') {
         const syncQual = document.getElementById('chk-admin-sync-quality')?.checked;
         const prevCount = (state.certSavedRows || []).length;
+        state._certForceOverwrite = true;
+        state._qualityForceOverwrite = true;
         state.certSavedRows = [];
         state.certDraftRows = [createNewDraftRow()];
         if (syncQual) {
@@ -30875,6 +31110,7 @@
         });
 
         if (mode === 'overwrite') {
+          state._certForceOverwrite = true;
           state.certSavedRows = importedRows;
         } else {
           state.certSavedRows = importedRows.concat(state.certSavedRows || []);
