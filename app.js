@@ -16708,7 +16708,20 @@
       pulledRowIds
     };
     state.inspV2Cache[weekDate] = doc;
+    syncInspV2Snapshot(weekDate, doc);
     return doc;
+  }
+
+  function syncInspV2Snapshot(weekDate, doc) {
+    if (!weekDate || !doc) return;
+    if (!state._inspV2BaseMap) state._inspV2BaseMap = {};
+    if (!state._inspV2BasePulled) state._inspV2BasePulled = {};
+    const itemMap = new Map();
+    Object.entries(doc.items || {}).forEach(([k, v]) => {
+      try { itemMap.set(k, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    });
+    state._inspV2BaseMap[weekDate] = itemMap;
+    state._inspV2BasePulled[weekDate] = new Set(Array.isArray(doc.pulledRowIds) ? doc.pulledRowIds : []);
   }
 
   function aggregateRawLegacyDailyV2Actuals() {
@@ -17008,6 +17021,7 @@
             };
             if (!state.inspV2Cache) state.inspV2Cache = {};
             state.inspV2Cache[wk] = normalized;
+            syncInspV2Snapshot(wk, normalized);
             if (wk === weekDate) {
               state.inspV2Data = normalized;
             }
@@ -17044,6 +17058,7 @@
           pulledRowIds
         };
         state.inspV2Cache[weekDate] = normalized;
+        syncInspV2Snapshot(weekDate, normalized);
         localStorage.setItem(STORAGE_KEYS.INSP_V2_PREFIX + weekDate, JSON.stringify({
           ...normalized,
           updatedAt: Date.now()
@@ -17087,26 +17102,77 @@
       for (const wk of weeksToSave) {
         const doc = (wk === weekDate && state.inspV2Data) ? state.inspV2Data : (state.inspV2Cache && state.inspV2Cache[wk]);
         if (!doc) continue;
-        const payload = {
-          weekDate: wk,
-          startDate: doc.startDate || getMondayOfWeek(wk),
-          dayCount: Number(doc.dayCount) || 10,
-          items: doc.items || {},
-          pulledRowIds: Array.isArray(doc.pulledRowIds) ? doc.pulledRowIds : [],
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        };
+        const baseMap = (state._inspV2BaseMap && state._inspV2BaseMap[wk]) || new Map();
+        const basePulled = (state._inspV2BasePulled && state._inspV2BasePulled[wk]) || new Set();
+        const localItems = doc.items || {};
+        const localPulled = Array.isArray(doc.pulledRowIds) ? doc.pulledRowIds : [];
+        const localPulledSet = new Set(localPulled);
+
+        let finalItems = localItems;
+        let finalPulled = localPulled;
+        const docRef = db.collection('pms_insp_v2').doc(wk);
+
         try {
-          await db.collection('pms_insp_v2').doc(wk).set(payload);
+          await db.runTransaction(async (tx) => {
+            const snap = await tx.get(docRef);
+            const rData = snap.exists ? (snap.data() || {}) : {};
+            const remoteItems = (rData.items && typeof rData.items === 'object') ? rData.items : {};
+            const remotePulled = Array.isArray(rData.pulledRowIds) ? rData.pulledRowIds : [];
+
+            const mergedItems = { ...remoteItems };
+            Object.entries(localItems).forEach(([rowId, localItem]) => {
+              let localJson = '';
+              try { localJson = JSON.stringify(localItem); } catch (e) { /* ignore */ }
+              if (!baseMap.has(rowId) || !localJson || localJson !== baseMap.get(rowId) || !remoteItems[rowId]) {
+                mergedItems[rowId] = localItem;
+              }
+            });
+            baseMap.forEach((_, baseId) => {
+              if (!Object.prototype.hasOwnProperty.call(localItems, baseId)) {
+                delete mergedItems[baseId];
+              }
+            });
+
+            const mergedPulledSet = new Set(remotePulled);
+            localPulled.forEach(id => mergedPulledSet.add(id));
+            basePulled.forEach(id => {
+              if (!localPulledSet.has(id)) mergedPulledSet.delete(id);
+            });
+
+            finalItems = mergedItems;
+            finalPulled = Array.from(mergedPulledSet);
+            tx.set(docRef, {
+              weekDate: wk,
+              startDate: doc.startDate || getMondayOfWeek(wk),
+              dayCount: Number(doc.dayCount) || 10,
+              items: finalItems,
+              pulledRowIds: finalPulled,
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+          });
+          doc.items = finalItems;
+          doc.pulledRowIds = finalPulled;
+          syncInspV2Snapshot(wk, doc);
           dbSaved = true;
         } catch (err) {
+          const payload = {
+            weekDate: wk,
+            startDate: doc.startDate || getMondayOfWeek(wk),
+            dayCount: Number(doc.dayCount) || 10,
+            items: localItems,
+            pulledRowIds: localPulled,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          };
           try {
             await db.collection('pms_metadata').doc(`insp_v2__${wk}`).set(payload);
+            syncInspV2Snapshot(wk, doc);
             dbSaved = true;
           } catch (fbErr) {
             console.warn(`일정계획 DB 저장 실패 (${wk}):`, fbErr);
           }
         }
       }
+      if (dbSaved) saveLocalInspectionV2();
     }
     if (state.inspV2DirtyWeeks) {
       weeksToSave.forEach(w => state.inspV2DirtyWeeks.delete(w));
