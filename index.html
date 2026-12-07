@@ -3589,26 +3589,36 @@
                         </div>
                         <div class="rpt-form-row">
                           <label>엑셀 입력 셀 위치</label>
-                          <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px;">
-                            <div style="display:flex; align-items:center; gap:6px;">
-                              <span style="font-size:11px; color:var(--text-secondary); min-width:52px;">로트번호</span>
-                              <input type="text" id="rpt-cell-lot" class="form-input form-input-sm" value="E6" placeholder="E6" style="text-transform:uppercase; font-family:monospace;">
+                          <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; width:100%; box-sizing:border-box;">
+                            <div style="display:flex; align-items:center; gap:4px; min-width:0;">
+                              <span style="font-size:11px; color:var(--text-secondary); width:46px; flex-shrink:0;">로트번호</span>
+                              <input type="text" id="rpt-cell-lot" class="form-input form-input-sm" value="E6" placeholder="E6" style="flex:1; min-width:0; width:0; text-transform:uppercase; font-family:monospace;">
                             </div>
-                            <div style="display:flex; align-items:center; gap:6px;">
-                              <span style="font-size:11px; color:var(--text-secondary); min-width:52px;">로트수량</span>
-                              <input type="text" id="rpt-cell-qty" class="form-input form-input-sm" value="E8" placeholder="E8" style="text-transform:uppercase; font-family:monospace;">
+                            <div style="display:flex; align-items:center; gap:4px; min-width:0;">
+                              <span style="font-size:11px; color:var(--text-secondary); width:46px; flex-shrink:0;">로트수량</span>
+                              <input type="text" id="rpt-cell-qty" class="form-input form-input-sm" value="E8" placeholder="E8" style="flex:1; min-width:0; width:0; text-transform:uppercase; font-family:monospace;">
                             </div>
-                            <div style="display:flex; align-items:center; gap:6px;">
-                              <span style="font-size:11px; color:var(--text-secondary); min-width:52px;">불량수량</span>
-                              <input type="text" id="rpt-cell-defectQty" class="form-input form-input-sm" value="G6" placeholder="G6" style="text-transform:uppercase; font-family:monospace;">
+                            <div style="display:flex; align-items:center; gap:4px; min-width:0;">
+                              <span style="font-size:11px; color:var(--text-secondary); width:46px; flex-shrink:0;">불량수량</span>
+                              <input type="text" id="rpt-cell-defectQty" class="form-input form-input-sm" value="G6" placeholder="G6" style="flex:1; min-width:0; width:0; text-transform:uppercase; font-family:monospace;">
                             </div>
-                            <div style="display:flex; align-items:center; gap:6px;">
-                              <span style="font-size:11px; color:var(--text-secondary); min-width:52px;">검사수량</span>
-                              <input type="text" id="rpt-cell-inspectQty" class="form-input form-input-sm" value="G8" placeholder="G8" style="text-transform:uppercase; font-family:monospace;">
+                            <div style="display:flex; align-items:center; gap:4px; min-width:0;">
+                              <span style="font-size:11px; color:var(--text-secondary); width:46px; flex-shrink:0;">검사수량</span>
+                              <input type="text" id="rpt-cell-inspectQty" class="form-input form-input-sm" value="G8" placeholder="G8" style="flex:1; min-width:0; width:0; text-transform:uppercase; font-family:monospace;">
                             </div>
-                            <div style="display:flex; align-items:center; gap:6px; grid-column:span 2;">
-                              <span style="font-size:11px; color:var(--text-secondary); min-width:52px;">비고</span>
-                              <input type="text" id="rpt-cell-remark" class="form-input form-input-sm" value="C10" placeholder="C10" style="text-transform:uppercase; font-family:monospace;">
+                            <div style="display:flex; align-items:center; gap:4px; grid-column:span 2; min-width:0;">
+                              <span style="font-size:11px; color:var(--text-secondary); width:46px; flex-shrink:0;">비고</span>
+                              <input type="text" id="rpt-cell-remark" class="form-input form-input-sm" value="C10" placeholder="C10" style="flex:1; min-width:0; width:0; text-transform:uppercase; font-family:monospace;">
+                            </div>
+                            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; grid-column:span 2; padding:2px 0;">
+                              <label style="display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--text-main); white-space:nowrap; cursor:pointer;">
+                                <input type="checkbox" id="rpt-print-remark-sensor" checked>
+                                <span>감지기반 비고란 인쇄</span>
+                              </label>
+                              <label style="display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--text-main); white-space:nowrap; cursor:pointer;">
+                                <input type="checkbox" id="rpt-print-remark-guide" checked>
+                                <span>유도등반 비고란 인쇄</span>
+                              </label>
                             </div>
                           </div>
                           <div id="rpt-pos-summary" style="font-size:11px; color:var(--text-muted); margin-top:4px;"></div>
