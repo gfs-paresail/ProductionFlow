@@ -16382,8 +16382,8 @@
   const INSP_PROCS = ['assembly', 'inspect'];
   const PROC_LABELS = { assembly: '조립', inspect: '검사+포장', pack: '검사+포장' };
   const PROC_SHORT = { assembly: '조', inspect: '검', pack: '검' };
-  const INSP_PREPROD_START_WEEK_DATE = '2026-12-04'; // 49주차부터 감지기반·유도등반 차주 선행 적용
-  const INSP_LINE_PREPROD_OFFSET = { '감지기반': 1, '유도등반': 1, '수신기반': 0 };
+  const INSP_PREPROD_START_WEEK_DATE = '2026-12-04'; // 3개 반 모두 해당 주차 그대로 적용
+  const INSP_LINE_PREPROD_OFFSET = { '감지기반': 0, '유도등반': 0, '수신기반': 0 };
 
   function getSortedCertWeekDates() {
     const set = new Set();
@@ -28989,12 +28989,19 @@
       const cells = normalizeReportCells(tpl.cells);
       const lotText = String(cRow.lotNo || '').trim();
       const remarkText = String(cRow.site || '').trim();
+      const rowLine = String(cRow.group || mItem?.group || tpl.group || '').trim();
+      let shouldPrintRemark = true;
+      if (rowLine.includes('감지')) {
+        shouldPrintRemark = (tpl.printRemarkSensor !== false);
+      } else if (rowLine.includes('유도')) {
+        shouldPrintRemark = (tpl.printRemarkGuide !== false);
+      }
 
       if (cells.lot) ws.getCell(cells.lot).value = lotText;
       if (cells.qty) ws.getCell(cells.qty).value = lotQty;
       if (cells.defectQty) ws.getCell(cells.defectQty).value = defectQty;
       if (cells.inspectQty) ws.getCell(cells.inspectQty).value = inspectQty;
-      if (cells.remark) ws.getCell(cells.remark).value = remarkText;
+      if (cells.remark && shouldPrintRemark) ws.getCell(cells.remark).value = remarkText;
 
       const outBuf = await wb.xlsx.writeBuffer();
       const outBytes = new Uint8Array(outBuf);
@@ -29131,6 +29138,8 @@
     const saveBtn = document.getElementById('btn-rpt-tpl-save');
     const cellKeys = ['lot', 'qty', 'defectQty', 'inspectQty', 'remark'];
     const cells = normalizeReportCells(curTpl?.cells);
+    const sensorChk = document.getElementById('rpt-print-remark-sensor');
+    const guideChk = document.getElementById('rpt-print-remark-guide');
 
     if (curTpl) {
       if (fileInfo) fileInfo.textContent = curTpl.fileName || curTpl.name || '선택된 파일 없음';
@@ -29138,10 +29147,14 @@
         const inp = document.getElementById(`rpt-cell-${k}`);
         if (inp) { inp.value = cells[k]; inp.disabled = false; }
       });
+      const useSensorRem = curTpl.printRemarkSensor !== false;
+      const useGuideRem = curTpl.printRemarkGuide !== false;
+      if (sensorChk) { sensorChk.checked = useSensorRem; sensorChk.disabled = false; }
+      if (guideChk) { guideChk.checked = useGuideRem; guideChk.disabled = false; }
       const isXlsx = /\.xlsx$/i.test(String(curTpl.fileName || '')) || String(curTpl.fileBase64 || '').includes('spreadsheetml');
       if (posSum) {
         posSum.textContent = isXlsx
-          ? `셀 매핑: 로트 ${cells.lot} · 수량 ${cells.qty} · 불량 ${cells.defectQty} · 검사 ${cells.inspectQty} · 비고 ${cells.remark}`
+          ? `셀 매핑: 로트 ${cells.lot} · 수량 ${cells.qty} · 불량 ${cells.defectQty} · 검사 ${cells.inspectQty} · 비고 ${cells.remark} (수신기 필수 / 감지 ${useSensorRem ? 'O' : 'X'} / 유도 ${useGuideRem ? 'O' : 'X'})`
           : '기존 .pdf 양식입니다. .xlsx 파일로 다시 업로드해 주세요.';
       }
       if (delBtn) delBtn.style.display = 'inline-flex';
@@ -29152,6 +29165,8 @@
         const inp = document.getElementById(`rpt-cell-${k}`);
         if (inp) { inp.value = cells[k]; inp.disabled = true; }
       });
+      if (sensorChk) { sensorChk.checked = true; sensorChk.disabled = true; }
+      if (guideChk) { guideChk.checked = true; guideChk.disabled = true; }
       if (posSum) posSum.textContent = '가운데 [등록된 양식 목록]에서 양식을 선택하거나 .xlsx 양식을 업로드해 주세요.';
       if (delBtn) delBtn.style.display = 'none';
       if (saveBtn) saveBtn.disabled = true;
@@ -29276,6 +29291,8 @@
             fileName: file.name,
             fileBase64: reader.result,
             cells: getDefaultReportCells(),
+            printRemarkSensor: true,
+            printRemarkGuide: true,
             itemCodes: [],
             updatedAt: new Date().toISOString()
           };
@@ -29519,6 +29536,8 @@
           inspectQty: document.getElementById('rpt-cell-inspectQty')?.value,
           remark: document.getElementById('rpt-cell-remark')?.value
         });
+        curTpl.printRemarkSensor = document.getElementById('rpt-print-remark-sensor')?.checked !== false;
+        curTpl.printRemarkGuide = document.getElementById('rpt-print-remark-guide')?.checked !== false;
         curTpl.updatedAt = new Date().toISOString();
 
         const savedOk = await saveReportTemplateToDb(curTpl);
