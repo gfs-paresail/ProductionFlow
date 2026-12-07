@@ -10243,7 +10243,12 @@
   ];
 
   function buildCertSettlementEntries() {
-    const savedRows = state.certSavedRows || [];
+    // 형식번호가 없는 품목(빈값, '-', '없음', '비검정' 등)은 검정정산 대상에서 제외
+    const hasValidFormatNo = (row) => {
+      const norm = normalizeKfiFormatNo(row && row.formatNo);
+      return Boolean(norm && !/^(-+|없음|미등록|비검정)$/i.test(norm));
+    };
+    const savedRows = (state.certSavedRows || []).filter(hasValidFormatNo);
     const kfiRecs = state.kfiRecords || [];
 
     // KFI 백데이터를 정확한 키 + 정규화된 형식번호별 인덱스 양쪽으로 인덱싱
