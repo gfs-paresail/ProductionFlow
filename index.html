@@ -43,6 +43,14 @@
       <!-- 탭 네비게이션 (상단: 아이콘 접힘 -> 마우스오버 전체/하위메뉴 펼침, 좌측: 사이드바 모드) -->
       <div class="nav-top-slot" id="nav-top-slot">
       <nav class="nav-tabs" role="tablist">
+        <!-- 메뉴 펼침/접힘 토글 버튼 (상단: 왼쪽, 좌측 사이드바: 위쪽) -->
+        <button type="button" class="nav-expand-toggle-btn" id="btn-nav-expand-toggle" title="전체 메뉴 펼치기/접기" aria-label="전체 메뉴 펼치기/접기">
+          <svg class="nav-expand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="13 17 18 12 13 7"></polyline>
+            <polyline points="6 17 11 12 6 7"></polyline>
+          </svg>
+        </button>
+
         <!-- 0. 사업계획 -->
         <button class="nav-tab" data-tab="tab-biz-plan" role="tab" aria-selected="false">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -115,16 +123,35 @@
           </div>
         </div>
 
-        <!-- 4. 생산실적 (단일 화면 - 내부 반별 분리 표시) -->
-        <button class="nav-tab" data-tab="tab-inspection" role="tab" aria-selected="false">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="12" width="4" height="8" rx="1"></rect>
-            <rect x="10" y="4" width="4" height="16" rx="1"></rect>
-            <rect x="16" y="8" width="4" height="12" rx="1"></rect>
-          </svg>
-          <span>생산실적</span>
-          <span class="badge" id="badge-insp-unplanned-count"></span>
-        </button>
+        <!-- 4. 생산실적 (하위메뉴: 감지기반, 유도등반, 수신기반) -->
+        <div class="nav-dropdown-wrap">
+          <button class="nav-tab" data-tab="tab-inspection" role="tab" aria-selected="false">
+            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="12" width="4" height="8" rx="1"></rect>
+              <rect x="10" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="16" y="8" width="4" height="12" rx="1"></rect>
+            </svg>
+            <span>생산실적</span>
+            <span class="nav-sub-chip" id="chip-insp-line">감지기반</span>
+            <svg class="dropdown-arrow-icon" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+            </svg>
+          </button>
+          <div class="nav-dropdown-menu">
+            <button type="button" class="nav-dropdown-item active" data-parent-tab="tab-inspection" data-line="감지기반" data-line-name="감지기반">
+              <span class="line-dot line-detector"></span>
+              감지기반
+            </button>
+            <button type="button" class="nav-dropdown-item" data-parent-tab="tab-inspection" data-line="유도등반" data-line-name="유도등반">
+              <span class="line-dot line-guide"></span>
+              유도등반
+            </button>
+            <button type="button" class="nav-dropdown-item" data-parent-tab="tab-inspection" data-line="수신기반" data-line-name="수신기반">
+              <span class="line-dot line-receiver"></span>
+              수신기반
+            </button>
+          </div>
+        </div>
 
         <!-- 5. 생산일보 (하위메뉴: 일보작성, 공수집계) -->
         <div class="nav-dropdown-wrap">
@@ -198,19 +225,29 @@
           </div>
         </div>
 
-        <!-- 7. 설정 -->
-        <button class="nav-tab" data-tab="tab-settings" role="tab" aria-selected="false">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-          <span>설정</span>
-        </button>
       </nav>
       </div>
 
-      <!-- 우측 상단 유틸리티: 테마 전환 + 뷰 모드 아이콘 + DB 상태 + 시계 + 사용자 배지 -->
+      <!-- 우측 상단 유틸리티: 업무 액션(업로드·알림) + 화면/시스템 설정(테마·너비·메뉴·설정) + 사용자 배지 -->
       <div class="header-right">
+        <!-- 우측 상단 ERP · 검사신청목록 통합 업로드 버튼 -->
+        <button type="button" class="btn-header-notif" id="btn-header-erp-upload" title="ERP · 검사신청목록 통합 업로드" aria-label="ERP 백업 자료 통합 업로드">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+        </button>
+
+        <!-- 우측 상단 업무 알림/요청함 종 아이콘 버튼 -->
+        <button type="button" class="btn-header-notif" id="btn-header-notifications" title="업무 알림 · 요청함" aria-label="업무 알림 및 요청함">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span class="header-notif-badge" id="header-notif-badge" style="display:none;">0</span>
+        </button>
+
         <!-- 라이트/다크 모드 전환 버튼 -->
         <button type="button" class="btn-theme-toggle" id="btn-theme-toggle" title="다크 모드로 전환" aria-label="테마 전환">
           <svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -257,22 +294,12 @@
           </svg>
         </button>
 
-        <!-- 우측 상단 ERP · 검사신청목록 통합 업로드 버튼 -->
-        <button type="button" class="btn-header-notif" id="btn-header-erp-upload" title="ERP · 검사신청목록 통합 업로드" aria-label="ERP 백업 자료 통합 업로드">
+        <!-- 우측 상단 설정 아이콘 버튼 -->
+        <button type="button" class="btn-header-notif btn-header-settings" id="btn-header-settings" data-tab="tab-settings" title="시스템 설정" aria-label="시스템 설정">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-            <polyline points="17 8 12 3 7 8"></polyline>
-            <line x1="12" y1="3" x2="12" y2="15"></line>
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-        </button>
-
-        <!-- 우측 상단 업무 알림/요청함 종 아이콘 버튼 -->
-        <button type="button" class="btn-header-notif" id="btn-header-notifications" title="업무 알림 · 요청함" aria-label="업무 알림 및 요청함">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-          </svg>
-          <span class="header-notif-badge" id="header-notif-badge" style="display:none;">0</span>
         </button>
 
         <!-- 우측 상단 로그인 사용자(원형 등급 이니셜 + 이름) 배지 + 바로 로그아웃 -->
@@ -1009,7 +1036,7 @@
               <div class="sidebar-title-row">
                 <span class="sidebar-title">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-                  생산주차 일정
+                  <span id="insp-sidebar-title-text">생산주차 일정</span>
                 </span>
                 <span class="sidebar-count-badge" id="insp-schedule-count">0개</span>
               </div>
@@ -1047,7 +1074,7 @@
               <div class="panel-toolbar" style="flex-wrap: wrap; gap: 10px;">
                 <div class="toolbar-group" style="flex-wrap: wrap; gap: 8px;">
                   <label for="inspection-target-date" class="toolbar-label">
-                    <span class="label-badge" style="background-color: #059669;">생산주차</span>
+                    <span class="label-badge" id="insp-target-date-badge" style="background-color: #059669;">생산주차</span>
                   </label>
                   <div class="date-picker-wrap" style="border: 2px solid #059669;">
                     <input type="date" id="inspection-target-date" class="input-date font-bold" style="color: #059669;">
@@ -1062,12 +1089,10 @@
                     <button type="button" class="btn-date-nav" id="btn-insp-next-day" title="다음 날짜">▶</button>
                   </div>
 
-                  <!-- 작업반 필터 (반별 표 분리) -->
-                  <div class="plan-view-segmented" id="insp-line-filter-group" role="group" aria-label="작업반 선택">
-                    <button type="button" class="plan-seg-btn active" data-line="ALL">전체</button>
-                    <button type="button" class="plan-seg-btn" data-line="감지기반">감지기반</button>
-                    <button type="button" class="plan-seg-btn" data-line="유도등반">유도등반</button>
-                    <button type="button" class="plan-seg-btn" data-line="수신기반">수신기반</button>
+                  <!-- 주차 보기 기준 (생산주차 / 검정주차) -->
+                  <div class="plan-view-segmented" id="insp-week-view-mode-group" role="group" aria-label="주차 보기 기준">
+                    <button type="button" class="plan-seg-btn active" data-mode="week" title="생산주차 날짜 기준으로 표시">생산주차로 보기</button>
+                    <button type="button" class="plan-seg-btn" data-mode="cert" title="검정(수검) 마무리 날짜 기준으로 표시">검정주차로 보기</button>
                   </div>
                 </div>
 
@@ -2000,6 +2025,10 @@
                     <option value="12">12월</option>
                   </select>
                 </div>
+                <div class="plan-view-segmented" id="att-cal-range-group" role="group" aria-label="달력 기간 보기">
+                  <button type="button" class="plan-seg-btn active" data-range="month" title="1달 전체 보기">월</button>
+                  <button type="button" class="plan-seg-btn" data-range="week" title="2~3주 단위로 크게 보기">주간</button>
+                </div>
               </div>
 
               <div class="att-legend-wrap" id="att-legend-wrap"></div>
@@ -2021,6 +2050,10 @@
               </div>
               <div class="att-action-group" id="cal-sched-actions" style="display:none;">
                 <span class="att-tip-text">사이드바 칩을 날짜로 드래그해 배분 · 날짜 클릭 시 상세 조회</span>
+                <div class="plan-view-segmented" id="cal-sched-week-view-mode-group" role="group" aria-label="캘린더 주차 보기 기준">
+                  <button type="button" class="plan-seg-btn active" data-mode="week" title="생산주차 날짜 기준으로 표시">생산주차</button>
+                  <button type="button" class="plan-seg-btn" data-mode="cert" title="검정(수검) 마무리 날짜 기준으로 표시">검정주차</button>
+                </div>
                 <button type="button" class="btn btn-sm btn-outline" id="btn-cal-collapse-week" style="display:none;" title="펼쳐진 주차 접기 (ESC)">
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
                   접기 (ESC)
@@ -2140,7 +2173,7 @@
 
         <!-- 생산일정 칩 분할 모달 -->
         <div class="att-modal-overlay" id="cal-sched-split-modal-overlay" aria-hidden="true">
-          <div class="att-modal-box" role="dialog" aria-modal="true" aria-labelledby="cal-split-modal-title" style="max-width:400px;">
+          <div class="att-modal-box" role="dialog" aria-modal="true" aria-labelledby="cal-split-modal-title" style="max-width:520px;">
             <div class="att-modal-head">
               <h3 id="cal-split-modal-title">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px; margin-right:4px;"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line><line x1="8.12" y1="8.12" x2="12" y2="12"></line></svg>
@@ -2150,23 +2183,20 @@
             </div>
             <form id="form-cal-split-modal" class="att-modal-body">
               <div id="cal-split-item-info" class="cal-ctx-modal-info"></div>
-              <div class="att-form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;">
-                <div>
-                  <label class="att-form-label" for="cal-split-keep-qty">현재 일자 유지 수량</label>
-                  <input type="number" id="cal-split-keep-qty" class="form-input form-input-sm" min="1" step="1" required>
-                </div>
-                <div>
-                  <label class="att-form-label" for="cal-split-move-qty">분할 이동 수량</label>
-                  <input type="number" id="cal-split-move-qty" class="form-input form-input-sm" min="1" step="1" required>
+              <div class="cal-split-toolbar" style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; margin-bottom:6px;">
+                <span style="font-size:12px; font-weight:700; color:#475569;">분할 목록</span>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-cal-split-even" title="현재 줄 수에 맞춰 수량을 균등하게 나눕니다">균등분할</button>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-cal-split-by-line" title="감지기반 3,000 / 유도등반 500 / 수신기반 100 단위로 나눕니다">품목별 분할</button>
                 </div>
               </div>
-              <div class="att-form-row" style="margin-top:10px;">
-                <label class="att-form-label" for="cal-split-target-date">분할 이동할 날짜</label>
-                <input type="date" id="cal-split-target-date" class="form-input form-input-sm" required>
-              </div>
-              <div class="att-modal-foot" style="margin-top:16px; display:flex; justify-content:flex-end; gap:8px;">
-                <button type="button" class="btn btn-sm btn-outline" id="btn-cancel-cal-split">취소</button>
-                <button type="submit" class="btn btn-sm btn-primary">분할 적용</button>
+              <div id="cal-split-rows-container" class="cal-split-rows-container" style="display:flex; flex-direction:column; gap:8px; max-height:280px; overflow-y:auto;"></div>
+              <div class="att-modal-foot" style="margin-top:14px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                <span id="cal-split-sum-status" style="font-size:12px; font-weight:700; color:#059669;"></span>
+                <div style="display:flex; gap:8px;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-cancel-cal-split">취소</button>
+                  <button type="submit" class="btn btn-sm btn-primary">분할 적용</button>
+                </div>
               </div>
             </form>
           </div>
@@ -3184,6 +3214,10 @@
                     <option value="수동조립">수동조립</option>
                   </select>
                 </div>
+                <div class="plan-view-segmented" id="att-cal-range-group" role="group" aria-label="달력 기간 보기">
+                  <button type="button" class="plan-seg-btn active" data-range="month" title="1달 전체 보기">월</button>
+                  <button type="button" class="plan-seg-btn" data-range="week" title="2~3주 단위로 크게 보기">주간</button>
+                </div>
               </div>
 
               <!-- 수신기 PBA BOM 빠른 선택 영역 -->
@@ -3296,17 +3330,17 @@
               저장
             </button>
             <div class="settings-nav-title">시스템 설정</div>
+            <button type="button" class="settings-nav-btn" data-pane="settings-pane-account" id="btn-settings-nav-account">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              <span>내 계정 · 권한</span>
+            </button>
             <button type="button" class="settings-nav-btn active" data-pane="settings-pane-items">
               <svg class="settings-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
               <span>품목정보</span>
             </button>
             <button type="button" class="settings-nav-btn" data-pane="settings-pane-workers">
               <svg class="settings-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-              <span>작업자 · 공정 설정</span>
-            </button>
-            <button type="button" class="settings-nav-btn" data-pane="settings-pane-depts">
-              <svg class="settings-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><path d="M9 22v-4h6v4"></path><path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"></path></svg>
-              <span>요청부서 관리</span>
+              <span>작업자 · 유실 · 부서</span>
             </button>
             <button type="button" class="settings-nav-btn" data-pane="settings-pane-reports">
               <svg class="settings-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
@@ -3339,6 +3373,150 @@
 
           <!-- 우측 설정 메인 컨텐츠 -->
           <div class="settings-pane-content">
+            <!-- 0. 내 계정 · 권한 패널 -->
+            <div class="settings-sub-pane" id="settings-pane-account">
+              <div class="settings-grid-3col" style="grid-template-columns: 1fr 1.1fr 1.15fr; max-width: 1560px; gap: 16px;">
+                <!-- 좌측: 내 계정 정보 & 수정 -->
+                <div class="settings-card">
+                  <div class="settings-card-header">
+                    <div class="card-title-wrap">
+                      <div class="card-icon-box blue" style="background:#eff6ff; color:#2563eb;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                      </div>
+                      <div>
+                        <h3 class="card-title">내 계정 정보</h3>
+                        <p class="card-subtitle">프로필 정보와 비밀번호를 수정할 수 있습니다.</p>
+                      </div>
+                    </div>
+                    <span class="count-badge" id="acc-page-role-badge">-</span>
+                  </div>
+                  <div class="settings-card-body" style="overflow-y:auto; gap:14px;">
+                    <form id="form-acc-page-profile" style="display:flex; flex-direction:column; gap:10px;">
+                      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                        <div>
+                          <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">아이디</label>
+                          <input type="text" id="acc-page-login-id" class="form-input" readonly style="background:var(--bg-subtle); color:var(--text-sub);">
+                        </div>
+                        <div>
+                          <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">이름</label>
+                          <input type="text" id="acc-page-name" class="form-input" placeholder="이름 입력" required>
+                        </div>
+                      </div>
+                      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                        <div>
+                          <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">소속/부서</label>
+                          <input type="text" id="acc-page-dept" class="form-input" placeholder="예: 감지기반, 품질팀">
+                        </div>
+                        <div>
+                          <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">이메일</label>
+                          <input type="email" id="acc-page-email" class="form-input" placeholder="example@company.com">
+                        </div>
+                      </div>
+                      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                        <span id="acc-page-profile-msg" class="auth-msg" style="margin:0;"></span>
+                        <button type="submit" class="btn btn-primary btn-sm" id="btn-acc-page-save-profile">계정 정보 저장</button>
+                      </div>
+                    </form>
+
+                    <div style="border-top:1px solid var(--border-light); padding-top:12px;">
+                      <div style="font-size:12.5px; font-weight:700; margin-bottom:8px;">비밀번호 변경</div>
+                      <form id="form-acc-page-pw" style="display:flex; flex-direction:column; gap:8px;">
+                        <input type="password" id="acc-page-pw-cur" class="form-input" placeholder="현재 비밀번호" autocomplete="current-password" required>
+                        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                          <input type="password" id="acc-page-pw-new" class="form-input" placeholder="새 비밀번호 (4자 이상)" autocomplete="new-password" required>
+                          <input type="password" id="acc-page-pw-new2" class="form-input" placeholder="새 비밀번호 확인" autocomplete="new-password" required>
+                        </div>
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                          <span id="acc-page-pw-msg" class="auth-msg" style="margin:0;"></span>
+                          <button type="submit" class="btn btn-outline btn-sm" id="btn-acc-page-save-pw">비밀번호 변경</button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 우측: 내 권한 현황 & 관리자 요청 -->
+                <div class="settings-card">
+                  <div class="settings-card-header">
+                    <div class="card-title-wrap">
+                      <div class="card-icon-box green" style="background:#ecfdf5; color:#059669;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>
+                      </div>
+                      <div>
+                        <h3 class="card-title">내 권한 현황 · 권한 요청</h3>
+                        <p class="card-subtitle">페이지별 권한을 확인하고 관리자에게 권한 변경을 요청할 수 있습니다.</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="settings-card-body" style="overflow-y:auto; gap:14px;">
+                    <div>
+                      <div style="font-size:12.5px; font-weight:700; margin-bottom:8px;">페이지별 내 권한</div>
+                      <div id="acc-page-perms-grid" class="auth-my-perms-grid"></div>
+                    </div>
+
+                    <div style="border-top:1px solid var(--border-light); padding-top:12px;">
+                      <div style="font-size:12.5px; font-weight:700; margin-bottom:8px;">관리자에게 권한 요청 보내기</div>
+                      <form id="form-acc-page-perm-req" style="display:flex; flex-direction:column; gap:8px;">
+                        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                          <div>
+                            <label style="display:block; font-size:11.5px; font-weight:600; margin-bottom:4px;">요청 메뉴</label>
+                            <select id="acc-req-page" class="form-select" style="width:100%; box-sizing:border-box;">
+                              <option value="전체 권한">전체 권한</option>
+                              <option value="사업계획">사업계획</option>
+                              <option value="생산계획">생산계획</option>
+                              <option value="수신기계획">수신기계획</option>
+                              <option value="검정현황">검정현황</option>
+                              <option value="캘린더(근태/생산일정)">캘린더(근태/생산일정)</option>
+                              <option value="생산실적">생산실적</option>
+                              <option value="생산일보 · 공수집계">생산일보 · 공수집계</option>
+                              <option value="품질검사">품질검사</option>
+                              <option value="문서관리">문서관리</option>
+                              <option value="설정">설정</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label style="display:block; font-size:11.5px; font-weight:600; margin-bottom:4px;">희망 권한</label>
+                            <select id="acc-req-level" class="form-select" style="width:100%; box-sizing:border-box;">
+                              <option value="수정 권한">수정 (편집 가능)</option>
+                              <option value="조회 권한">조회 (읽기 전용)</option>
+                              <option value="승인/관리자 권한">승인 · 관리자 권한</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div>
+                          <label style="display:block; font-size:11.5px; font-weight:600; margin-bottom:4px;">요청 사유</label>
+                          <textarea id="acc-req-reason" class="form-input" rows="3" style="width:100%; box-sizing:border-box; height:auto; min-height:68px; padding:8px 10px; resize:vertical;" placeholder="권한이 필요한 사유를 입력해 주세요." required></textarea>
+                        </div>
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                          <span id="acc-page-req-msg" class="auth-msg" style="margin:0;"></span>
+                          <button type="submit" class="btn btn-primary btn-sm" id="btn-acc-req-submit">관리자에게 요청 보내기</button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 우측(3열): 선택한 페이지 화면 미리보기 & 설명 -->
+                <div class="settings-card" id="settings-card-acc-preview">
+                  <div class="settings-card-header">
+                    <div class="card-title-wrap">
+                      <div class="card-icon-box blue" style="background:#eff6ff; color:#2563eb;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                      </div>
+                      <div>
+                        <h3 class="card-title" id="acc-preview-title">화면 미리보기</h3>
+                        <p class="card-subtitle">왼쪽 권한 목록에서 메뉴를 클릭하면 화면 구성과 설명을 볼 수 있습니다.</p>
+                      </div>
+                    </div>
+                    <span class="auth-perm-pill is-view" id="acc-preview-perm-badge">-</span>
+                  </div>
+                  <div class="settings-card-body" id="acc-preview-body" style="overflow-y:auto; gap:12px;">
+                    <div style="font-size:12px; color:var(--text-muted); padding:20px; text-align:center;">메뉴를 선택해 주세요.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- 1. 품목정보 패널 -->
             <div class="settings-sub-pane active" id="settings-pane-items">
               <div class="settings-card settings-card-wide" id="settings-card-cert-items">
@@ -3435,7 +3613,7 @@
 
             <!-- 2. 작업자 · 공정 설정 패널 -->
             <div class="settings-sub-pane" id="settings-pane-workers">
-              <div class="settings-grid-3col" style="grid-template-columns: 1.2fr 0.8fr; gap: 16px;">
+              <div class="settings-grid-3col">
                 <!-- 작업자 관리 -->
                 <div class="settings-card">
                   <div class="settings-card-header">
@@ -3502,7 +3680,7 @@
                       <input type="text" id="input-new-etc-item" class="form-input" placeholder="새 유실항목 명칭 입력 (예: 정리정돈, 반차)" required>
                       <button type="submit" class="btn btn-success">추가</button>
                     </form>
-                    <div class="master-list-container" style="max-height: 360px;">
+                    <div class="master-list-container">
                       <table class="master-table">
                         <thead><tr><th style="width: 44px;">순서</th><th>유실 항목명</th><th style="width: 110px; text-align: center;">관리</th></tr></thead>
                         <tbody id="master-etc-items-tbody"></tbody>
@@ -3510,40 +3688,38 @@
                     </div>
                   </div>
                 </div>
-              </div>
-            </div>
 
-            <!-- 3. 요청부서 관리 패널 -->
-            <div class="settings-sub-pane" id="settings-pane-depts">
-              <div class="settings-card" id="settings-card-departments" style="max-width: 600px;">
-                <div class="settings-card-header">
-                  <div class="card-title-wrap">
-                    <div class="card-icon-box green" style="background-color: #dcfce7; color: #16a34a;">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+                <!-- 우측: 요청부서 관리 -->
+                <div class="settings-card" id="settings-card-departments">
+                  <div class="settings-card-header">
+                    <div class="card-title-wrap">
+                      <div class="card-icon-box green" style="background-color: #dcfce7; color: #16a34a;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><path d="M9 22v-4h6v4"></path><path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"></path></svg>
+                      </div>
+                      <div>
+                        <h3 class="card-title">요청부서 관리</h3>
+                        <p class="card-subtitle">검정현황 요청부서 드롭다운 목록을 관리합니다.</p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 class="card-title">요청부서 관리</h3>
-                      <p class="card-subtitle">검정현황 요청부서 드롭다운 목록을 관리합니다.</p>
-                    </div>
+                    <span class="count-badge" id="count-departments-badge">5개 부서</span>
                   </div>
-                  <span class="count-badge" id="count-departments-badge">5개 부서</span>
-                </div>
-                <div class="settings-card-body">
-                  <form id="form-add-department" class="inline-add-form">
-                    <input type="text" id="input-new-department" class="form-input" placeholder="새 요청부서명 입력" required>
-                    <button type="submit" class="btn btn-success">+ 추가</button>
-                  </form>
-                  <div class="master-list-container" style="max-height: 360px; overflow-y: auto;">
-                    <table class="master-table">
-                      <thead>
-                        <tr>
-                          <th style="width: 44px; text-align: center;">순서</th>
-                          <th>부서명</th>
-                          <th style="width: 110px; text-align: center;">관리</th>
-                        </tr>
-                      </thead>
-                      <tbody id="master-departments-tbody"></tbody>
-                    </table>
+                  <div class="settings-card-body">
+                    <form id="form-add-department" class="inline-add-form">
+                      <input type="text" id="input-new-department" class="form-input" placeholder="새 요청부서명 입력" required>
+                      <button type="submit" class="btn btn-success">+ 추가</button>
+                    </form>
+                    <div class="master-list-container">
+                      <table class="master-table">
+                        <thead>
+                          <tr>
+                            <th style="width: 44px; text-align: center;">순서</th>
+                            <th>부서명</th>
+                            <th style="width: 110px; text-align: center;">관리</th>
+                          </tr>
+                        </thead>
+                        <tbody id="master-departments-tbody"></tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -3910,7 +4086,7 @@
                       </div>
                     </div>
 
-                    <div class="master-list-container" style="max-height: 360px;">
+                    <div class="master-list-container">
                       <table class="master-table">
                         <thead>
                           <tr>

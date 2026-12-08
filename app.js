@@ -330,6 +330,34 @@
     },
 
     // 일정계획 v2 & 생산일보 v2 상태
+    inspActiveLine: (() => {
+      try {
+        const v = localStorage.getItem('pms_last_insp_line');
+        if (v === '감지기반' || v === '유도등반' || v === '수신기반') return v;
+      } catch (e) {}
+      return '감지기반';
+    })(),
+    inspLineTargetDates: (() => {
+      try {
+        const raw = localStorage.getItem('pms_insp_line_target_dates');
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (p && typeof p === 'object') return p;
+        }
+      } catch (e) {}
+      return { '감지기반': '', '유도등반': '', '수신기반': '' };
+    })(),
+    inspLineWeekViewModes: (() => {
+      const def = { '감지기반': 'cert', '유도등반': 'cert', '수신기반': 'week' };
+      try {
+        const raw = localStorage.getItem('pms_insp_line_view_modes');
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (p && typeof p === 'object') return { ...def, ...p };
+        }
+      } catch (e) {}
+      return def;
+    })(),
     inspLineFilter: 'ALL',
     inspStatusFilter: 'ALL',
     inspGridSortByLine: {},
@@ -379,6 +407,31 @@
     calSchedStatusFilter: 'ALL', // 'ALL' | '등록완료' | '검정신청' | '품검요청' | '일정완료'
     calSchedExpandedWeekIdx: null,
     calSchedSelectedDate: null,
+    calSchedNotes: (() => {
+      try {
+        const raw = localStorage.getItem('pms_cal_sched_notes_v1');
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (p && typeof p === 'object') return p;
+        }
+      } catch (e) {}
+      return {};
+    })(),
+    calRangeMode: (() => {
+      try {
+        const v = localStorage.getItem('pms_cal_range_mode_v1');
+        if (v === 'month' || v === 'week') return v;
+      } catch (e) {}
+      return 'month';
+    })(),
+    calWeekHalf: 0, // 0: 전반(2주/3주), 1: 후반(3주/3주)
+    weekViewMode: (() => {
+      try {
+        const v = localStorage.getItem('pms_week_view_mode_v1');
+        if (v === 'week' || v === 'cert') return v;
+      } catch (e) {}
+      return 'week';
+    })(),
     attendanceMonth: getTodayDateString().slice(0, 7),
     attendanceTypes: [],
     attendanceRecords: [],
@@ -592,6 +645,9 @@
       inspection: {
         inspectionStartDate: state.inspectionStartDate || getTodayDateString(),
         inspectionTargetDate: state.inspectionTargetDate || addDaysStr(getTodayDateString(), 9),
+        inspActiveLine: state.inspActiveLine || '감지기반',
+        inspLineTargetDates: state.inspLineTargetDates ? { ...state.inspLineTargetDates } : {},
+        weekViewMode: state.weekViewMode === 'cert' ? 'cert' : 'week',
         inspLineFilter: state.inspLineFilter || 'ALL',
         inspStatusFilter: state.inspStatusFilter || 'ALL',
         sidebarYearFilter: state.sidebarYearFilter || 'ALL',
@@ -942,6 +998,16 @@
       const ins = prefs.inspection || {};
       if (ins.inspectionStartDate) state.inspectionStartDate = ins.inspectionStartDate;
       if (ins.inspectionTargetDate) state.inspectionTargetDate = ins.inspectionTargetDate;
+      if (ins.inspActiveLine && ['감지기반', '유도등반', '수신기반'].includes(ins.inspActiveLine)) {
+        state.inspActiveLine = ins.inspActiveLine;
+      }
+      if (ins.inspLineTargetDates && typeof ins.inspLineTargetDates === 'object') {
+        state.inspLineTargetDates = { ...state.inspLineTargetDates, ...ins.inspLineTargetDates };
+      }
+      if (ins.weekViewMode === 'week' || ins.weekViewMode === 'cert') {
+        state.weekViewMode = ins.weekViewMode;
+        try { localStorage.setItem('pms_week_view_mode_v1', state.weekViewMode); } catch (e) {}
+      }
       if (ins.inspLineFilter) state.inspLineFilter = ins.inspLineFilter;
       if (ins.inspStatusFilter) state.inspStatusFilter = ins.inspStatusFilter;
       if (ins.sidebarYearFilter) state.sidebarYearFilter = ins.sidebarYearFilter;
@@ -1188,26 +1254,48 @@
     return String(cRow[colKey] ?? '').trim();
   }
 
+  function getInspRowFormatNo(row, masterMap) {
+    return String((row && row.formatNo) || (masterMap && row && masterMap.get(row.code)?.formatNo) || '').trim();
+  }
+
+  function hasInspRowFormatNo(formatNo) {
+    if (typeof isValidCertFormatNo === 'function') return isValidCertFormatNo(formatNo);
+    const fmt = String(formatNo || '').trim();
+    return fmt !== '' && fmt !== '-' && fmt !== '없음' && fmt !== 'N/A' && fmt !== 'n/a';
+  }
+
+  function getInspRowTypeRank(row, masterMap) {
+    const t = String((row && (row.type || row.inspectType)) || (masterMap && row && masterMap.get(row.code)?.inspectType) || '').trim();
+    if (t.includes('품질')) return 0;
+    const hasFormat = hasInspRowFormatNo(getInspRowFormatNo(row, masterMap));
+    if (!hasFormat) return 1;
+    if (t.includes('생산')) return 2;
+    return 3;
+  }
+
   function sortInspDisplayRows(rows, sortState, masterMap) {
     const arr = Array.isArray(rows) ? [...rows] : [];
-    const sKey = (sortState && sortState.key === 'lotNo') ? 'lotNo' : 'name';
-    const sDir = (sortState && sortState.dir === 'desc') ? 'desc' : 'asc';
     arr.sort((a, b) => {
-      const nameA = getInspRowDisplayName(a, masterMap);
-      const nameB = getInspRowDisplayName(b, masterMap);
+      const rankA = getInspRowTypeRank(a, masterMap);
+      const rankB = getInspRowTypeRank(b, masterMap);
+      if (rankA !== rankB) return rankA - rankB;
+
+      const fmtA = getInspRowFormatNo(a, masterMap);
+      const fmtB = getInspRowFormatNo(b, masterMap);
+      if (hasInspRowFormatNo(fmtA) && hasInspRowFormatNo(fmtB)) {
+        const cFmt = compareGridValues(fmtA, fmtB, 'natural', 'asc');
+        if (cFmt !== 0) return cFmt;
+      }
+
       const lotA = a?.lotNo || '';
       const lotB = b?.lotNo || '';
-      if (sKey === 'lotNo') {
-        const c1 = compareGridValues(lotA, lotB, 'natural', sDir);
-        if (c1 !== 0) return c1;
-        const c2 = compareGridValues(nameA, nameB, 'natural', 'asc');
-        if (c2 !== 0) return c2;
-      } else {
-        const c1 = compareGridValues(nameA, nameB, 'natural', sDir);
-        if (c1 !== 0) return c1;
-        const c2 = compareGridValues(lotA, lotB, 'natural', 'asc');
-        if (c2 !== 0) return c2;
-      }
+      const cLot = compareGridValues(lotA, lotB, 'natural', 'asc');
+      if (cLot !== 0) return cLot;
+
+      const nameA = getInspRowDisplayName(a, masterMap);
+      const nameB = getInspRowDisplayName(b, masterMap);
+      const cName = compareGridValues(nameA, nameB, 'natural', 'asc');
+      if (cName !== 0) return cName;
       return String(a?.id || '').localeCompare(String(b?.id || ''));
     });
     return arr;
@@ -4253,12 +4341,20 @@
           await loadDailyV2FromDb(state.productionDate);
           renderProductionTable();
         } else if (tabId === 'tab-inspection') {
+          const activeLine = typeof getActiveInspLine === 'function' ? getActiveInspLine() : '감지기반';
+          const savedLineWeek = (state.inspLineTargetDates && state.inspLineTargetDates[activeLine]) || '';
           if (state._skipAutoTodayInspWeek) {
             state._skipAutoTodayInspWeek = false;
+          } else if (savedLineWeek) {
+            state.inspectionTargetDate = savedLineWeek;
+            if (typeof loadInspectionV2FromDb === 'function') {
+              await loadInspectionV2FromDb(savedLineWeek);
+            }
           } else if (typeof getTodayCertWeekDate === 'function') {
             const todayWeek = getTodayCertWeekDate();
             if (todayWeek) {
               state.inspectionTargetDate = todayWeek;
+              if (typeof setInspLineTargetDate === 'function') setInspLineTargetDate(activeLine, todayWeek);
               if (typeof loadInspectionV2FromDb === 'function') {
                 await loadInspectionV2FromDb(todayWeek);
               }
@@ -4293,6 +4389,7 @@
             window.NcrLedgerModule.onActivate();
           }
         } else if (tabId === 'tab-settings') {
+          if (typeof window.renderSettingsAccountPane === 'function') window.renderSettingsAccountPane();
           renderMasterData();
           renderCertMasterTable();
           renderDepartmentSettings();
@@ -4324,6 +4421,31 @@
       if (!navTopSlot || state.navLayout === 'sidebar') return;
       navTopSlot.classList.add('is-menu-collapsed');
     };
+    const btnHeaderSettings = document.getElementById('btn-header-settings');
+    if (btnHeaderSettings) {
+      btnHeaderSettings.addEventListener('click', async () => {
+        if (state.currentTab === 'tab-settings') return;
+        await activateTab('tab-settings');
+      });
+    }
+
+    const btnNavExpandToggle = document.getElementById('btn-nav-expand-toggle');
+    if (btnNavExpandToggle) {
+      btnNavExpandToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.navLayout === 'sidebar') {
+          if (navTabsContainer) navTabsContainer.classList.toggle('is-click-open');
+          return;
+        }
+        const isOpen = !!navTopSlot?.classList.contains('is-click-open');
+        if (isOpen) {
+          collapseTopNavMenu();
+        } else {
+          navTopSlot?.classList.remove('is-menu-collapsed');
+          navTopSlot?.classList.add('is-click-open');
+        }
+      });
+    }
     if (navTopSlot) {
       navTopSlot.addEventListener('mouseleave', () => {
         navTopSlot.classList.remove('is-menu-collapsed');
@@ -4470,10 +4592,18 @@
         const lineName = item.getAttribute('data-line-name');
 
         if (parentTabId === 'tab-inspection') {
-          state.activeLines.schedule = lineKey;
-          const chip = document.getElementById('chip-schedule-line');
-          if (chip) chip.textContent = lineName;
-          updateInspectionLineBanner(lineKey, lineName);
+          const validLine = ['감지기반', '유도등반', '수신기반'].includes(lineKey) ? lineKey : '감지기반';
+          state.inspActiveLine = validLine;
+          state.activeLines.schedule = validLine;
+          try { localStorage.setItem('pms_last_insp_line', validLine); } catch (err) {}
+          const chip = document.getElementById('chip-insp-line');
+          if (chip) chip.textContent = lineName || validLine;
+          const savedLineWeek = state.inspLineTargetDates && state.inspLineTargetDates[validLine];
+          if (savedLineWeek) {
+            state.inspectionTargetDate = savedLineWeek;
+            if (typeof loadInspectionV2FromDb === 'function') await loadInspectionV2FromDb(savedLineWeek);
+          }
+          scheduleUserPrefsSave();
         } else if (parentTabId === 'tab-production') {
           state.activeLines.daily = lineKey;
           try { localStorage.setItem('pms_last_daily_mode', lineKey); } catch (e) {}
@@ -5670,27 +5800,11 @@
       certBadge.title = `미등록 검정 건수: ${certUnregCount}건`;
     }
 
-    // 2) 생산실적: 로트별로 실적이 작성되지 않았거나 미완료된 건수 (일정완료·백업 숨김 제외)
-    let inspUnplannedCount = 0;
-    const compMapForBadge = typeof aggregateCompletedByCertRow === 'function' ? aggregateCompletedByCertRow() : {};
-    (state.certSavedRows || []).forEach(r => {
-      if (!r || r.status === '일정완료' || r.hideFromSchedule) return;
-      const qtyNum = parseSafeInt(r.qty);
-      if (qtyNum <= 0) return;
-      const itemSt = typeof getInspItemState === 'function' ? getInspItemState(r) : { excludedProcs: {} };
-      const excl = (itemSt && itemSt.excludedProcs) || {};
-      const comp = compMapForBadge[r.id] || { assembly: 0, inspect: 0 };
-      const activeVals = [];
-      ['assembly', 'inspect'].forEach(p => {
-        if (!excl[p]) activeVals.push(comp[p] || 0);
-      });
-      const doneQty = activeVals.length > 0 ? Math.min(...activeVals) : 0;
-      if (doneQty < qtyNum) inspUnplannedCount++;
-    });
+    // 2) 생산실적: 배지 비활성화 (추후 기준 확정 시 구현)
     const inspBadge = document.getElementById('badge-insp-unplanned-count');
     if (inspBadge) {
-      inspBadge.textContent = inspUnplannedCount > 0 ? String(inspUnplannedCount) : '';
-      inspBadge.title = `생산실적 미완료 로트: ${inspUnplannedCount}건`;
+      inspBadge.textContent = '';
+      inspBadge.title = '';
     }
 
     // 3) 생산일보 - 일보작성: 감지기반, 유도등반, 수신기반 중 내용이 비어있는 반 건수
@@ -16618,8 +16732,133 @@
   const INSP_PROCS = ['assembly', 'inspect'];
   const PROC_LABELS = { assembly: '조립', inspect: '검사+포장', pack: '검사+포장' };
   const PROC_SHORT = { assembly: '조', inspect: '검', pack: '검' };
-  const INSP_PREPROD_START_WEEK_DATE = '2026-12-04'; // 3개 반 모두 해당 주차 그대로 적용
-  const INSP_LINE_PREPROD_OFFSET = { '감지기반': 0, '유도등반': 0, '수신기반': 0 };
+  const INSP_PREPROD_START_WEEK_DATE = '2026-12-04';
+  const INSP_LINE_PREPROD_OFFSET = { '감지기반': 1, '유도등반': 1, '수신기반': 0 };
+
+  function getActiveInspLine() {
+    const ln = state.inspActiveLine;
+    return INSP_LINES.includes(ln) ? ln : '감지기반';
+  }
+
+  function getInspLineViewMode() {
+    return state.weekViewMode === 'cert' ? 'cert' : 'week';
+  }
+
+  function setInspLineViewMode(_lineName, mode) {
+    const valid = mode === 'cert' ? 'cert' : 'week';
+    state.weekViewMode = valid;
+    try { localStorage.setItem('pms_week_view_mode_v1', valid); } catch (e) {}
+    scheduleUserPrefsSave();
+  }
+
+  function setInspLineTargetDate(lineName, weekDate) {
+    const ln = INSP_LINES.includes(lineName) ? lineName : getActiveInspLine();
+    if (!state.inspLineTargetDates) state.inspLineTargetDates = {};
+    state.inspLineTargetDates[ln] = weekDate || '';
+    try { localStorage.setItem('pms_insp_line_target_dates', JSON.stringify(state.inspLineTargetDates)); } catch (e) {}
+  }
+
+  function getInspCertDisplayDate(weekDate, lineName) {
+    if (!weekDate) return '';
+    const rows = (state.certSavedRows || []).filter(r => !r.hideFromSchedule && String(r.weekDate || '').trim() === weekDate);
+    const lineRows = lineName ? rows.filter(r => (r.group || '').trim() === lineName) : rows;
+    const pool = lineRows.length > 0 ? lineRows : rows;
+    const freq = new Map();
+    pool.forEach(r => {
+      const idate = String(r.inspectDate || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(idate)) {
+        freq.set(idate, (freq.get(idate) || 0) + 1);
+      }
+    });
+    if (freq.size > 0) {
+      return Array.from(freq.entries()).sort((a, b) => (b[1] - a[1]) || b[0].localeCompare(a[0]))[0][0];
+    }
+    const mon = getMondayOfWeek(weekDate);
+    const nextFri = addDaysStr(mon, 11);
+    return typeof adjustBusinessDayBackward === 'function' ? adjustBusinessDayBackward(nextFri) : nextFri;
+  }
+
+  function getInspDisplayDateByMode(weekDate, lineName, viewMode) {
+    if (!weekDate) return '';
+    const mode = viewMode || getInspLineViewMode(lineName);
+    return mode === 'cert' ? getInspCertDisplayDate(weekDate, lineName) : weekDate;
+  }
+
+  function getInspLineConfig(doc, weekDate, lineName) {
+    const ln = INSP_LINES.includes(lineName) ? lineName : getActiveInspLine();
+    if (!doc) {
+      return {
+        startDate: getMondayOfWeek(weekDate || getTodayDateString()),
+        dayCount: 10,
+        pulledRowIds: [],
+        baseWeekDate: null
+      };
+    }
+    if (!doc.lineConfig || typeof doc.lineConfig !== 'object') {
+      doc.lineConfig = {};
+    }
+    if (!doc.lineConfig[ln]) {
+      const legacyPulled = Array.isArray(doc.pulledRowIds) ? doc.pulledRowIds : [];
+      const rowMap = new Map((state.certSavedRows || []).map(r => [r.id, r]));
+      const linePulled = legacyPulled.filter(id => {
+        const r = rowMap.get(id);
+        return !r || (r.group || '').trim() === ln;
+      });
+      const meta = getInspV2PlanMeta({ items: doc.items || {} }, weekDate);
+      doc.lineConfig[ln] = {
+        startDate: doc.startDate || meta.effectiveStartDate || getMondayOfWeek(weekDate),
+        dayCount: Number(doc.dayCount) || 10,
+        pulledRowIds: linePulled,
+        baseWeekDate: null
+      };
+    }
+    const cfg = doc.lineConfig[ln];
+    if (!cfg.startDate) cfg.startDate = doc.startDate || getMondayOfWeek(weekDate);
+    if (!cfg.dayCount) cfg.dayCount = Number(doc.dayCount) || 10;
+    if (!Array.isArray(cfg.pulledRowIds)) cfg.pulledRowIds = [];
+    if (cfg.baseWeekDate === undefined) cfg.baseWeekDate = null;
+    return cfg;
+  }
+
+  function computeInspLineWeekMapping(lineName) {
+    const ln = INSP_LINES.includes(lineName) ? lineName : getActiveInspLine();
+    const sorted = getSortedCertWeekDates();
+    const defaultOffset = INSP_LINE_PREPROD_OFFSET[ln] || 0;
+    let curOffset = defaultOffset;
+    const map = new Map();
+
+    sorted.forEach((wd, i) => {
+      const doc = getInspV2DocForWeek(wd);
+      const cfg = (doc && doc.lineConfig && doc.lineConfig[ln]) || null;
+      const manualBase = cfg && cfg.baseWeekDate ? String(cfg.baseWeekDate).trim() : '';
+
+      let baseWeekDate = '';
+      let isManual = false;
+      if (manualBase) {
+        baseWeekDate = manualBase;
+        isManual = true;
+        const mIdx = sorted.indexOf(manualBase);
+        if (mIdx >= 0) {
+          curOffset = mIdx - i;
+        }
+      } else {
+        baseWeekDate = (i + curOffset >= 0 && i + curOffset < sorted.length)
+          ? sorted[i + curOffset]
+          : addDaysStr(wd, 7 * curOffset);
+      }
+
+      const isPreprod = !!(baseWeekDate && wd && baseWeekDate > wd);
+      map.set(wd, {
+        targetDate: wd,
+        baseWeekDate,
+        isPreprod,
+        isManual,
+        offset: curOffset
+      });
+    });
+
+    return map;
+  }
 
   function getSortedCertWeekDates() {
     const set = new Set();
@@ -16646,24 +16885,19 @@
   }
 
   function getInspLineWeekOffset(targetDate, lineName) {
-    if (!targetDate || targetDate < INSP_PREPROD_START_WEEK_DATE) return 0;
-    return INSP_LINE_PREPROD_OFFSET[lineName] || 0;
+    if (!targetDate) return 0;
+    const map = computeInspLineWeekMapping(lineName);
+    const info = map.get(targetDate);
+    if (info) return info.isPreprod ? Math.max(1, info.offset) : 0;
+    return 0;
   }
 
   function getInspLineBaseWeekDate(targetDate, lineName) {
     if (!targetDate) return '';
-    const offset = getInspLineWeekOffset(targetDate, lineName);
-    if (offset === 0) return targetDate;
-    const sorted = getSortedCertWeekDates();
-    const idx = sorted.indexOf(targetDate);
-    if (idx >= 0) {
-      return sorted[idx + offset] || addDaysStr(targetDate, 7 * offset);
-    }
-    const nextIdx = sorted.findIndex(w => w > targetDate);
-    if (nextIdx >= 0) {
-      return sorted[nextIdx + (offset - 1)] || addDaysStr(targetDate, 7 * offset);
-    }
-    return addDaysStr(targetDate, 7 * offset);
+    const map = computeInspLineWeekMapping(lineName);
+    const info = map.get(targetDate);
+    if (info && info.baseWeekDate) return info.baseWeekDate;
+    return targetDate;
   }
 
   function getInspProdWeekDate(certWeekDate, lineName) {
@@ -16705,7 +16939,8 @@
       startDate: (p && p.startDate) || meta.effectiveStartDate,
       dayCount: Number(p && p.dayCount) || 10,
       items,
-      pulledRowIds
+      pulledRowIds,
+      lineConfig: (p && p.lineConfig && typeof p.lineConfig === 'object') ? p.lineConfig : null
     };
     state.inspV2Cache[weekDate] = doc;
     syncInspV2Snapshot(weekDate, doc);
@@ -16820,8 +17055,15 @@
     const collectFromDoc = (screenWeekDate, docObj) => {
       if (!screenWeekDate || seenDocWeeks.has(screenWeekDate) || !docObj) return;
       seenDocWeeks.add(screenWeekDate);
-      const pulled = Array.isArray(docObj.pulledRowIds) ? docObj.pulledRowIds : [];
-      pulled.forEach(rowId => {
+      const pulledSet = new Set(Array.isArray(docObj.pulledRowIds) ? docObj.pulledRowIds : []);
+      if (docObj.lineConfig && typeof docObj.lineConfig === 'object') {
+        Object.values(docObj.lineConfig).forEach(lc => {
+          if (lc && Array.isArray(lc.pulledRowIds)) {
+            lc.pulledRowIds.forEach(id => pulledSet.add(id));
+          }
+        });
+      }
+      pulledSet.forEach(rowId => {
         if (!map.has(rowId)) map.set(rowId, []);
         map.get(rowId).push({ screenWeekDate, shortLabel: getInspWeekShortLabel(screenWeekDate) });
       });
@@ -16851,7 +17093,8 @@
     const baseIdSet = new Set(baseRows.map(r => r.id));
 
     const doc = getInspV2DocForWeek(targetDate);
-    const pulledIds = Array.isArray(doc && doc.pulledRowIds) ? doc.pulledRowIds : [];
+    const lineCfg = getInspLineConfig(doc, targetDate, lineName);
+    const pulledIds = Array.isArray(lineCfg && lineCfg.pulledRowIds) ? lineCfg.pulledRowIds : [];
     const certMap = new Map(certRows.map(r => [r.id, r]));
     const pulledRows = [];
     pulledIds.forEach(id => {
@@ -16966,7 +17209,8 @@
       startDate: (p && p.startDate) || meta.effectiveStartDate,
       dayCount: Number(p && p.dayCount) || 10,
       items,
-      pulledRowIds
+      pulledRowIds,
+      lineConfig: (p && p.lineConfig && typeof p.lineConfig === 'object') ? p.lineConfig : null
     };
     if (!state.inspV2Cache) state.inspV2Cache = {};
     state.inspV2Cache[weekDate] = state.inspV2Data;
@@ -16989,6 +17233,7 @@
         dayCount: Number(doc.dayCount) || 10,
         items: doc.items || {},
         pulledRowIds: Array.isArray(doc.pulledRowIds) ? doc.pulledRowIds : [],
+        lineConfig: (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : null,
         updatedAt: Date.now()
       }));
     });
@@ -17017,7 +17262,8 @@
               startDate: d.startDate || meta.effectiveStartDate,
               dayCount: Number(d.dayCount) || 10,
               items,
-              pulledRowIds
+              pulledRowIds,
+              lineConfig: (d.lineConfig && typeof d.lineConfig === 'object') ? d.lineConfig : null
             };
             if (!state.inspV2Cache) state.inspV2Cache = {};
             state.inspV2Cache[wk] = normalized;
@@ -17055,7 +17301,8 @@
           startDate: d.startDate || meta.effectiveStartDate,
           dayCount: Number(d.dayCount) || 10,
           items,
-          pulledRowIds
+          pulledRowIds,
+          lineConfig: (d.lineConfig && typeof d.lineConfig === 'object') ? d.lineConfig : null
         };
         state.inspV2Cache[weekDate] = normalized;
         syncInspV2Snapshot(weekDate, normalized);
@@ -17141,12 +17388,16 @@
 
             finalItems = mergedItems;
             finalPulled = Array.from(mergedPulledSet);
+            const remoteLineCfg = (rData.lineConfig && typeof rData.lineConfig === 'object') ? rData.lineConfig : {};
+            const localLineCfg = (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : {};
+            const mergedLineConfig = { ...remoteLineCfg, ...localLineCfg };
             tx.set(docRef, {
               weekDate: wk,
               startDate: doc.startDate || getMondayOfWeek(wk),
               dayCount: Number(doc.dayCount) || 10,
               items: finalItems,
               pulledRowIds: finalPulled,
+              lineConfig: Object.keys(mergedLineConfig).length > 0 ? mergedLineConfig : null,
               updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             });
           });
@@ -17161,6 +17412,7 @@
             dayCount: Number(doc.dayCount) || 10,
             items: localItems,
             pulledRowIds: localPulled,
+            lineConfig: (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : null,
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
           };
           try {
@@ -17375,7 +17627,7 @@
     return map;
   }
 
-  // 좌측 사이드바: 검정현황의 생산주차 통합 목록
+  // 좌측 사이드바: 현재 선택된 반의 생산주차/검정주차 목록
   function renderSidebarSchedulesV2() {
     const listContainer = document.getElementById('inspection-schedule-list');
     const countBadge = document.getElementById('insp-schedule-count');
@@ -17383,27 +17635,55 @@
     const monthSelect = document.getElementById('filter-insp-month');
     if (!listContainer) return;
 
-    const weekMap = new Map(); // weekDate -> { weekDate, counts: { 감지기반, 유도등반, 수신기반 } }
+    const activeLine = getActiveInspLine();
+    const viewMode = getInspLineViewMode(activeLine);
+    const sidebarTitleEl = document.getElementById('insp-sidebar-title-text');
+    if (sidebarTitleEl) {
+      sidebarTitleEl.textContent = viewMode === 'cert' ? '검정주차 일정' : '생산주차 일정';
+    }
+    const weekMapping = computeInspLineWeekMapping(activeLine);
+
+    const weekSet = new Set();
     (state.certSavedRows || []).forEach(r => {
       if (r.hideFromSchedule) return;
       const wd = String(r.weekDate || '').trim();
       if (!wd) return;
-      if (!weekMap.has(wd)) weekMap.set(wd, { weekDate: wd, counts: { '감지기반': 0, '유도등반': 0, '수신기반': 0 } });
-      const g = (r.group || '').trim();
-      if (weekMap.get(wd).counts[g] !== undefined) weekMap.get(wd).counts[g]++;
+      if ((r.group || '').trim() === activeLine) {
+        weekSet.add(wd);
+      }
+    });
+    // 선행으로 당겨와서 표시할 품목이 있는 생산주차도 포함
+    weekMapping.forEach((info, wd) => {
+      if (info && info.baseWeekDate && weekSet.has(info.baseWeekDate)) {
+        weekSet.add(wd);
+      }
     });
 
-    const allWeeks = Array.from(weekMap.values()).sort((a, b) => b.weekDate.localeCompare(a.weekDate));
+    const allWeeks = Array.from(weekSet)
+      .map(wd => {
+        const res = getInspLineDisplayRows(wd, activeLine);
+        const dispDate = getInspDisplayDateByMode(wd, activeLine, viewMode);
+        return { weekDate: wd, dispDate, rows: res.rows, baseWeekDate: res.baseWeekDate };
+      })
+      .filter(w => w.rows.length > 0)
+      .sort((a, b) => b.dispDate.localeCompare(a.dispDate) || b.weekDate.localeCompare(a.weekDate));
+
     if (countBadge) countBadge.textContent = `${allWeeks.length}개`;
 
-    // 만약 현재 targetDate가 목록에 없고 목록이 비어있지 않으면 첫 번째 주차 자동 선택
-    if (allWeeks.length > 0 && !weekMap.has(state.inspectionTargetDate)) {
+    // 반별 저장된 선택 주차 우선 확인, 없으면 최신/첫 번째 주차 선택
+    const lineSavedTarget = (state.inspLineTargetDates && state.inspLineTargetDates[activeLine]) || '';
+    const validWeekSet = new Set(allWeeks.map(w => w.weekDate));
+    if (lineSavedTarget && validWeekSet.has(lineSavedTarget) && state.inspectionTargetDate !== lineSavedTarget) {
+      state.inspectionTargetDate = lineSavedTarget;
+      loadLocalInspectionV2(state.inspectionTargetDate);
+    } else if (allWeeks.length > 0 && !validWeekSet.has(state.inspectionTargetDate)) {
       state.inspectionTargetDate = allWeeks[0].weekDate;
+      setInspLineTargetDate(activeLine, state.inspectionTargetDate);
       loadLocalInspectionV2(state.inspectionTargetDate);
     }
 
     if (yearSelect) {
-      const years = Array.from(new Set(allWeeks.map(w => w.weekDate.slice(0, 4)))).sort((a, b) => b.localeCompare(a));
+      const years = Array.from(new Set(allWeeks.map(w => w.dispDate.slice(0, 4)))).sort((a, b) => b.localeCompare(a));
       const prevY = state.sidebarYearFilter || 'ALL';
       yearSelect.innerHTML = '<option value="ALL">전체 연도</option>';
       years.forEach(y => yearSelect.add(new Option(`${y}년`, y)));
@@ -17413,38 +17693,31 @@
     const fYear = state.sidebarYearFilter || 'ALL';
     const fMonth = state.sidebarMonthFilter || 'ALL';
     const filtered = allWeeks.filter(w => {
-      if (fYear !== 'ALL' && !w.weekDate.startsWith(fYear)) return false;
-      if (fMonth !== 'ALL' && Number(w.weekDate.slice(5, 7)) !== Number(fMonth)) return false;
+      if (fYear !== 'ALL' && !w.dispDate.startsWith(fYear)) return false;
+      if (fMonth !== 'ALL' && Number(w.dispDate.slice(5, 7)) !== Number(fMonth)) return false;
       return true;
     });
 
     listContainer.innerHTML = '';
     if (filtered.length === 0) {
-      listContainer.innerHTML = '<div class="schedule-empty-msg">검정현황에 등록된 생산주차가 없습니다.</div>';
+      listContainer.innerHTML = `<div class="schedule-empty-msg">검정현황에 등록된 [${activeLine}] 주차가 없습니다.</div>`;
       return;
     }
 
     filtered.forEach(w => {
       const isActive = w.weekDate === state.inspectionTargetDate;
       const doc = getInspV2DocForWeek(w.weekDate);
-      const lineCounts = {};
-      let hasPlanInView = false;
-      INSP_LINES.forEach(ln => {
-        const res = getInspLineDisplayRows(w.weekDate, ln);
-        lineCounts[ln] = res.rows.length;
-        if (!hasPlanInView) {
-          hasPlanInView = res.rows.some(cr => {
-            const st = getInspItemState(cr);
-            const excl = st.excludedProcs || {};
-            return Object.values(st.dailyPlans || {}).some(pObj =>
-              pObj && ['assembly', 'inspect', 'pack'].some(p => !excl[p] && parseSafeInt(pObj[p]) > 0)
-            );
-          });
-        }
+      const lineCfg = getInspLineConfig(doc, w.weekDate, activeLine);
+      const mapInfo = weekMapping.get(w.weekDate) || { baseWeekDate: w.baseWeekDate, isPreprod: false };
+      const hasPlanInView = w.rows.some(cr => {
+        const st = getInspItemState(cr);
+        const excl = st.excludedProcs || {};
+        return Object.values(st.dailyPlans || {}).some(pObj =>
+          pObj && ['assembly', 'inspect', 'pack'].some(p => !excl[p] && parseSafeInt(pObj[p]) > 0)
+        );
       });
-      const meta = getInspV2PlanMeta(doc, w.weekDate);
-      const effectiveStart = doc.startDate || meta.effectiveStartDate;
-      const dateObj = new Date(w.weekDate + 'T00:00:00');
+      const effectiveStart = lineCfg.startDate || getMondayOfWeek(w.weekDate);
+      const dateObj = new Date(w.dispDate + 'T00:00:00');
       const dayName = isNaN(dateObj.getTime()) ? '' : (DAYS_OF_WEEK[dateObj.getDay()] || '');
       const weekShort = getInspWeekShortLabel(w.weekDate);
       const statusBadgeHtml = `<span class="schedule-plan-badge ${hasPlanInView ? 'is-done' : 'is-empty'}">${hasPlanInView ? '작성됨' : '미작성'}</span>`;
@@ -17454,8 +17727,8 @@
       btn.className = `schedule-item-btn ${isActive ? 'active' : ''}`;
       btn.innerHTML = `
         <div class="schedule-date-text" style="width:100%;">
-          <span>${weekShort ? `[${weekShort}] ` : ''}${w.weekDate}${dayName ? ` (${dayName})` : ''}</span>
-          <span class="schedule-line-counts">감${lineCounts['감지기반']}·유${lineCounts['유도등반']}·수${lineCounts['수신기반']}</span>
+          <span>${weekShort ? `[${weekShort}] ` : ''}${w.dispDate}${dayName ? ` (${dayName})` : ''}</span>
+          <span class="schedule-line-counts">${w.rows.length}건</span>
         </div>
         <div class="schedule-sub-text" style="display:flex; justify-content:space-between; align-items:center; width:100%;">
           <span>시작일: ${effectiveStart}</span>
@@ -17464,6 +17737,7 @@
       `;
       btn.addEventListener('click', async () => {
         state.inspectionTargetDate = w.weekDate;
+        setInspLineTargetDate(activeLine, w.weekDate);
         await loadInspectionV2FromDb(w.weekDate);
         renderSidebarSchedulesV2();
         renderInspectionV2();
@@ -17614,30 +17888,41 @@
     const container = document.getElementById('insp-line-tables-container');
     if (!container) return;
 
+    const activeLine = getActiveInspLine();
+    const viewMode = getInspLineViewMode(activeLine);
+    const savedLineWeek = (state.inspLineTargetDates && state.inspLineTargetDates[activeLine]) || '';
+    if (savedLineWeek && state.inspectionTargetDate !== savedLineWeek) {
+      state.inspectionTargetDate = savedLineWeek;
+      loadLocalInspectionV2(savedLineWeek);
+    }
+
     const targetDate = state.inspectionTargetDate;
     if (!state.inspV2Data || !state.inspV2Data.startDate) {
       loadLocalInspectionV2(targetDate);
     }
+    const lineCfg = getInspLineConfig(state.inspV2Data, targetDate, activeLine);
 
+    const tBadge = document.getElementById('insp-target-date-badge');
+    if (tBadge) tBadge.textContent = viewMode === 'cert' ? '검정주차' : '생산주차';
     const tInput = document.getElementById('inspection-target-date');
-    if (tInput) tInput.value = targetDate || '';
+    if (tInput) tInput.value = (viewMode === 'cert' ? getInspCertDisplayDate(targetDate, activeLine) : targetDate) || '';
     const sInput = document.getElementById('inspection-date');
-    if (sInput) sInput.value = state.inspV2Data.startDate || getMondayOfWeek(targetDate);
+    if (sInput) sInput.value = lineCfg.startDate || getMondayOfWeek(targetDate);
 
-    document.querySelectorAll('#insp-line-filter-group .plan-seg-btn').forEach(b => {
-      b.classList.toggle('active', b.dataset.line === (state.inspLineFilter || 'ALL'));
+    document.querySelectorAll('#insp-week-view-mode-group .plan-seg-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === viewMode);
     });
 
     const subDayBtn = document.getElementById('btn-insp-sub-day');
-    if (subDayBtn) subDayBtn.style.display = (state.inspV2Data.dayCount || 10) > 10 ? 'inline-flex' : 'none';
+    if (subDayBtn) subDayBtn.style.display = (lineCfg.dayCount || 10) > 10 ? 'inline-flex' : 'none';
 
     const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
     const completedMap = aggregateCompletedByCertRow();
     const dailyActualMap = aggregateDailyActualsByCertRow();
     const todayStr = getTodayDateString();
 
-    const dayCount = state.inspV2Data.dayCount || 10;
-    const baseDate = state.inspV2Data.startDate || getMondayOfWeek(targetDate);
+    const dayCount = lineCfg.dayCount || 10;
+    const baseDate = lineCfg.startDate || getMondayOfWeek(targetDate);
     const dowLabels = ['일', '월', '화', '수', '목', '금', '토'];
     const dateCols = [];
     for (let d = 0; d < dayCount; d++) {
@@ -17656,9 +17941,8 @@
     const visibleDateSet = getInspVisibleDatesSet(dateCols);
     const pulledByMap = getInspAllPulledByMap();
 
-    const visibleLines = (state.inspLineFilter && state.inspLineFilter !== 'ALL')
-      ? [state.inspLineFilter]
-      : INSP_LINES;
+    const visibleLines = [activeLine];
+    const weekMapping = computeInspLineWeekMapping(activeLine);
 
     container.innerHTML = '';
 
@@ -17666,10 +17950,7 @@
       const { baseWeekDate, rows: allLineRows } = getInspLineDisplayRows(targetDate, lineName);
       const lineOffset = getInspLineWeekOffset(targetDate, lineName);
       const baseWeekShort = getInspWeekShortLabel(baseWeekDate);
-      const inspGridId = `insp:${lineName}`;
-      const { sort: lineSort, filters: lineFilters } = getGridSortAndFiltersRef(inspGridId);
-      const colFiltered = applyGridColFilters(allLineRows, lineFilters, (r, k) => getInspRowColVal(r, k, masterMap));
-      const lineRows = sortInspDisplayRows(colFiltered, lineSort, masterMap);
+      const lineRows = sortInspDisplayRows(allLineRows, { key: 'name', dir: 'asc' }, masterMap);
       const card = document.createElement('div');
       card.className = 'table-section-card';
 
@@ -17682,11 +17963,11 @@
         const emptyText = allLineRows.length === 0
           ? `해당 기준주차(${baseWeekShort ? `${baseWeekShort} · ` : ''}${baseWeekDate || '-'})에 등록된 [${lineName}] 검정 내역이 없습니다.`
           : `선택한 상태 조건에 해당하는 [${lineName}] 품목이 없습니다.`;
-        tbodyHtml = `<tr><td colspan="${8 + dayCount}" style="text-align:center; padding: 20px; color:#94a3b8;">${emptyText}</td></tr>`;
+        tbodyHtml = `<tr><td colspan="${9 + dayCount}" style="text-align:center; padding: 20px; color:#94a3b8;">${emptyText}</td></tr>`;
       } else {
         const procDefs = [
-          { key: 'assembly', label: '조립', cls: 'is-assembly', stField: 'stAssembly' },
-          { key: 'inspect', label: '검사+포장', cls: 'is-inspect', stField: 'stInspect' }
+          { key: 'assembly', label: '조립', hoverLabel: '준비+조립', cls: 'is-assembly', stField: 'stAssembly' },
+          { key: 'inspect', label: '검사', hoverLabel: '검사+포장', cls: 'is-inspect', stField: 'stInspect' }
         ];
 
         lineRows.forEach((cRow, idx) => {
@@ -17750,6 +18031,7 @@
             const isExcl = !!excl[pd.key];
             const isLastProc = pIdx === procDefs.length - 1;
             const rowCls = [
+              `insp-row-${pd.key}`,
               isLastProc ? 'insp-block-end' : '',
               isAllSentOut ? 'insp-row-preprod-done' : ''
             ].filter(Boolean).join(' ');
@@ -17763,7 +18045,7 @@
               remainHtml = `<span class="insp-remain-red">${remainQty.toLocaleString()}</span>`;
             }
 
-            const badgeHtml = `<button type="button" tabindex="-1" class="insp-proc-badge ${isExcl ? 'is-excluded' : pd.cls}" data-row-id="${cRow.id}" data-proc="${pd.key}" title="${isExcl ? '제외됨 (클릭 시 포함)' : '클릭 시 해당 공정 제외'}">${pd.label}</button>`;
+            const badgeHtml = `<button type="button" tabindex="-1" class="insp-proc-badge ${isExcl ? 'is-excluded' : pd.cls}" data-row-id="${cRow.id}" data-proc="${pd.key}" title="${isExcl ? `${pd.hoverLabel} · 제외됨 (클릭 시 포함)` : `${pd.hoverLabel} (클릭 시 해당 공정 제외)`}">${pd.label}</button>`;
             const lineGroups = itemCfg.groups;
             const isProcLinked = !isExcl && lineGroups.some(g => g.length > 1 && g.includes(pd.key));
             const procLinkIcon = isProcLinked
@@ -17818,6 +18100,7 @@
                 <span>측정</span>
               </button>
             `;
+            const remarkVal = String(itemState.remark ?? '');
             const mergedCols = pIdx === 0 ? `
               <td rowspan="2" class="insp-merged-cell text-center" style="color:var(--text-muted); font-weight:600;">${idx + 1}</td>
               <td rowspan="2" class="insp-merged-cell insp-name-cell font-bold text-slate-800" title="${escapeHtmlPlan(dispName)}">
@@ -17833,6 +18116,9 @@
               <td rowspan="2" class="insp-merged-cell num-cell text-center font-bold" style="color:var(--text-main);">${targetQty.toLocaleString()}</td>
               <td rowspan="2" class="insp-merged-cell insp-defect-cell text-center">
                 <input type="text" inputmode="numeric" class="insp-inline-num insp-defect-qty-input" data-row-id="${cRow.id}" data-line="${escapeHtmlPlan(lineName)}" value="${defectQty > 0 ? defectQty : ''}" title="불량수량 입력 (공정검사 보고서 검사수량 = 로트수량 + 불량수량)">
+              </td>
+              <td rowspan="2" class="insp-merged-cell insp-remark-cell">
+                <input type="text" class="insp-inline-text insp-remark-input" data-row-id="${cRow.id}" value="${escapeHtmlPlan(remarkVal)}" title="비고 입력">
               </td>
             ` : '';
 
@@ -17851,6 +18137,10 @@
 
       const dateThs = dateCols.map(dc => {
         const cls = (dc.dow === 0 || dc.offReason) ? 'text-danger' : (dc.dow === 6 ? 'insp-sat-th' : '');
+        if (dc.isWeekend) {
+          const tip = dc.offReason ? `${dc.label} (${dc.offReason})` : dc.label;
+          return `<th class="insp-date-th is-weekend-col ${cls}" style="text-align:center;" title="${escapeHtmlPlan(tip)}">${dowLabels[dc.dow]}</th>`;
+        }
         const subTag = dc.offReason ? `<div style="font-size:9px; font-weight:700; color:#dc2626; line-height:1.1;">${dc.offReason}</div>` : '';
         return `<th class="insp-date-th ${cls}" style="min-width: 72px; width: 72px; text-align:center;" title="${dc.offReason || ''}">${dc.label}${subTag}</th>`;
       }).join('');
@@ -17865,11 +18155,28 @@
 
       const sumPlanTotal = dailyQtySums.reduce((acc, v) => acc + v, 0);
       const lineRate = sumTarget > 0 ? ((sumCompleted / sumTarget) * 100).toFixed(1) : '0.0';
-      const baseWeekLabel = baseWeekShort ? `${baseWeekShort} (${baseWeekDate})` : baseWeekDate;
+      const mapInfo = weekMapping.get(targetDate) || { baseWeekDate, isPreprod: lineOffset > 0 };
+      const isPreprod = !!(mapInfo.baseWeekDate && targetDate && mapInfo.baseWeekDate > targetDate);
+      const sortedCertWeeks = getSortedCertWeekDates();
+      const optionWeeksSet = new Set();
+      if (targetDate) optionWeeksSet.add(targetDate);
+      if (baseWeekDate) optionWeeksSet.add(baseWeekDate);
+      const tIdx = sortedCertWeeks.indexOf(targetDate);
+      if (tIdx >= 0 && sortedCertWeeks[tIdx + 1]) optionWeeksSet.add(sortedCertWeeks[tIdx + 1]);
+      if (tIdx > 0 && sortedCertWeeks[tIdx - 1]) optionWeeksSet.add(sortedCertWeeks[tIdx - 1]);
+      const optionWeeks = Array.from(optionWeeksSet).sort((a, b) => a.localeCompare(b));
+      const weekOptionsHtml = optionWeeks.map(wd => {
+        const wShort = getInspWeekShortLabel(wd);
+        const wDisp = getInspDisplayDateByMode(wd, lineName, viewMode);
+        const isPreOpt = !!(targetDate && wd > targetDate);
+        const label = isPreOpt
+          ? `(${wShort || wd}) ${wDisp} [선행]`
+          : `${wShort ? `${wShort} ` : ''}(${wDisp})`;
+        return `<option value="${escapeHtmlPlan(wd)}" ${wd === baseWeekDate ? 'selected' : ''}>${escapeHtmlPlan(label)}</option>`;
+      }).join('');
       const lineWeekPillHtml = baseWeekDate
-        ? `<span class="insp-header-week-pill ${lineOffset > 0 ? 'is-preprod' : ''}" title="${lineOffset > 0 ? '차주 검정 물량을 선행 생산합니다' : '해당 주차 검정 물량을 생산합니다'}">${escapeHtmlPlan(baseWeekLabel)}${lineOffset > 0 ? ' 선행' : ''}</span>`
+        ? `<select class="insp-header-week-select ${isPreprod ? 'is-preprod' : ''}" data-line="${escapeHtmlPlan(lineName)}" title="${isPreprod ? '선행 작업 주차 선택 중 (클릭하여 원래 주차 등으로 변경 가능)' : '원래 주차 선택 중 (클릭하여 선행 주차 등으로 변경 가능)'}">${weekOptionsHtml}</select>`
         : '';
-      const pullBtnHtml = `<button type="button" class="btn btn-xs btn-outline insp-pull-week-btn" data-line="${escapeHtmlPlan(lineName)}" title="다른 주차의 미완료 품목을 이번 주 일정계획으로 가져옵니다">+ 다른 주차 가져오기</button>`;
       const linkCfgBtnHtml = `<button type="button" class="btn btn-xs btn-outline insp-link-cfg-btn" data-line="${escapeHtmlPlan(lineName)}" title="이 반의 품목별 공정 연결 및 미사용 공정을 미리 설정합니다">🔗 연결설정</button>`;
 
       const lineHeaderCls = lineName === '감지기반'
@@ -17883,7 +18190,6 @@
             <h3 class="section-title">${lineName}</h3>
             <span class="sidebar-count-badge">${lineRows.length < allLineRows.length ? `${lineRows.length}/${allLineRows.length}건` : `${lineRows.length}건`}</span>
             ${lineWeekPillHtml}
-            ${pullBtnHtml}
             ${linkCfgBtnHtml}
           </div>
           <div class="section-summary-pills">
@@ -17898,13 +18204,14 @@
             <thead>
               <tr class="header-row-primary">
                 <th style="width: 38px;">No</th>
-                <th style="width: 245px; min-width: 230px;" data-col-grid="${escapeHtmlPlan(inspGridId)}" data-col-key="name" data-col-type="natural"><div class="grid-th-inner"><span class="grid-th-label-wrap">품명</span><span class="grid-th-sort-ind"></span><button type="button" class="grid-col-filter-btn" tabindex="-1" title="${escapeHtmlPlan(lineName)} 품명 정렬 및 필터">${buildGridFilterBtnSvg()}</button></div></th>
-                <th style="width: 96px; min-width: 96px;" data-col-grid="${escapeHtmlPlan(inspGridId)}" data-col-key="lotNo" data-col-type="natural"><div class="grid-th-inner"><span class="grid-th-label-wrap">로트번호</span><span class="grid-th-sort-ind"></span><button type="button" class="grid-col-filter-btn" tabindex="-1" title="${escapeHtmlPlan(lineName)} 로트번호 정렬 및 필터">${buildGridFilterBtnSvg()}</button></div></th>
-                <th style="width: 72px;">로트수량</th>
-                <th style="width: 72px; min-width: 72px; max-width: 72px; text-align:center;">불량수량</th>
-                <th style="width: 72px; text-align:center;" title="클릭 시 해당 공정 제외/포함">공정</th>
-                <th style="width: 68px;">실적완료</th>
-                <th style="width: 72px;">잔량</th>
+                <th style="width: 215px; min-width: 200px;">품명</th>
+                <th style="width: 78px; min-width: 74px;">로트번호</th>
+                <th style="width: 64px;">로트수량</th>
+                <th style="width: 60px; min-width: 58px; max-width: 64px; text-align:center;">불량수량</th>
+                <th style="width: 115px; min-width: 100px;">비고</th>
+                <th style="width: 54px; min-width: 52px; text-align:center;" title="클릭 시 해당 공정 제외/포함">공정</th>
+                <th style="width: 64px;">실적완료</th>
+                <th style="width: 64px;">잔량</th>
                 ${dateThs}
               </tr>
             </thead>
@@ -17915,6 +18222,7 @@
                 <td class="num-cell text-center font-bold">${sumTarget.toLocaleString()}</td>
                 <td class="num-cell text-center font-bold" style="color:#dc2626;" data-tfoot-defect-sum="${lineName}">${sumDefect.toLocaleString()}</td>
                 <td></td>
+                <td></td>
                 <td class="num-cell text-center insp-qty-blue font-bold" data-tfoot-comp-sum="${lineName}">${sumCompleted.toLocaleString()}</td>
                 <td class="num-cell text-center insp-remain-red" data-tfoot-remain-sum="${lineName}">${sumBalance.toLocaleString()}</td>
                 ${tfootDateTds}
@@ -17924,7 +18232,6 @@
         </div>
       `;
       container.appendChild(card);
-      syncGridHeaderIndicators(inspGridId);
     });
   }
 
@@ -18332,7 +18639,8 @@
     if (!targetDate) return;
 
     const baseWeekDate = getInspLineBaseWeekDate(targetDate, lineName);
-    const pulledIds = new Set(Array.isArray(state.inspV2Data && state.inspV2Data.pulledRowIds) ? state.inspV2Data.pulledRowIds : []);
+    const pullLineCfg = getInspLineConfig(state.inspV2Data, targetDate, lineName);
+    const pulledIds = new Set(Array.isArray(pullLineCfg && pullLineCfg.pulledRowIds) ? pullLineCfg.pulledRowIds : []);
     const allCertRows = (state.certSavedRows || []).filter(r => !r.hideFromSchedule && (r.group || '').trim() === lineName);
 
     // 기본 주차(baseWeekDate)를 제외한 나머지 주차들 (미래 주차 우선 정렬)
@@ -18429,9 +18737,10 @@
         showToast('가져올 품목을 1개 이상 선택해 주세요.');
         return;
       }
-      if (!Array.isArray(state.inspV2Data.pulledRowIds)) state.inspV2Data.pulledRowIds = [];
+      const lineCfg = getInspLineConfig(state.inspV2Data, targetDate, lineName);
+      if (!Array.isArray(lineCfg.pulledRowIds)) lineCfg.pulledRowIds = [];
       checked.forEach(id => {
-        if (!state.inspV2Data.pulledRowIds.includes(id)) state.inspV2Data.pulledRowIds.push(id);
+        if (!lineCfg.pulledRowIds.includes(id)) lineCfg.pulledRowIds.push(id);
       });
       const selWeek = weekSel.value;
       if (isFirestoreActive && db && selWeek) {
@@ -18464,29 +18773,46 @@
     container.dataset.v2Bound = '1';
 
     document.getElementById('inspection-target-date')?.addEventListener('change', async (e) => {
-      state.inspectionTargetDate = e.target.value;
+      const picked = e.target.value;
+      const activeLine = getActiveInspLine();
+      const viewMode = getInspLineViewMode(activeLine);
+      let resolvedWeek = picked;
+      if (viewMode === 'cert' && picked) {
+        const sorted = getSortedCertWeekDates();
+        const match = sorted.find(wd => getInspCertDisplayDate(wd, activeLine) === picked);
+        if (match) resolvedWeek = match;
+      }
+      state.inspectionTargetDate = resolvedWeek;
+      setInspLineTargetDate(activeLine, resolvedWeek);
       await loadInspectionV2FromDb(state.inspectionTargetDate);
       renderSidebarSchedulesV2();
       renderInspectionV2();
     });
 
     document.getElementById('inspection-date')?.addEventListener('change', (e) => {
-      state.inspV2Data.startDate = e.target.value;
+      const activeLine = getActiveInspLine();
+      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      lineCfg.startDate = e.target.value;
       saveLocalInspectionV2();
+      markAsDirty(true);
+      renderSidebarSchedulesV2();
       renderInspectionV2();
     });
 
     const shiftInspStartDate = (delta) => {
-      const curStart = state.inspV2Data?.startDate
+      const activeLine = getActiveInspLine();
+      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      const curStart = lineCfg.startDate
         || document.getElementById('inspection-date')?.value
         || getMondayOfWeek(state.inspectionTargetDate)
         || getTodayDateString();
       const nextDate = addDaysStr(curStart, delta);
-      if (!state.inspV2Data) state.inspV2Data = {};
-      state.inspV2Data.startDate = nextDate;
+      lineCfg.startDate = nextDate;
       const sInput = document.getElementById('inspection-date');
       if (sInput) sInput.value = nextDate;
       saveLocalInspectionV2();
+      markAsDirty(true);
+      renderSidebarSchedulesV2();
       renderInspectionV2();
     };
 
@@ -18494,27 +18820,53 @@
     document.getElementById('btn-insp-next-day')?.addEventListener('click', () => shiftInspStartDate(1));
 
     document.getElementById('btn-insp-add-day')?.addEventListener('click', () => {
-      state.inspV2Data.dayCount = (state.inspV2Data.dayCount || 10) + 1;
+      const activeLine = getActiveInspLine();
+      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      lineCfg.dayCount = (lineCfg.dayCount || 10) + 1;
       saveLocalInspectionV2();
+      markAsDirty(true);
       renderInspectionV2();
     });
 
     document.getElementById('btn-insp-sub-day')?.addEventListener('click', () => {
-      if ((state.inspV2Data.dayCount || 10) > 10) {
-        state.inspV2Data.dayCount -= 1;
+      const activeLine = getActiveInspLine();
+      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      if ((lineCfg.dayCount || 10) > 10) {
+        lineCfg.dayCount -= 1;
         saveLocalInspectionV2();
+        markAsDirty(true);
         renderInspectionV2();
       }
     });
 
     document.getElementById('btn-insp-save')?.addEventListener('click', () => withButtonLoading('btn-insp-save', '저장 중...', saveInspectionV2ToDb));
 
-    document.querySelectorAll('#insp-line-filter-group .plan-seg-btn').forEach(btn => {
+    document.querySelectorAll('#insp-week-view-mode-group .plan-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        state.inspLineFilter = btn.dataset.line;
-        scheduleUserPrefsSave();
+        const activeLine = getActiveInspLine();
+        setInspLineViewMode(activeLine, btn.dataset.mode);
+        renderSidebarSchedulesV2();
         renderInspectionV2();
       });
+    });
+
+    container.addEventListener('change', async (e) => {
+      const weekSel = e.target.closest('.insp-header-week-select');
+      if (!weekSel) return;
+      const ln = weekSel.dataset.line || getActiveInspLine();
+      const chosenBaseWeek = weekSel.value;
+      const targetDate = state.inspectionTargetDate;
+      if (!targetDate || !chosenBaseWeek) return;
+      const doc = getInspV2DocForWeek(targetDate);
+      const lineCfg = getInspLineConfig(doc, targetDate, ln);
+      lineCfg.baseWeekDate = chosenBaseWeek;
+      if (!state.inspV2DirtyWeeks) state.inspV2DirtyWeeks = new Set();
+      state.inspV2DirtyWeeks.add(targetDate);
+      saveLocalInspectionV2();
+      markAsDirty(true);
+      await loadInspectionV2FromDb(targetDate);
+      renderSidebarSchedulesV2();
+      renderInspectionV2();
     });
 
     // 전체 펼침/접기 토글
@@ -18603,15 +18955,6 @@
         return;
       }
 
-      const pullWeekBtn = e.target.closest('.insp-pull-week-btn');
-      if (pullWeekBtn) {
-        const ln = pullWeekBtn.dataset.line;
-        if (typeof openInspPullWeekModal === 'function') {
-          openInspPullWeekModal(ln);
-        }
-        return;
-      }
-
       const linkCfgBtn = e.target.closest('.insp-link-cfg-btn');
       if (linkCfgBtn) {
         const ln = linkCfgBtn.dataset.line;
@@ -18624,9 +18967,11 @@
       const unpullBtn = e.target.closest('.insp-unpull-btn');
       if (unpullBtn) {
         const rowId = unpullBtn.dataset.rowId;
-        const pulledIds = Array.isArray(state.inspV2Data.pulledRowIds) ? state.inspV2Data.pulledRowIds : [];
+        const ln = unpullBtn.dataset.line || getActiveInspLine();
+        const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, ln);
+        const pulledIds = Array.isArray(lineCfg.pulledRowIds) ? lineCfg.pulledRowIds : [];
         if (pulledIds.includes(rowId)) {
-          state.inspV2Data.pulledRowIds = pulledIds.filter(id => id !== rowId);
+          lineCfg.pulledRowIds = pulledIds.filter(id => id !== rowId);
           saveLocalInspectionV2(true);
           markAsDirty(true);
           renderSidebarSchedulesV2();
@@ -18667,8 +19012,18 @@
       }
     });
 
-    // 불량수량 입력 시 저장 및 tfoot 불량수량 합계 실시간 갱신
+    // 불량수량 / 비고 입력 시 저장 및 tfoot 불량수량 합계 실시간 갱신
     container.addEventListener('input', (e) => {
+      const remInp = e.target.closest('.insp-remark-input');
+      if (remInp) {
+        const rowId = remInp.dataset.rowId;
+        const cRow = (state.certSavedRows || []).find(r => r.id === rowId) || { id: rowId, weekDate: state.inspectionTargetDate };
+        const itemState = ensureInspItemState(cRow);
+        itemState.remark = remInp.value;
+        saveLocalInspectionV2();
+        markAsDirty(true);
+        return;
+      }
       const defInp = e.target.closest('.insp-defect-qty-input');
       if (!defInp) return;
       const rowId = defInp.dataset.rowId;
@@ -19159,7 +19514,8 @@
       } else {
         const procs = ent.procs && ent.procs.length > 0 ? ent.procs : ['assembly'];
         const firstP = procs[0];
-        const label = procs.map(p => PROC_LABELS[p] || p).join('+');
+        const shortProcMap = { assembly: '조립', inspect: '검사', pack: '검사' };
+        const label = Array.from(new Set(procs.map(p => shortProcMap[p] || PROC_LABELS[p] || p))).join('+');
         const cls = firstP === 'inspect' ? 'is-inspect' : (firstP === 'pack' ? 'is-pack' : 'is-assembly');
         displayRows.push({
           ...ent,
@@ -19196,8 +19552,46 @@
       : ['정리정돈', '재작업', '작업준비', '불량수리', '자재결품', '교육', '회의', '반차', '연차', '조퇴', '외출', '기타'];
     const lossOptHtml = lossNames.map(n => `<option value="${n}">${n}</option>`).join('');
 
+    const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
+    const certRowMap = new Map((state.certSavedRows || []).map(cr => [cr.id, cr]));
+    const procOrderRank = { assembly: 0, inspect: 1, pack: 2, loss: 9 };
+
     visibleLines.forEach(lineName => {
       const lineRows = displayRows.filter(r => (r.line || '감지기반') === lineName);
+      lineRows.sort((a, b) => {
+        const lossA = a.isLoss ? 1 : 0;
+        const lossB = b.isLoss ? 1 : 0;
+        if (lossA !== lossB) return lossA - lossB;
+        if (lossA === 1 && lossB === 1) return 0;
+
+        const cA = (a.certRowId && certRowMap.get(a.certRowId)) || a;
+        const cB = (b.certRowId && certRowMap.get(b.certRowId)) || b;
+        const rankA = getInspRowTypeRank(cA, masterMap);
+        const rankB = getInspRowTypeRank(cB, masterMap);
+        if (rankA !== rankB) return rankA - rankB;
+
+        const fmtA = getInspRowFormatNo(cA, masterMap);
+        const fmtB = getInspRowFormatNo(cB, masterMap);
+        if (hasInspRowFormatNo(fmtA) && hasInspRowFormatNo(fmtB)) {
+          const cFmt = compareGridValues(fmtA, fmtB, 'natural', 'asc');
+          if (cFmt !== 0) return cFmt;
+        }
+
+        const lotA = cA.lotNo || a.lotNo || '';
+        const lotB = cB.lotNo || b.lotNo || '';
+        const cLot = compareGridValues(lotA, lotB, 'natural', 'asc');
+        if (cLot !== 0) return cLot;
+
+        const nameA = getInspRowDisplayName(cA, masterMap) || a.name || '';
+        const nameB = getInspRowDisplayName(cB, masterMap) || b.name || '';
+        const cName = compareGridValues(nameA, nameB, 'natural', 'asc');
+        if (cName !== 0) return cName;
+
+        const pA = procOrderRank[a._procKey] ?? 5;
+        const pB = procOrderRank[b._procKey] ?? 5;
+        if (pA !== pB) return pA - pB;
+        return String(a.id || '').localeCompare(String(b.id || ''));
+      });
 
       // 해당 반 소속 작업자 + 해당 반에 투입된 타 반 지원인원
       const lineFixedWorkers = allWorkers.filter(w => (w.group || '감지기반') === lineName);
@@ -21477,14 +21871,16 @@
     return 0;
   }
 
-  function getCalSchedMaxPreview(weekCount) {
+  function getCalSchedMaxPreview(weekCount, isWeekRange = false) {
     const calBody = document.getElementById('att-cal-body');
     const bodyH = (calBody && calBody.clientHeight > 100)
       ? calBody.clientHeight
       : Math.max(420, window.innerHeight - 230);
-    const rowH = bodyH / Math.max(weekCount || 5, 5);
-    const availableForChips = rowH - 24;
-    return Math.max(2, Math.min(8, Math.floor(availableForChips / 19)));
+    const rowH = bodyH / Math.max(weekCount || 2, 2);
+    const availableForChips = rowH - 28;
+    const chipH = isWeekRange ? 26 : 19;
+    const maxCap = isWeekRange ? 20 : 8;
+    return Math.max(2, Math.min(maxCap, Math.floor(availableForChips / chipH)));
   }
 
   function normalizeCalSchedStatus(rawStatus) {
@@ -21691,6 +22087,11 @@
     const tabCntEl = document.getElementById('cal-pool-tab-cnt');
     if (tabCntEl) tabCntEl.textContent = `(${totalChips})`;
 
+    const viewMode = state.weekViewMode === 'cert' ? 'cert' : 'week';
+    document.querySelectorAll('#cal-sched-week-view-mode-group .plan-seg-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === viewMode);
+    });
+
     const sortedWeeks = Array.from(weekMap.keys()).sort((a, b) => a.localeCompare(b));
     if (sortedWeeks.length === 0) {
       wrap.innerHTML = `<div style="text-align:center; padding:16px 8px; font-size:11px; color:#94a3b8;">배분 대기 중인 로트 칩이 없습니다.</div>`;
@@ -21734,10 +22135,14 @@
         `;
       }).join('');
 
+      const dispWk = (viewMode === 'cert' && typeof getInspCertDisplayDate === 'function')
+        ? getInspCertDisplayDate(wk, (lineFilter && lineFilter !== 'ALL') ? lineFilter : '')
+        : wk;
+
       return `
         <div class="cal-pool-week-group ${isFolded ? 'is-folded' : ''}" data-pool-week="${escapeHtmlPlan(wk)}">
           <div class="cal-pool-week-head" data-pool-week="${escapeHtmlPlan(wk)}">
-            <span>${escapeHtmlPlan(shortLbl)} (${escapeHtmlPlan(wk)})</span>
+            <span>${escapeHtmlPlan(shortLbl)} (${escapeHtmlPlan(dispWk)})</span>
             <span>${items.length}건</span>
           </div>
           <div class="cal-pool-week-body">${chipsHtml}</div>
@@ -22109,12 +22514,11 @@
         { key: '유도등반', cls: 'line-guide' },
         { key: '수신기반', cls: 'line-receiver' }
       ];
-      const allLinePill = `<span class="att-legend-pill is-clickable ${lineFilter === 'ALL' ? 'is-active-filter' : ''}" data-cal-line="ALL" title="전체 작업반 보기">전체</span>`;
       const linePills = lineDefs.map(ld => {
-        const isActive = lineFilter === ld.key;
-        return `<span class="att-legend-pill cal-line-chip ${ld.cls} is-clickable ${isActive ? 'is-active-filter' : ''}" data-cal-line="${ld.key}" title="클릭 시 [${ld.key}]만 필터링 (다시 클릭 시 전체)">${ld.key}</span>`;
+        const isDimmed = lineFilter !== 'ALL' && lineFilter !== ld.key;
+        return `<span class="att-legend-pill cal-line-chip ${ld.cls} ${isDimmed ? 'is-dimmed' : ''}">${ld.key}</span>`;
       }).join('');
-      legendEl.innerHTML = `${allLinePill}${linePills}<span style="color:#cbd5e1; margin:0 2px;">|</span>${statusPills}`;
+      legendEl.innerHTML = `${linePills}<span style="color:#cbd5e1; margin:0 2px;">|</span>${statusPills}`;
     }
 
     const dateMap = collectScheduleCalendarData();
@@ -22130,7 +22534,16 @@
     const statusFilter = state.calSchedStatusFilter || 'ALL';
     const expandedIdx = state.calSchedExpandedWeekIdx;
     const totalWeeks = Math.max(5, Math.round((endSaturday - startSunday) / (7 * 86400000)) + 1);
-    const maxPreview = getCalSchedMaxPreview(totalWeeks);
+    const isWeekRange = state.calRangeMode === 'week';
+    const splitAt = totalWeeks <= 5 ? 2 : 3;
+    const visibleWeekCount = isWeekRange
+      ? (state.calWeekHalf === 1 ? (totalWeeks - splitAt) : splitAt)
+      : totalWeeks;
+    const maxPreview = getCalSchedMaxPreview(visibleWeekCount, isWeekRange);
+
+    document.querySelectorAll('#att-cal-range-group .plan-seg-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.range === (isWeekRange ? 'week' : 'month'));
+    });
 
     const weeksData = [];
     const cursor = new Date(startSunday);
@@ -22190,19 +22603,24 @@
     const collapseBtn = document.getElementById('btn-cal-collapse-week');
     if (collapseBtn) collapseBtn.style.display = validExpandedIdx !== null ? 'inline-flex' : 'none';
 
+    const visibleWeeks = isWeekRange
+      ? (state.calWeekHalf === 1 ? weeksData.slice(splitAt) : weeksData.slice(0, splitAt))
+      : weeksData;
+
     const calBody = document.getElementById('att-cal-body');
     if (calBody) {
       calBody.classList.add('is-schedule-mode');
+      calBody.classList.toggle('is-week-range', isWeekRange);
       calBody.classList.toggle('has-expanded-week', validExpandedIdx !== null);
-      calBody.style.setProperty('--att-weeks', String(Math.max(weeksData.length, 5)));
+      calBody.style.setProperty('--att-weeks', String(Math.max(visibleWeeks.length, 1)));
       if (validExpandedIdx !== null) {
-        calBody.style.gridTemplateRows = weeksData.map(w => w.weekIdx === validExpandedIdx ? 'auto' : 'minmax(108px, 1fr)').join(' ');
+        calBody.style.gridTemplateRows = visibleWeeks.map(w => w.weekIdx === validExpandedIdx ? 'auto' : 'minmax(108px, 1fr)').join(' ');
       } else {
         calBody.style.gridTemplateRows = '';
       }
 
       let html = '';
-      weeksData.forEach(w => {
+      visibleWeeks.forEach(w => {
         const isExpanded = w.weekIdx === validExpandedIdx;
         html += `<div class="att-cal-row ${isExpanded ? 'is-week-expanded' : ''}" data-week-idx="${w.weekIdx}">`;
         html += `<div class="att-week-cell"><span class="att-week-badge">${w.weekLabel}</span>`;
@@ -22263,10 +22681,14 @@
             );
             const tooltip = tooltipLines.join('\n').replace(/"/g, '&quot;');
             const qtyText = it.planQty > 0
-              ? (it.actualQty > 0 ? `${it.actualQty.toLocaleString()}/${it.planQty.toLocaleString()}` : it.planQty.toLocaleString())
-              : `선행 ${it.actualQty.toLocaleString()}`;
+              ? (it.actualQty > 0 ? it.actualQty.toLocaleString() : it.planQty.toLocaleString())
+              : it.actualQty.toLocaleString();
+            const lotBadgeHtml = it.lotNo
+              ? `<span class="cal-sched-chip-lot">[${escapeHtmlPlan(it.lotNo)}]</span>`
+              : '';
             return `
-              <div class="cal-sched-chip ${lineCls} ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" title="${tooltip}">
+              <div class="cal-sched-chip ${lineCls} ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" data-tooltip="${tooltip}">
+                ${lotBadgeHtml}
                 <span class="cal-sched-chip-name">${it.name}</span>
                 <span class="cal-sched-chip-qty">${qtyText}</span>
                 <span class="cal-status-dot ${stMeta.dotCls}" title="${stMeta.label}"></span>
@@ -22282,6 +22704,7 @@
             <div class="${classes.join(' ')}" data-date="${ds}">
               <div class="att-day-top">
                 <span class="att-day-num">${day.dayNum}</span>
+                ${typeof buildCalDayNoteTriggerHtml === 'function' ? buildCalDayNoteTriggerHtml(ds, status.isWeekend) : ''}
                 ${tagHtml}
               </div>
               <div class="att-events-wrap">${chipsHtml}${moreHtml}</div>
@@ -22367,7 +22790,7 @@
     syncCalSchedSidebarPaneUI();
 
     const listEl = document.getElementById('cal-sched-weekly-groups');
-    if (listEl) {
+    if (listEl && Array.isArray(weeksData)) {
       const expandedIdx = state.calSchedExpandedWeekIdx;
       listEl.innerHTML = weeksData.map(w => {
         const isExpanded = w.weekIdx === expandedIdx;
@@ -22749,11 +23172,84 @@
     overlay.setAttribute('aria-hidden', 'true');
   }
 
+  function buildCalDayNoteTriggerHtml(ds, isWeekend) {
+    const notes = Array.isArray(state.calSchedNotes && state.calSchedNotes[ds])
+      ? state.calSchedNotes[ds].filter(s => String(s || '').trim() !== '')
+      : [];
+    if (notes.length === 0) {
+      return `<button type="button" class="cal-day-note-trigger" data-note-date="${ds}" title="중요사항 메모 입력">${isWeekend ? '+' : '+ 메모'}</button>`;
+    }
+    if (notes.length === 1) {
+      return `<button type="button" class="cal-day-note-trigger has-notes" data-note-date="${ds}" title="${escapeHtmlPlan(notes[0])}"><span class="cal-day-note-text">${escapeHtmlPlan(notes[0])}</span></button>`;
+    }
+    return `<button type="button" class="cal-day-note-trigger has-notes" data-note-date="${ds}" title="${escapeHtmlPlan(notes.join('\n'))}"><span class="cal-day-note-text">${escapeHtmlPlan(notes[0])}</span><span class="cal-day-note-count">+${notes.length - 1} ▾</span></button>`;
+  }
+
+  let calNoteSaveTimer = null;
+  function saveCalSchedNotesToDb(immediate = false) {
+    try {
+      localStorage.setItem('pms_cal_sched_notes_v1', JSON.stringify(state.calSchedNotes || {}));
+    } catch (e) {}
+    if (!isFirestoreActive || !db) return;
+    if (calNoteSaveTimer) clearTimeout(calNoteSaveTimer);
+    const runSave = async () => {
+      try {
+        await db.collection('pms_metadata').doc('cal_sched_notes').set({
+          notes: state.calSchedNotes || {},
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      } catch (e) {
+        console.warn('캘린더 중요사항 저장 실패:', e);
+      }
+    };
+    if (immediate) runSave();
+    else calNoteSaveTimer = setTimeout(runSave, 400);
+  }
+
+  async function loadCalSchedNotesFromDb() {
+    if (!isFirestoreActive || !db) return;
+    try {
+      const doc = await db.collection('pms_metadata').doc('cal_sched_notes').get();
+      if (doc.exists) {
+        const d = doc.data() || {};
+        if (d.notes && typeof d.notes === 'object') {
+          state.calSchedNotes = d.notes;
+          try { localStorage.setItem('pms_cal_sched_notes_v1', JSON.stringify(state.calSchedNotes)); } catch (e) {}
+          if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule') {
+            renderAttendanceModule();
+          }
+        }
+      }
+    } catch (e) { /* ignore */ }
+  }
+
   function initAttendanceModule() {
+    loadCalSchedNotesFromDb();
     // 월 이동 버튼
     const shiftMonth = (delta) => {
       const cur = state.attendanceMonth || getTodayDateString().slice(0, 7);
       const [y, m] = cur.split('-').map(Number);
+      if (state.calendarMode === 'schedule' && state.calRangeMode === 'week') {
+        if (delta > 0) {
+          if ((state.calWeekHalf || 0) === 0) {
+            state.calWeekHalf = 1;
+          } else {
+            const d = new Date(y, m, 1);
+            state.attendanceMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            state.calWeekHalf = 0;
+          }
+        } else {
+          if ((state.calWeekHalf || 0) === 1) {
+            state.calWeekHalf = 0;
+          } else {
+            const d = new Date(y, m - 2, 1);
+            state.attendanceMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            state.calWeekHalf = 1;
+          }
+        }
+        renderAttendanceModule();
+        return;
+      }
       const d = new Date(y, m - 1 + delta, 1);
       state.attendanceMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       renderAttendanceModule();
@@ -22761,8 +23257,34 @@
     document.getElementById('btn-att-prev-month')?.addEventListener('click', () => shiftMonth(-1));
     document.getElementById('btn-att-next-month')?.addEventListener('click', () => shiftMonth(1));
     document.getElementById('btn-att-today')?.addEventListener('click', () => {
-      state.attendanceMonth = getTodayDateString().slice(0, 7);
+      const today = getTodayDateString();
+      state.attendanceMonth = today.slice(0, 7);
+      if (state.calRangeMode === 'week') {
+        const [ty, tm] = state.attendanceMonth.split('-').map(Number);
+        const fMonth = new Date(ty, tm - 1, 1);
+        const lMonth = new Date(ty, tm, 0);
+        const sSun = new Date(fMonth);
+        sSun.setDate(fMonth.getDate() - fMonth.getDay());
+        const eSat = new Date(lMonth);
+        eSat.setDate(lMonth.getDate() + (6 - lMonth.getDay()));
+        const tWeeks = Math.max(5, Math.round((eSat - sSun) / (7 * 86400000)) + 1);
+        const splitAt = tWeeks <= 5 ? 2 : 3;
+        const tDate = new Date(today + 'T00:00:00');
+        const weekIdxOfToday = Math.floor((tDate - sSun) / (7 * 86400000));
+        state.calWeekHalf = weekIdxOfToday >= splitAt ? 1 : 0;
+      }
       renderAttendanceModule();
+    });
+
+    document.querySelectorAll('#att-cal-range-group .plan-seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextRange = btn.dataset.range === 'week' ? 'week' : 'month';
+        if (state.calRangeMode === nextRange) return;
+        state.calRangeMode = nextRange;
+        state.calWeekHalf = 0;
+        try { localStorage.setItem('pms_cal_range_mode_v1', nextRange); } catch (e) {}
+        renderAttendanceModule();
+      });
     });
 
     const applyYearMonthSelect = () => {
@@ -22844,15 +23366,6 @@
         renderAttendanceModule();
         return;
       }
-      const linePill = e.target.closest('[data-cal-line]');
-      if (linePill) {
-        const ln = linePill.dataset.calLine;
-        state.calSchedLineFilter = (ln === 'ALL' || state.calSchedLineFilter === ln) ? 'ALL' : ln;
-        state.calSchedExpandedWeekIdx = null;
-        scheduleUserPrefsSave();
-        renderAttendanceModule();
-        return;
-      }
       const pill = e.target.closest('[data-cal-status]');
       if (!pill) return;
       const st = pill.dataset.calStatus;
@@ -22862,6 +23375,19 @@
     });
 
     // 생산일정 캘린더: 상단 접기 버튼 & ESC 키 복귀
+    document.querySelectorAll('#cal-sched-week-view-mode-group .plan-seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.mode === 'cert' ? 'cert' : 'week';
+        if (state.weekViewMode === nextMode) return;
+        setInspLineViewMode(null, nextMode);
+        renderCalSchedUnallocPool();
+        if (typeof renderInspectionV2 === 'function' && state.currentTab === 'tab-inspection') {
+          renderSidebarSchedulesV2();
+          renderInspectionV2();
+        }
+      });
+    });
+
     document.getElementById('btn-cal-collapse-week')?.addEventListener('click', () => {
       if (state.calSchedExpandedWeekIdx !== null) {
         state.calSchedExpandedWeekIdx = null;
@@ -23035,8 +23561,154 @@
         openAttendanceModal({ startDate: s, endDate: e, mode: 'worker' });
       });
 
+      let activeNoteDate = null;
+      let notePopoverEl = document.getElementById('cal-day-note-popover');
+      if (!notePopoverEl) {
+        notePopoverEl = document.createElement('div');
+        notePopoverEl.id = 'cal-day-note-popover';
+        notePopoverEl.className = 'cal-day-note-popover';
+        document.body.appendChild(notePopoverEl);
+      }
+
+      const closeCalNotePopover = () => {
+        if (!notePopoverEl) return;
+        notePopoverEl.classList.remove('is-open');
+        activeNoteDate = null;
+      };
+
+      const refreshDayNoteTriggerInDom = (ds) => {
+        if (!ds || !calBody) return;
+        const cell = calBody.querySelector(`.att-day-cell[data-date="${ds}"]`);
+        const topEl = cell?.querySelector('.att-day-top');
+        const oldBtn = topEl?.querySelector('.cal-day-note-trigger');
+        if (!oldBtn) return;
+        const isWknd = cell.classList.contains('is-sun') || cell.classList.contains('is-sat');
+        const tmp = document.createElement('div');
+        tmp.innerHTML = buildCalDayNoteTriggerHtml(ds, isWknd);
+        const newBtn = tmp.firstElementChild;
+        if (newBtn) oldBtn.replaceWith(newBtn);
+      };
+
+      const renderCalNotePopoverBody = (ds, focusLast = false) => {
+        if (!notePopoverEl) return;
+        const rawList = Array.isArray(state.calSchedNotes && state.calSchedNotes[ds]) ? [...state.calSchedNotes[ds]] : [];
+        if (rawList.length === 0) rawList.push('');
+        notePopoverEl.innerHTML = `
+          <div class="cal-day-note-pop-head">
+            <span class="cal-day-note-pop-title">${ds} 중요사항</span>
+            <div style="display:flex; align-items:center; gap:4px;">
+              <button type="button" class="btn btn-xs btn-outline" id="btn-cal-note-add" title="메시지 1줄 추가">+</button>
+              <button type="button" class="btn btn-xs btn-outline" id="btn-cal-note-close" title="닫기">×</button>
+            </div>
+          </div>
+          <div class="cal-day-note-pop-list">
+            ${rawList.map((txt, idx) => `
+              <div class="cal-day-note-pop-row" data-idx="${idx}">
+                <input type="text" class="cal-day-note-pop-input" data-idx="${idx}" value="${escapeHtmlPlan(txt)}" placeholder="중요사항 입력...">
+                <button type="button" class="btn btn-xs btn-outline cal-note-del-btn" data-idx="${idx}" title="삭제" style="color:#dc2626;">×</button>
+              </div>
+            `).join('')}
+          </div>
+        `;
+        if (focusLast) {
+          const inputs = notePopoverEl.querySelectorAll('.cal-day-note-pop-input');
+          const lastInp = inputs[inputs.length - 1];
+          if (lastInp) {
+            lastInp.focus();
+            const len = lastInp.value.length;
+            lastInp.setSelectionRange(len, len);
+          }
+        }
+      };
+
+      const openCalNotePopover = (ds, anchorEl) => {
+        activeNoteDate = ds;
+        renderCalNotePopoverBody(ds, true);
+        notePopoverEl.classList.add('is-open');
+        const rect = anchorEl.getBoundingClientRect();
+        const popW = notePopoverEl.offsetWidth || 270;
+        const popH = notePopoverEl.offsetHeight || 130;
+        let left = rect.left;
+        if (left + popW > window.innerWidth - 12) left = Math.max(12, window.innerWidth - popW - 12);
+        let top = rect.bottom + 4;
+        if (top + popH > window.innerHeight - 12) top = Math.max(12, rect.top - popH - 4);
+        notePopoverEl.style.left = `${Math.round(left)}px`;
+        notePopoverEl.style.top = `${Math.round(top)}px`;
+      };
+
+      const syncCalNoteInputsToState = (ds) => {
+        if (!ds || !notePopoverEl) return;
+        const vals = Array.from(notePopoverEl.querySelectorAll('.cal-day-note-pop-input'))
+          .map(inp => String(inp.value || '').trim())
+          .filter(Boolean);
+        if (!state.calSchedNotes) state.calSchedNotes = {};
+        if (vals.length > 0) state.calSchedNotes[ds] = vals;
+        else delete state.calSchedNotes[ds];
+        refreshDayNoteTriggerInDom(ds);
+        saveCalSchedNotesToDb(false);
+      };
+
+      notePopoverEl.addEventListener('click', (e) => {
+        if (!activeNoteDate) return;
+        if (e.target.closest('#btn-cal-note-close')) {
+          closeCalNotePopover();
+          return;
+        }
+        if (e.target.closest('#btn-cal-note-add')) {
+          const curVals = Array.from(notePopoverEl.querySelectorAll('.cal-day-note-pop-input')).map(inp => inp.value);
+          curVals.push('');
+          if (!state.calSchedNotes) state.calSchedNotes = {};
+          state.calSchedNotes[activeNoteDate] = curVals;
+          renderCalNotePopoverBody(activeNoteDate, true);
+          return;
+        }
+        const delBtn = e.target.closest('.cal-note-del-btn');
+        if (delBtn) {
+          const idx = Number(delBtn.dataset.idx);
+          const curVals = Array.from(notePopoverEl.querySelectorAll('.cal-day-note-pop-input')).map(inp => inp.value);
+          curVals.splice(idx, 1);
+          const cleaned = curVals.map(s => String(s || '').trim()).filter(Boolean);
+          if (!state.calSchedNotes) state.calSchedNotes = {};
+          if (cleaned.length > 0) state.calSchedNotes[activeNoteDate] = cleaned;
+          else delete state.calSchedNotes[activeNoteDate];
+          refreshDayNoteTriggerInDom(activeNoteDate);
+          saveCalSchedNotesToDb(false);
+          renderCalNotePopoverBody(activeNoteDate, false);
+        }
+      });
+
+      notePopoverEl.addEventListener('input', (e) => {
+        if (!activeNoteDate || !e.target.classList.contains('cal-day-note-pop-input')) return;
+        syncCalNoteInputsToState(activeNoteDate);
+      });
+
+      notePopoverEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeCalNotePopover();
+        if (e.key === 'Enter' && e.target.classList.contains('cal-day-note-pop-input')) {
+          e.preventDefault();
+          closeCalNotePopover();
+        }
+      });
+
+      document.addEventListener('pointerdown', (e) => {
+        if (!notePopoverEl.classList.contains('is-open')) return;
+        if (e.target.closest('#cal-day-note-popover') || e.target.closest('.cal-day-note-trigger')) return;
+        closeCalNotePopover();
+      });
+
       calBody.addEventListener('click', (e) => {
         if (state.calendarMode === 'schedule') {
+          const noteTrigger = e.target.closest('.cal-day-note-trigger');
+          if (noteTrigger) {
+            e.stopPropagation();
+            const nd = noteTrigger.dataset.noteDate;
+            if (activeNoteDate === nd && notePopoverEl.classList.contains('is-open')) {
+              closeCalNotePopover();
+            } else {
+              openCalNotePopover(nd, noteTrigger);
+            }
+            return;
+          }
           const expandBtn = e.target.closest('.att-week-expand-btn, .cal-sched-more-hint');
           if (expandBtn) {
             e.stopPropagation();
@@ -23048,13 +23720,11 @@
           const cell = e.target.closest('.att-day-cell');
           if (cell && cell.dataset.date) {
             const ds = cell.dataset.date;
-            if (state.calSchedSelectedDate === ds && state.calSchedSidebarPane === 'detail') {
-              state.calSchedSelectedDate = null;
-            } else {
-              state.calSchedSelectedDate = ds;
-              state.calSchedSidebarPane = 'detail';
-            }
-            renderAttendanceModule();
+            const prevSelected = state.calSchedSelectedDate;
+            state.calSchedSelectedDate = (prevSelected === ds) ? null : ds;
+            calBody.querySelectorAll('.att-day-cell.is-sched-selected').forEach(el => el.classList.remove('is-sched-selected'));
+            if (state.calSchedSelectedDate === ds) cell.classList.add('is-sched-selected');
+            renderScheduleCalendarSidebar(null, collectScheduleCalendarData());
           }
           return;
         }
@@ -23062,6 +23732,19 @@
         if (chip) {
           e.stopPropagation();
           openAttendanceModal({ editId: chip.dataset.recId });
+        }
+      });
+
+      calBody.addEventListener('dblclick', (e) => {
+        if (state.calendarMode !== 'schedule') return;
+        if (e.target.closest('button, input')) return;
+        const cell = e.target.closest('.att-day-cell');
+        if (cell && cell.dataset.date) {
+          state.calSchedSelectedDate = cell.dataset.date;
+          state.calSchedSidebarPane = 'detail';
+          calBody.querySelectorAll('.att-day-cell.is-sched-selected').forEach(el => el.classList.remove('is-sched-selected'));
+          cell.classList.add('is-sched-selected');
+          renderScheduleCalendarSidebar(null, collectScheduleCalendarData());
         }
       });
 
@@ -23342,26 +24025,19 @@
               return;
             }
             if (!splitModalOverlay) return;
-            splitTargetState = { rowId, dateStr, planQty };
+            const lineName = (cRow.group || '').trim();
+            splitTargetState = { rowId, dateStr, planQty, lineName };
             const infoEl = document.getElementById('cal-split-item-info');
-            const keepInput = document.getElementById('cal-split-keep-qty');
-            const moveInput = document.getElementById('cal-split-move-qty');
-            const dateInput = document.getElementById('cal-split-target-date');
             if (infoEl) {
-              infoEl.innerHTML = `<strong>${escapeHtmlPlan(dispName)}</strong> · 로트 ${escapeHtmlPlan(cRow.lotNo || '-')}<br>기준 일자: <strong>${dateStr}</strong> (현재 배정 <strong>${planQty.toLocaleString()}</strong>개)`;
+              infoEl.innerHTML = `<strong>${escapeHtmlPlan(dispName)}</strong> (${escapeHtmlPlan(lineName || '-')}) · 로트 ${escapeHtmlPlan(cRow.lotNo || '-')}<br>기준 일자: <strong>${dateStr}</strong> (현재 배정 <strong>${planQty.toLocaleString()}</strong>개)`;
             }
             const defKeep = Math.ceil(planQty / 2);
             const defMove = planQty - defKeep;
-            if (keepInput) {
-              keepInput.max = String(planQty - 1);
-              keepInput.value = String(defKeep);
-            }
-            if (moveInput) {
-              moveInput.max = String(planQty - 1);
-              moveInput.value = String(defMove);
-            }
-            if (dateInput) {
-              dateInput.value = getNextWorkingDateStr(dateStr);
+            if (typeof renderCalSplitRows === 'function') {
+              renderCalSplitRows([
+                { qty: defKeep, date: dateStr },
+                { qty: defMove, date: getNextWorkingDateStr(dateStr) }
+              ]);
             }
             splitModalOverlay.classList.add('is-open');
             splitModalOverlay.setAttribute('aria-hidden', 'false');
@@ -23428,9 +24104,42 @@
         });
       }
 
-      // 분할된 동일 로트 칩 호버 시 함께 테두리 하이라이트
+      // 분할된 동일 로트 칩 호버 시 함께 테두리 하이라이트 + 즉시 표시 커스텀 툴팁
       let hoveredSplitCertId = null;
+      let schedTooltipEl = document.getElementById('cal-sched-hover-tooltip');
+      if (!schedTooltipEl) {
+        schedTooltipEl = document.createElement('div');
+        schedTooltipEl.id = 'cal-sched-hover-tooltip';
+        schedTooltipEl.className = 'cal-sched-hover-tooltip';
+        document.body.appendChild(schedTooltipEl);
+      }
+      const hideSchedTooltip = () => {
+        if (schedTooltipEl) schedTooltipEl.classList.remove('is-visible');
+      };
+      const showSchedTooltipForChip = (chipEl) => {
+        const text = chipEl?.dataset?.tooltip;
+        if (!text || !schedTooltipEl) {
+          hideSchedTooltip();
+          return;
+        }
+        schedTooltipEl.textContent = text;
+        schedTooltipEl.classList.add('is-visible');
+        const rect = chipEl.getBoundingClientRect();
+        const tipW = schedTooltipEl.offsetWidth || 220;
+        const tipH = schedTooltipEl.offsetHeight || 80;
+        let left = rect.left;
+        if (left + tipW > window.innerWidth - 12) {
+          left = Math.max(12, window.innerWidth - tipW - 12);
+        }
+        let top = rect.bottom + 6;
+        if (top + tipH > window.innerHeight - 12) {
+          top = Math.max(12, rect.top - tipH - 6);
+        }
+        schedTooltipEl.style.left = `${Math.round(left)}px`;
+        schedTooltipEl.style.top = `${Math.round(top)}px`;
+      };
       const clearSplitGroupHover = () => {
+        hideSchedTooltip();
         if (!hoveredSplitCertId) return;
         hoveredSplitCertId = null;
         calBody.querySelectorAll('.cal-sched-chip.is-split-group-hover').forEach(el => el.classList.remove('is-split-group-hover'));
@@ -23441,9 +24150,15 @@
           return;
         }
         const chip = e.target.closest('.cal-sched-chip');
+        if (chip) showSchedTooltipForChip(chip);
+        else hideSchedTooltip();
+
         const nextId = chip ? chip.dataset.certId : null;
         if (nextId === hoveredSplitCertId) return;
-        clearSplitGroupHover();
+        if (hoveredSplitCertId) {
+          calBody.querySelectorAll('.cal-sched-chip.is-split-group-hover').forEach(el => el.classList.remove('is-split-group-hover'));
+        }
+        hoveredSplitCertId = null;
         if (!nextId) return;
         const matches = Array.from(calBody.querySelectorAll('.cal-sched-chip')).filter(el => el.dataset.certId === nextId);
         if (matches.length > 1) {
@@ -23452,27 +24167,130 @@
         }
       });
       calBody.addEventListener('mouseleave', clearSplitGroupHover);
+      calBody.addEventListener('dragstart', hideSchedTooltip);
 
       // 분할 모달 이벤트
+      const splitRowsContainer = document.getElementById('cal-split-rows-container');
+      const splitSumStatusEl = document.getElementById('cal-split-sum-status');
+
+      function readCalSplitRowsFromDom() {
+        if (!splitRowsContainer) return [];
+        return Array.from(splitRowsContainer.querySelectorAll('.cal-split-row')).map(rowEl => ({
+          qty: parseSafeInt(rowEl.querySelector('.cal-split-row-qty')?.value),
+          date: String(rowEl.querySelector('.cal-split-row-date')?.value || '').trim()
+        }));
+      }
+
+      function updateCalSplitSumStatus() {
+        if (!splitSumStatusEl || !splitTargetState) return;
+        const total = splitTargetState.planQty;
+        const rows = readCalSplitRowsFromDom();
+        const sum = rows.reduce((acc, r) => acc + r.qty, 0);
+        const diff = total - sum;
+        if (diff === 0) {
+          splitSumStatusEl.style.color = '#059669';
+          splitSumStatusEl.textContent = `합계: ${sum.toLocaleString()} / ${total.toLocaleString()}개 (일치)`;
+        } else {
+          splitSumStatusEl.style.color = '#dc2626';
+          splitSumStatusEl.textContent = `합계: ${sum.toLocaleString()} / ${total.toLocaleString()}개 (${diff > 0 ? `${diff.toLocaleString()}개 부족` : `${Math.abs(diff).toLocaleString()}개 초과`})`;
+        }
+      }
+
+      function renderCalSplitRows(rowsData) {
+        if (!splitRowsContainer) return;
+        const list = Array.isArray(rowsData) && rowsData.length > 0 ? rowsData : [{ qty: 0, date: '' }];
+        const canDelete = list.length > 2;
+        const gridCols = canDelete ? '32px 1fr 1fr 28px' : '32px 1fr 1fr';
+        splitRowsContainer.innerHTML = list.map((r, idx) => `
+          <div class="cal-split-row" style="display:grid; grid-template-columns: ${gridCols}; align-items:center; gap:8px;">
+            <button type="button" class="btn btn-xs btn-outline cal-split-add-btn" title="1줄 추가">+</button>
+            <input type="number" class="form-input form-input-sm cal-split-row-qty" min="1" step="1" placeholder="분할수량" value="${r.qty > 0 ? r.qty : ''}" required>
+            <input type="date" class="form-input form-input-sm cal-split-row-date" value="${escapeHtmlPlan(r.date || '')}" required>
+            ${canDelete ? `<button type="button" class="btn btn-xs btn-outline cal-split-del-btn" data-idx="${idx}" title="줄 삭제" style="color:#dc2626;">×</button>` : ''}
+          </div>
+        `).join('');
+        updateCalSplitSumStatus();
+      }
+
       if (splitModalOverlay) {
-        const keepInput = document.getElementById('cal-split-keep-qty');
-        const moveInput = document.getElementById('cal-split-move-qty');
-        keepInput?.addEventListener('input', () => {
-          if (!splitTargetState || !moveInput) return;
-          const total = splitTargetState.planQty;
-          let keepV = parseSafeInt(keepInput.value);
-          if (keepV < 1) keepV = 1;
-          if (keepV >= total) keepV = total - 1;
-          moveInput.value = String(total - keepV);
+        splitRowsContainer?.addEventListener('click', (e) => {
+          const addBtn = e.target.closest('.cal-split-add-btn');
+          if (addBtn) {
+            const rows = readCalSplitRowsFromDom();
+            const lastDate = (rows[rows.length - 1] && rows[rows.length - 1].date) || (splitTargetState && splitTargetState.dateStr) || getTodayDateString();
+            const nextDate = getNextWorkingDateStr(lastDate);
+            const curSum = rows.reduce((acc, r) => acc + r.qty, 0);
+            const rem = splitTargetState ? Math.max(0, splitTargetState.planQty - curSum) : 0;
+            rows.push({ qty: rem, date: nextDate });
+            renderCalSplitRows(rows);
+            return;
+          }
+          const delBtn = e.target.closest('.cal-split-del-btn');
+          if (delBtn) {
+            const rows = readCalSplitRowsFromDom();
+            if (rows.length <= 2) return;
+            const idx = Number(delBtn.dataset.idx);
+            if (idx >= 0 && idx < rows.length) {
+              rows.splice(idx, 1);
+              renderCalSplitRows(rows);
+            }
+          }
         });
-        moveInput?.addEventListener('input', () => {
-          if (!splitTargetState || !keepInput) return;
-          const total = splitTargetState.planQty;
-          let moveV = parseSafeInt(moveInput.value);
-          if (moveV < 1) moveV = 1;
-          if (moveV >= total) moveV = total - 1;
-          keepInput.value = String(total - moveV);
+
+        splitRowsContainer?.addEventListener('input', (e) => {
+          if (!e.target.classList.contains('cal-split-row-qty')) return;
+          const qtyInputs = Array.from(splitRowsContainer.querySelectorAll('.cal-split-row-qty'));
+          if (qtyInputs.length === 2 && splitTargetState) {
+            const total = splitTargetState.planQty;
+            const idx = qtyInputs.indexOf(e.target);
+            const other = qtyInputs[idx === 0 ? 1 : 0];
+            let v = parseSafeInt(e.target.value);
+            if (v >= 1 && v < total && other) {
+              other.value = String(total - v);
+            }
+          }
+          updateCalSplitSumStatus();
         });
+
+        document.getElementById('btn-cal-split-even')?.addEventListener('click', () => {
+          if (!splitTargetState) return;
+          const rows = readCalSplitRowsFromDom();
+          const n = Math.max(2, rows.length);
+          const total = splitTargetState.planQty;
+          const base = Math.floor(total / n);
+          const rem = total % n;
+          const nextRows = rows.map((r, i) => ({
+            qty: base + (i < rem ? 1 : 0),
+            date: r.date
+          }));
+          renderCalSplitRows(nextRows);
+        });
+
+        document.getElementById('btn-cal-split-by-line')?.addEventListener('click', () => {
+          if (!splitTargetState) return;
+          const { planQty, dateStr, lineName } = splitTargetState;
+          const unitMap = { '감지기반': 3000, '유도등반': 500, '수신기반': 100 };
+          const unit = unitMap[lineName] || 500;
+          if (planQty <= unit) {
+            showToast(`[${lineName || '품목'}] 기준 단위(${unit.toLocaleString()}개) 이하입니다.`);
+            return;
+          }
+          const chunks = [];
+          let rem = planQty;
+          while (rem > 0) {
+            const q = Math.min(unit, rem);
+            chunks.push(q);
+            rem -= q;
+          }
+          const nextRows = [];
+          let curDate = dateStr;
+          chunks.forEach((q, idx) => {
+            if (idx > 0) curDate = getNextWorkingDateStr(curDate);
+            nextRows.push({ qty: q, date: curDate });
+          });
+          renderCalSplitRows(nextRows);
+        });
+
         document.getElementById('btn-close-cal-split-modal')?.addEventListener('click', closeCalSplitModal);
         document.getElementById('btn-cancel-cal-split')?.addEventListener('click', closeCalSplitModal);
         splitModalOverlay.addEventListener('click', (e) => {
@@ -23482,26 +24300,31 @@
           e.preventDefault();
           if (!splitTargetState) return;
           const { rowId, dateStr, planQty } = splitTargetState;
-          const keepQty = parseSafeInt(keepInput?.value);
-          const moveQty = parseSafeInt(moveInput?.value);
-          const targetDate = String(document.getElementById('cal-split-target-date')?.value || '').trim();
+          const rows = readCalSplitRowsFromDom();
 
-          if (keepQty < 1 || moveQty < 1 || keepQty + moveQty !== planQty) {
-            showToast(`유지 수량과 분할 수량의 합이 ${planQty.toLocaleString()}개여야 합니다.`);
+          if (rows.length < 2) {
+            showToast('최소 2줄 이상으로 분할해 주세요.');
             return;
           }
-          if (!targetDate) {
-            showToast('분할 이동할 날짜를 선택해 주세요.');
-            return;
+          for (let i = 0; i < rows.length; i++) {
+            if (rows[i].qty < 1) {
+              showToast(`${i + 1}번째 줄의 분할 수량은 1개 이상이어야 합니다.`);
+              return;
+            }
+            if (!rows[i].date) {
+              showToast(`${i + 1}번째 줄의 날짜를 선택해 주세요.`);
+              return;
+            }
           }
-          if (targetDate === dateStr) {
-            showToast('현재 일자와 다른 날짜를 선택해 주세요.');
+          const sum = rows.reduce((acc, r) => acc + r.qty, 0);
+          if (sum !== planQty) {
+            showToast(`분할 수량의 합계(${sum.toLocaleString()}개)가 현재 배정 수량(${planQty.toLocaleString()}개)과 같아야 합니다.`);
             return;
           }
 
-          const daySt = getAttendanceDayStatus(targetDate);
-          if (daySt.isOffDay) {
-            if (!confirm(`[${targetDate}]는 ${daySt.holidayName || daySt.closedReason || '주말/휴무일'}입니다.\n그래도 해당 날짜로 분할하시겠습니까?`)) {
+          const offDates = Array.from(new Set(rows.map(r => r.date))).filter(d => getAttendanceDayStatus(d).isOffDay);
+          if (offDates.length > 0) {
+            if (!confirm(`[${offDates.join(', ')}]에는 주말/휴무일이 포함되어 있습니다.\n그래도 해당 날짜로 분할하시겠습니까?`)) {
               return;
             }
           }
@@ -23512,12 +24335,19 @@
           if (!itemSt.dailyGoals) itemSt.dailyGoals = {};
           const dispName = getDisplayNameByCode(cRow.code, cRow.name || cRow.code || '-');
 
-          itemSt.dailyGoals[dateStr] = keepQty;
-          itemSt.dailyGoals[targetDate] = parseSafeInt(itemSt.dailyGoals[targetDate]) + moveQty;
+          delete itemSt.dailyGoals[dateStr];
+          const mergedByDate = new Map();
+          rows.forEach(r => {
+            mergedByDate.set(r.date, (mergedByDate.get(r.date) || 0) + r.qty);
+          });
+          mergedByDate.forEach((q, d) => {
+            itemSt.dailyGoals[d] = (d === dateStr ? 0 : parseSafeInt(itemSt.dailyGoals[d])) + q;
+          });
 
           closeCalSplitModal();
           persistCalSchedChanges();
-          showToast(`${dispName}: ${dateStr} (${keepQty.toLocaleString()}개) / ${targetDate} (${moveQty.toLocaleString()}개)로 분할되었습니다.`);
+          const summaryTxt = Array.from(mergedByDate.entries()).map(([d, q]) => `${d} (${q.toLocaleString()}개)`).join(' / ');
+          showToast(`${dispName}: ${summaryTxt}로 분할되었습니다.`);
         });
       }
 
@@ -27933,7 +28763,7 @@
     document.getElementById('btn-auth-go-manage')?.addEventListener('click', () => {
       const m = document.getElementById('modal-user-account');
       if (m) m.style.display = 'none';
-      document.querySelector('.nav-tab[data-tab="tab-settings"]')?.click();
+      document.querySelector('[data-tab="tab-settings"]')?.click();
       document.getElementById('btn-settings-nav-users')?.click();
     });
     document.getElementById('btn-settings-nav-users')?.addEventListener('click', async () => {
@@ -27944,6 +28774,495 @@
           updateHeaderAuthUI();
         }
       }
+    });
+
+    const ACC_PAGE_PREVIEW_META = {
+      bizPlan: {
+        title: '사업계획',
+        layout: 'table',
+        summary: '연간/월간 사업계획 목표 물량과 품목별 계획을 관리하는 화면입니다.',
+        features: ['연도·월별 목표 수량 및 매출/생산계획 조회', '품목군별 계획 대비 실적 비교', '엑셀 업로드·다운로드 및 계획 저장'],
+        viewDesc: '사업계획 목표 수치 및 현황표 열람',
+        editDesc: '목표 수량 수정, 계획 등록 및 DB 저장'
+      },
+      plan: {
+        title: '생산계획',
+        layout: 'sidebar_table',
+        summary: '주차별 생산계획을 수립하고 반별(감지기·유도등·수신기) 물량을 배정하는 화면입니다.',
+        features: ['주차별 생산계획표 작성 및 일정 관리', '감지기반/유도등반/수신기반 품목 배정', '검정현황 연동 및 계획 확정'],
+        viewDesc: '주차별 생산계획 및 배정 물량 열람',
+        editDesc: '생산계획 추가/수정/삭제 및 DB 저장'
+      },
+      receiverPlan: {
+        title: '수신기계획',
+        layout: 'table',
+        summary: '수신기반 전용 생산·납기·현장별 일정을 상세 관리하는 화면입니다.',
+        features: ['현장명·로트별 수신기 생산 일정 관리', '검정현황 자동 등록 및 상태 추적', '납기일·사양별 필터 및 정렬'],
+        viewDesc: '수신기반 일정 및 현장별 진행 현황 열람',
+        editDesc: '수신기 계획 입력·수정 및 검정현황 연동'
+      },
+      cert: {
+        title: '검정현황',
+        layout: 'table',
+        summary: '제품류 검정 신청, 로트/제조번호 채번, 합격표시번호 및 수검일정을 관리합니다.',
+        features: ['로트번호·제조번호 자동 채번 및 중복 검증', '생산주차·수검일자 관리 및 검정신청', '품질검사 이관 및 검정정산 연동'],
+        viewDesc: '검정 등록 내역 및 진행 상태 열람',
+        editDesc: '검정 등록·수정·검정신청·생산완료 처리'
+      },
+      inspection: {
+        title: '생산실적',
+        layout: 'sidebar_table',
+        summary: '감지기반·유도등반·수신기반별로 일자별 생산목표·실적·잔량을 관리하는 화면입니다.',
+        features: ['반별 독립 주차·시작일·선행작업 관리', '조립/검사 공정별 일일 실적 및 불량·비고 입력', '공정검사 보고서(.xlsx) 출력 및 작업시간 측정'],
+        viewDesc: '반별 생산실적·달성률·잔량 열람',
+        editDesc: '일일 실적·불량·비고 입력 및 선행주차 설정'
+      },
+      production: {
+        title: '생산일보',
+        layout: 'cards',
+        summary: '일일 작업자별 투입 공수, 품목별 완료 수량, 유실 내용을 기록하는 일보 화면입니다.',
+        features: ['생산실적 일정 불러오기 및 작업자별 시간 입력', '반별 지원인원 투입 및 유실항목 기록', '생산일보 엑셀 내려받기 및 실적 자동 동기화'],
+        viewDesc: '일자별 생산일보 내역 및 공수 열람',
+        editDesc: '일보 작성·수정·유실 등록 및 DB 저장'
+      },
+      workhours: {
+        title: '공수집계',
+        layout: 'cards',
+        summary: '생산일보 데이터를 바탕으로 월별 품목 ST 효율, 유실 Top 3, 작업자 공수를 분석합니다.',
+        features: ['월별 품목별 ST 공수 및 효율(%) 자동 집계', '작업유실·근태유실 원인별 시간 분석', '전월 대비 효율 추이 및 이상치 알림'],
+        viewDesc: '월별 공수·효율·유실 통계 대시보드 열람',
+        editDesc: '목표 효율 설정 및 공수 기준 데이터 관리'
+      },
+      attendance: {
+        title: '캘린더 (근태 · 생산일정)',
+        layout: 'calendar',
+        summary: '월간/주간 달력에서 생산일정 드래그 배분과 작업자 근태(연차·반차·휴무)를 관리합니다.',
+        features: ['미배정 로트 칩 드래그 배분·분할·병합', '휴무일·근태 일정 등록 및 충돌 경고', '생산주차/검정주차 기준 전환 및 상세 조회'],
+        viewDesc: '월간/주간 생산일정 및 근태 캘린더 열람',
+        editDesc: '일정 드래그 배분·분할·근태 등록 및 저장'
+      },
+      quality: {
+        title: '품질검사',
+        layout: 'table',
+        summary: '검정현황에서 이관된 품질제품검사 대상 건의 수검 진행 및 합격 여부를 관리합니다.',
+        features: ['품질검정 대상 목록 필터 및 상태 관리', '검정현황 일정 변경 알림 확인', '합격 처리 및 이력 조회'],
+        viewDesc: '품질검사 대상 목록 및 진행 상태 열람',
+        editDesc: '품질검사 결과 입력 및 상태 변경'
+      },
+      docManage: {
+        title: '문서관리 (정산 · 출하 · 부적합)',
+        layout: 'table',
+        summary: '검정정산, 합격표시관리대장, 출하관리대장, 부적합관리대장을 통합 관리합니다.',
+        features: ['검정수수료 정산 및 합격표시번호 대장 관리', '출하이력·LOT 차이 분석 및 보정', '부적합(NCR) 관리대장 및 PBA 불량 분석'],
+        viewDesc: '정산·대장·분석 리포트 열람 및 다운로드',
+        editDesc: '대장 내역 등록·수정·보정 및 저장'
+      },
+      settings: {
+        title: '설정',
+        layout: 'sidebar_table',
+        summary: '품목 마스터, 작업자·유실·요청부서, 검사보고서 양식, 사용자 권한을 관리합니다.',
+        features: ['품목정보 마스터 및 표준시간(ST) 관리', '작업자·유실항목·요청부서 순서 및 등록 관리', '공정검사 보고서 양식 매핑 및 계정/데이터 관리'],
+        viewDesc: '시스템 설정 기준정보 열람',
+        editDesc: '품목·작업자·양식·설정 변경 및 저장'
+      }
+    };
+
+    let accSelectedPermKey = 'bizPlan';
+    let accLastPermLevelMap = {};
+
+    function buildAccPreviewWireframeHtml(pageKey) {
+      const appBar = (activeLbl) => `
+        <div class="acc-wf-appbar">
+          <div style="display:flex; align-items:center; gap:4px;">
+            <span style="width:7px; height:7px; border-radius:2px; background:#2563eb; display:inline-block;"></span>
+            <span style="font-size:7px; font-weight:800; color:#475569;">MES</span>
+          </div>
+          <div class="acc-wf-nav-pills">
+            ${['사업', '계획', '검정', '캘린더', '실적', '일보', '품질', '문서'].map(n => `<span class="acc-wf-nav-item ${activeLbl === n ? 'is-active' : ''}">${n}</span>`).join('')}
+          </div>
+          <span style="width:12px; height:7px; border-radius:999px; background:#cbd5e1; display:inline-block;"></span>
+        </div>
+      `;
+
+      if (pageKey === 'attendance') {
+        const cells = Array.from({ length: 21 }, (_, i) => {
+          const isWknd = i % 7 === 0 || i % 7 === 6;
+          if (isWknd) return `<div class="acc-wf-cell" style="opacity:0.55;"></div>`;
+          const chips = i % 3 === 1
+            ? `<div class="acc-wf-cal-chip is-red"></div><div class="acc-wf-cal-chip"></div>`
+            : `<div class="acc-wf-cal-chip is-green"></div>`;
+          return `<div class="acc-wf-cell">${chips}</div>`;
+        }).join('');
+        return `
+          <div class="acc-wf-frame">
+            ${appBar('캘린더')}
+            <div class="acc-wf-topbar">
+              <span class="acc-wf-chip-btn">◀ 오늘 ▶</span>
+              <span class="acc-wf-chip-btn is-blue">월 | 주간</span>
+              <span class="acc-wf-chip-btn">생산주차 | 검정주차</span>
+              <span class="acc-wf-chip-btn is-green" style="margin-left:auto;">저장</span>
+            </div>
+            <div class="acc-wf-body">
+              <div class="acc-wf-main"><div class="acc-wf-grid">${cells}</div></div>
+              <div class="acc-wf-side">
+                <div class="acc-wf-side-item is-active"><span>미배정</span><span>12</span></div>
+                <div class="acc-wf-side-item"><span>[50주] 감지기반</span><span>4건</span></div>
+                <div class="acc-wf-side-item"><span>[50주] 유도등반</span><span>3건</span></div>
+                <div class="acc-wf-side-item"><span>[50주] 수신기반</span><span>5건</span></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (pageKey === 'inspection') {
+        return `
+          <div class="acc-wf-frame">
+            ${appBar('실적')}
+            <div class="acc-wf-topbar">
+              <span class="acc-wf-chip-btn is-green">생산주차</span>
+              <span class="acc-wf-chip-btn">일정 시작일</span>
+              <span class="acc-wf-chip-btn is-blue">생산주차 | 검정주차</span>
+              <span class="acc-wf-chip-btn is-green" style="margin-left:auto;">저장</span>
+            </div>
+            <div class="acc-wf-body">
+              <div class="acc-wf-side">
+                <div class="acc-wf-side-item is-active"><span>[50주] 12-11</span><span>6건</span></div>
+                <div class="acc-wf-side-item"><span>[49주] 12-04</span><span>5건</span></div>
+                <div class="acc-wf-side-item"><span>[48주] 11-27</span><span>4건</span></div>
+              </div>
+              <div class="acc-wf-main">
+                <div class="acc-wf-tbl-head" style="grid-template-columns: 18px 1.4fr 0.7fr 0.5fr 0.5fr 0.8fr 0.5fr;">
+                  <span>No</span><span>품명</span><span>로트</span><span>수량</span><span>불량</span><span>비고</span><span>공정</span>
+                </div>
+                <div class="acc-wf-tbl-row" style="grid-template-columns: 18px 1.4fr 0.7fr 0.5fr 0.5fr 0.8fr 0.5fr;">
+                  <span>1</span><span class="acc-wf-bar is-blue"></span><span>26-164</span><span>3,000</span><span>0</span><span class="acc-wf-bar"></span><span style="color:#2563eb; font-weight:700;">조립</span>
+                </div>
+                <div class="acc-wf-tbl-row" style="grid-template-columns: 18px 1.4fr 0.7fr 0.5fr 0.5fr 0.8fr 0.5fr;">
+                  <span></span><span class="acc-wf-bar"></span><span></span><span></span><span></span><span class="acc-wf-bar"></span><span style="color:#059669; font-weight:700;">검사</span>
+                </div>
+                <div class="acc-wf-tbl-row" style="grid-template-columns: 18px 1.4fr 0.7fr 0.5fr 0.5fr 0.8fr 0.5fr;">
+                  <span>2</span><span class="acc-wf-bar is-green"></span><span>26-165</span><span>500</span><span>0</span><span class="acc-wf-bar"></span><span style="color:#2563eb; font-weight:700;">조립</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (pageKey === 'production' || pageKey === 'workhours') {
+        const isWh = pageKey === 'workhours';
+        return `
+          <div class="acc-wf-frame">
+            ${appBar(isWh ? '일보' : '일보')}
+            <div class="acc-wf-topbar">
+              <span class="acc-wf-chip-btn is-blue">${isWh ? '대상월 2026-12' : '작업일자 2026-12-08'}</span>
+              <span class="acc-wf-chip-btn">전체 | 감지기 | 유도등 | 수신기</span>
+              <span class="acc-wf-chip-btn is-green" style="margin-left:auto;">${isWh ? '엑셀' : '저장'}</span>
+            </div>
+            ${isWh ? `
+              <div class="acc-wf-kpi-row">
+                <div class="acc-wf-kpi-card"><span class="acc-wf-kpi-lbl">투입공수</span><span class="acc-wf-kpi-val">312.5H</span></div>
+                <div class="acc-wf-kpi-card"><span class="acc-wf-kpi-lbl">표준공수</span><span class="acc-wf-kpi-val">298.0H</span></div>
+                <div class="acc-wf-kpi-card"><span class="acc-wf-kpi-lbl">작업효율</span><span class="acc-wf-kpi-val" style="color:#059669;">95.4%</span></div>
+                <div class="acc-wf-kpi-card"><span class="acc-wf-kpi-lbl">유실공수</span><span class="acc-wf-kpi-val" style="color:#d97706;">14.5H</span></div>
+              </div>
+            ` : ''}
+            <div class="acc-wf-body">
+              <div class="acc-wf-main">
+                <div class="acc-wf-tbl-head" style="grid-template-columns: 1.5fr 0.6fr 0.6fr 0.6fr 0.8fr;">
+                  <span>품명</span><span>공정</span><span>완료</span><span>작업자</span><span>비고/유실</span>
+                </div>
+                <div class="acc-wf-tbl-row" style="grid-template-columns: 1.5fr 0.6fr 0.6fr 0.6fr 0.8fr;">
+                  <span class="acc-wf-bar is-blue"></span><span style="color:#2563eb; font-weight:700;">조립</span><span>500</span><span>4.0H</span><span class="acc-wf-bar"></span>
+                </div>
+                <div class="acc-wf-tbl-row" style="grid-template-columns: 1.5fr 0.6fr 0.6fr 0.6fr 0.8fr;">
+                  <span class="acc-wf-bar is-green"></span><span style="color:#059669; font-weight:700;">검사</span><span>500</span><span>3.5H</span><span class="acc-wf-bar"></span>
+                </div>
+                <div class="acc-wf-tbl-row" style="grid-template-columns: 1.5fr 0.6fr 0.6fr 0.6fr 0.8fr;">
+                  <span style="color:#d97706; font-weight:700;">유실</span><span>-</span><span>-</span><span>1.0H</span><span>정리정돈</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const navMap = { bizPlan: '사업', plan: '계획', receiverPlan: '계획', cert: '검정', quality: '품질', docManage: '문서', settings: '' };
+      return `
+        <div class="acc-wf-frame">
+          ${appBar(navMap[pageKey] || '')}
+          <div class="acc-wf-topbar">
+            <span class="acc-wf-chip-btn is-blue">연도/반 필터</span>
+            <span class="acc-wf-chip-btn">검색어 입력...</span>
+            <span class="acc-wf-chip-btn is-amber">일괄 처리</span>
+            <span class="acc-wf-chip-btn is-green" style="margin-left:auto;">저장</span>
+          </div>
+          <div class="acc-wf-body">
+            ${pageKey === 'settings' || pageKey === 'plan' ? `
+              <div class="acc-wf-side">
+                <div class="acc-wf-side-item is-active"><span>메뉴 1</span><span>•</span></div>
+                <div class="acc-wf-side-item"><span>메뉴 2</span><span></span></div>
+                <div class="acc-wf-side-item"><span>메뉴 3</span><span></span></div>
+              </div>
+            ` : ''}
+            <div class="acc-wf-main">
+              <div class="acc-wf-tbl-head" style="grid-template-columns: 20px 1.5fr 0.8fr 0.6fr 0.7fr;">
+                <span>No</span><span>품명 / 코드</span><span>로트 / 형식</span><span>수량</span><span>상태</span>
+              </div>
+              <div class="acc-wf-tbl-row" style="grid-template-columns: 20px 1.5fr 0.8fr 0.6fr 0.7fr;">
+                <span>1</span><span class="acc-wf-bar is-blue"></span><span class="acc-wf-bar"></span><span>3,000</span><span class="acc-wf-chip-btn is-green">완료</span>
+              </div>
+              <div class="acc-wf-tbl-row" style="grid-template-columns: 20px 1.5fr 0.8fr 0.6fr 0.7fr;">
+                <span>2</span><span class="acc-wf-bar"></span><span class="acc-wf-bar"></span><span>500</span><span class="acc-wf-chip-btn is-blue">진행</span>
+              </div>
+              <div class="acc-wf-tbl-row" style="grid-template-columns: 20px 1.5fr 0.8fr 0.6fr 0.7fr;">
+                <span>3</span><span class="acc-wf-bar is-green"></span><span class="acc-wf-bar"></span><span>100</span><span class="acc-wf-chip-btn is-amber">대기</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAccPagePreview(pageKey) {
+      accSelectedPermKey = ACC_PAGE_PREVIEW_META[pageKey] ? pageKey : 'bizPlan';
+      const meta = ACC_PAGE_PREVIEW_META[accSelectedPermKey];
+      const titleEl = document.getElementById('acc-preview-title');
+      const badgeEl = document.getElementById('acc-preview-perm-badge');
+      const bodyEl = document.getElementById('acc-preview-body');
+      const lvlLabel = { edit: '수정', view: '조회', none: '숨김' };
+      const lvl = accLastPermLevelMap[accSelectedPermKey] || 'view';
+
+      document.querySelectorAll('#acc-page-perms-grid .auth-my-perm-item').forEach(el => {
+        el.classList.toggle('is-selected', el.dataset.permKey === accSelectedPermKey);
+      });
+
+      if (titleEl) titleEl.textContent = `${meta.title} 미리보기`;
+      if (badgeEl) {
+        badgeEl.className = `auth-perm-pill is-${lvl}`;
+        badgeEl.textContent = lvlLabel[lvl] || lvl;
+      }
+      if (bodyEl) {
+        bodyEl.innerHTML = `
+          ${buildAccPreviewWireframeHtml(accSelectedPermKey)}
+          <div class="acc-preview-info-box">
+            <div style="font-weight:700; color:var(--text-main);">${escapeHtmlPlan(meta.summary)}</div>
+            <ul class="acc-preview-list">
+              ${meta.features.map(f => `<li>${escapeHtmlPlan(f)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="acc-preview-perm-note">
+            <div class="acc-perm-note-card" style="${lvl === 'view' ? 'border-color:#93c5fd; background:rgba(59,130,246,0.06);' : ''}">
+              <div style="font-weight:700; color:#1d4ed8; margin-bottom:2px;">조회 권한</div>
+              <div style="color:var(--text-sub);">${escapeHtmlPlan(meta.viewDesc)}</div>
+            </div>
+            <div class="acc-perm-note-card" style="${lvl === 'edit' ? 'border-color:#86efac; background:rgba(16,185,129,0.06);' : ''}">
+              <div style="font-weight:700; color:#047857; margin-bottom:2px;">수정 권한</div>
+              <div style="color:var(--text-sub);">${escapeHtmlPlan(meta.editDesc)}</div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    function renderSettingsAccountPane() {
+      const u = state.currentUser;
+      const loginInp = document.getElementById('acc-page-login-id');
+      const nameInp = document.getElementById('acc-page-name');
+      const deptInp = document.getElementById('acc-page-dept');
+      const emailInp = document.getElementById('acc-page-email');
+      const roleBadge = document.getElementById('acc-page-role-badge');
+      const permsGrid = document.getElementById('acc-page-perms-grid');
+      const saveProfBtn = document.getElementById('btn-acc-page-save-profile');
+      const savePwBtn = document.getElementById('btn-acc-page-save-pw');
+      const reqSubmitBtn = document.getElementById('btn-acc-req-submit');
+
+      if (!u || u.isGuest) {
+        if (loginInp) loginInp.value = u ? 'guest' : '';
+        if (nameInp) { nameInp.value = u ? 'Guest (조회전용)' : ''; nameInp.disabled = true; }
+        if (deptInp) { deptInp.value = ''; deptInp.disabled = true; }
+        if (emailInp) { emailInp.value = ''; emailInp.disabled = true; }
+        if (roleBadge) roleBadge.textContent = '게스트';
+        if (saveProfBtn) saveProfBtn.disabled = true;
+        if (savePwBtn) savePwBtn.disabled = true;
+        if (reqSubmitBtn) reqSubmitBtn.disabled = true;
+        if (permsGrid) permsGrid.innerHTML = '<div style="font-size:12px; color:var(--text-muted);">게스트 계정은 조회 전용입니다. 정식 계정으로 로그인해 주세요.</div>';
+        return;
+      }
+
+      if (nameInp) nameInp.disabled = false;
+      if (deptInp) deptInp.disabled = false;
+      if (emailInp) emailInp.disabled = false;
+      if (saveProfBtn) saveProfBtn.disabled = false;
+      if (savePwBtn) savePwBtn.disabled = false;
+      if (reqSubmitBtn) reqSubmitBtn.disabled = false;
+
+      if (loginInp) loginInp.value = u.loginId || '';
+      if (nameInp) nameInp.value = u.name || '';
+      if (deptInp) deptInp.value = u.dept || '';
+      if (emailInp) emailInp.value = u.email || '';
+
+      const roleMap = getAuthRolePresetsMap();
+      const preset = roleMap[u.role] || roleMap.viewer || AUTH_ROLE_PRESETS.viewer;
+      if (roleBadge) roleBadge.textContent = preset.label || u.role || '-';
+
+      if (permsGrid) {
+        const isAdminRole = u.role === 'admin';
+        const perms = u.permissions || {};
+        const pagePermDefs = [
+          { key: 'bizPlan', label: '사업계획' },
+          { key: 'plan', label: '생산계획' },
+          { key: 'receiverPlan', label: '수신기계획' },
+          { key: 'cert', label: '검정현황' },
+          { key: 'inspection', label: '생산실적' },
+          { key: 'production', label: '생산일보' },
+          { key: 'workhours', label: '공수집계' },
+          { key: 'attendance', label: '근태관리' },
+          { key: 'quality', label: '품질검사' },
+          { key: 'docManage', label: '문서관리' },
+          { key: 'settings', label: '설정' }
+        ];
+        const lvlLabel = { edit: '수정', view: '조회', none: '숨김' };
+        accLastPermLevelMap = {};
+        permsGrid.innerHTML = pagePermDefs.map(def => {
+          let lvl = isAdminRole ? 'edit' : (perms[def.key] || (def.key === 'settings' ? (u.canApprove ? 'edit' : 'none') : 'view'));
+          if (def.key === 'receiverPlan' && !isAdminRole && !perms.receiverPlan) {
+            lvl = perms.plan || 'view';
+          }
+          if (!['edit', 'view', 'none'].includes(lvl)) lvl = 'view';
+          accLastPermLevelMap[def.key] = lvl;
+          return `
+            <div class="auth-my-perm-item ${def.key === accSelectedPermKey ? 'is-selected' : ''}" data-perm-key="${def.key}" title="클릭하여 화면 미리보기 및 설명 보기">
+              <span class="auth-my-perm-name">${def.label}</span>
+              <span class="auth-perm-pill is-${lvl}">${lvlLabel[lvl]}</span>
+            </div>
+          `;
+        }).join('');
+        renderAccPagePreview(accSelectedPermKey);
+      }
+    }
+    window.renderSettingsAccountPane = renderSettingsAccountPane;
+
+    document.getElementById('acc-page-perms-grid')?.addEventListener('click', (e) => {
+      const item = e.target.closest('.auth-my-perm-item[data-perm-key]');
+      if (!item) return;
+      const key = item.dataset.permKey;
+      renderAccPagePreview(key);
+    });
+
+    document.getElementById('btn-settings-nav-account')?.addEventListener('click', () => {
+      setAuthMsg('acc-page-profile-msg', '');
+      setAuthMsg('acc-page-pw-msg', '');
+      setAuthMsg('acc-page-req-msg', '');
+      renderSettingsAccountPane();
+    });
+
+    document.getElementById('form-acc-page-profile')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const u = state.currentUser;
+      if (!u || u.isGuest) return;
+      const nameVal = String(document.getElementById('acc-page-name')?.value || '').trim();
+      const deptVal = String(document.getElementById('acc-page-dept')?.value || '').trim() || '기타';
+      const emailVal = String(document.getElementById('acc-page-email')?.value || '').trim();
+      if (!nameVal) {
+        setAuthMsg('acc-page-profile-msg', '이름을 입력해 주세요.');
+        return;
+      }
+      if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+        setAuthMsg('acc-page-profile-msg', '올바른 이메일 형식을 입력해 주세요.');
+        return;
+      }
+      u.name = nameVal;
+      u.dept = deptVal;
+      u.email = emailVal;
+      const matchedUser = (state.authUsers || []).find(x => (u.id && x.id === u.id) || (u.loginId && x.loginId === u.loginId));
+      if (matchedUser) {
+        matchedUser.name = nameVal;
+        matchedUser.dept = deptVal;
+        matchedUser.email = emailVal;
+      }
+      await saveAuthUsersToDb(true);
+      updateHeaderAuthUI();
+      renderAuthManagePane();
+      setAuthMsg('acc-page-profile-msg', '내 계정 정보가 저장되었습니다.', true);
+    });
+
+    document.getElementById('form-acc-page-pw')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const u = state.currentUser;
+      if (!u || u.isGuest) return;
+      const curPw = document.getElementById('acc-page-pw-cur')?.value || '';
+      const newPw = document.getElementById('acc-page-pw-new')?.value || '';
+      const newPw2 = document.getElementById('acc-page-pw-new2')?.value || '';
+      if (u.passwordHash !== hashAuthPassword(curPw)) {
+        setAuthMsg('acc-page-pw-msg', '현재 비밀번호가 일치하지 않습니다.');
+        return;
+      }
+      if (newPw.length < 4) {
+        setAuthMsg('acc-page-pw-msg', '새 비밀번호는 4자 이상이어야 합니다.');
+        return;
+      }
+      if (newPw !== newPw2) {
+        setAuthMsg('acc-page-pw-msg', '새 비밀번호 확인이 일치하지 않습니다.');
+        return;
+      }
+      u.passwordHash = hashAuthPassword(newPw);
+      u.mustChangePassword = false;
+      const matchedUser = (state.authUsers || []).find(x => (u.id && x.id === u.id) || (u.loginId && x.loginId === u.loginId));
+      if (matchedUser) {
+        matchedUser.passwordHash = u.passwordHash;
+        matchedUser.mustChangePassword = false;
+      }
+      await saveAuthUsersToDb(true);
+      document.getElementById('form-acc-page-pw')?.reset();
+      setAuthMsg('acc-page-pw-msg', '비밀번호가 변경되었습니다.', true);
+    });
+
+    document.getElementById('form-acc-page-perm-req')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const u = state.currentUser;
+      if (!u || u.isGuest) return;
+      const targetPage = String(document.getElementById('acc-req-page')?.value || '').trim();
+      const targetLevel = String(document.getElementById('acc-req-level')?.value || '').trim();
+      const reason = String(document.getElementById('acc-req-reason')?.value || '').trim();
+      if (!reason) {
+        setAuthMsg('acc-page-req-msg', '요청 사유를 입력해 주세요.');
+        return;
+      }
+      const admins = (state.authUsers || []).filter(x => x && x.status === 'active' && (x.role === 'admin' || x.canApprove));
+      const toIds = admins.length > 0 ? admins.map(a => String(a.id)).filter(Boolean) : ['ALL'];
+      const toName = admins.length > 0 ? admins.map(a => a.name || a.loginId).join(', ') : '관리자';
+      const newReq = {
+        id: `ureq_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'notice',
+        status: 'pending',
+        fromId: u.id || u.loginId,
+        fromName: `${u.name || u.loginId} (${u.dept || '-'})`,
+        toId: toIds[0] || 'ALL',
+        toIds,
+        toName,
+        targets: [],
+        itemName: `[권한 요청] ${targetPage} → ${targetLevel}`,
+        message: `[권한 변경 요청]\n- 요청자: ${u.name || ''} (${u.loginId || ''})\n- 요청 메뉴: ${targetPage}\n- 희망 권한: ${targetLevel}\n- 사유: ${reason}`,
+        replyMessage: '',
+        respondedBy: '',
+        respondedAt: null,
+        createdAt: Date.now(),
+        readByTo: false,
+        readByIds: [],
+        readByFrom: true
+      };
+      const btn = document.getElementById('btn-acc-req-submit');
+      await withButtonLoading(btn, '전송 중...', async () => {
+        if (!Array.isArray(state.userRequests)) state.userRequests = [];
+        state.userRequests.unshift(newReq);
+        if (typeof saveUserRequestsToDb === 'function') await saveUserRequestsToDb();
+        if (typeof updateUserNotificationBadges === 'function') updateUserNotificationBadges();
+        document.getElementById('acc-req-reason').value = '';
+        setAuthMsg('acc-page-req-msg', `${toName}에게 권한 요청을 보냈습니다.`, true);
+        if (typeof showToast === 'function') showToast('관리자에게 권한 요청을 보냈습니다.');
+      });
     });
     const performAuthLogout = (expiredMsg = '') => {
       flushPendingUserPrefsSave();
@@ -35001,6 +36320,17 @@
             docMenu.querySelector(`.nav-dropdown-item[data-parent-tab="${savedTab}"]`)?.classList.add('active');
           }
         }
+      }
+      // 생산실적 현재 선택된 반 칩/드롭다운 상태 복원
+      const initInspLine = ['감지기반', '유도등반', '수신기반'].includes(state.inspActiveLine) ? state.inspActiveLine : '감지기반';
+      state.inspActiveLine = initInspLine;
+      const inspChip = document.getElementById('chip-insp-line');
+      if (inspChip) inspChip.textContent = initInspLine;
+      const inspMenu = document.querySelector('.nav-dropdown-item[data-parent-tab="tab-inspection"]')?.closest('.nav-dropdown-menu');
+      if (inspMenu) {
+        inspMenu.querySelectorAll('.nav-dropdown-item').forEach(el => {
+          el.classList.toggle('active', el.getAttribute('data-line') === initInspLine);
+        });
       }
     } catch (e) { /* ignore */ }
 
