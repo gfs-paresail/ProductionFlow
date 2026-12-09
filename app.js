@@ -295,7 +295,7 @@
     csFilterYear: String(new Date().getFullYear()),
     csFilterMonth: 'ALL',
     csSpecApplyType: 'ALL',
-    csFilterApplyTypes: ['품질제품검사(형식)Ⅲ', '품질제품검사(형식)Ⅱ', '생산제품검사(형식)', '생산제품검사(성능)'],
+    csFilterApplyTypes: ['품질제품검사(형식)Ⅲ', '생산제품검사(형식)', '생산제품검사(성능)'],
     csFilterReceiptDate: 'ALL',
     departments: [],
     activeModalDraftRowId: null,
@@ -827,7 +827,7 @@
       state.csFilterYear = curYear;
       state.csFilterMonth = 'ALL';
       state.csSpecApplyType = 'ALL';
-      state.csFilterApplyTypes = ['품질제품검사(형식)Ⅲ', '품질제품검사(형식)Ⅱ', '생산제품검사(형식)', '생산제품검사(성능)'];
+      state.csFilterApplyTypes = ['품질제품검사(형식)Ⅲ', '생산제품검사(형식)', '생산제품검사(성능)'];
       state.csFilterReceiptDate = 'ALL';
       state.certDraftSort = { key: null, dir: null };
       state.certDraftFilters = {};
@@ -10415,7 +10415,7 @@
       if (idxApplyType < 0) idxApplyType = 1;
       if (idxApplyNo < 0) idxApplyNo = 2;
       if (idxApplyDate < 0) idxApplyDate = 3;
-      if (idxReceiptDate < 0) idxReceiptDate = 5;
+      if (idxReceiptDate < 0) idxReceiptDate = 4;
       if (idxReceiptNo < 0) idxReceiptNo = 6;
       if (idxItem < 0) idxItem = 7;
       if (idxInspectDate < 0) idxInspectDate = 9;
@@ -10582,7 +10582,6 @@
   // (18-B) 검정정산 모듈 (검정현황 등록 기준 + KFI 백데이터 참조)
   const CS_APPLY_TYPES = [
     '품질제품검사(형식)Ⅲ',
-    '품질제품검사(형식)Ⅱ',
     '생산제품검사(형식)',
     '생산제품검사(성능)'
   ];
@@ -10759,10 +10758,11 @@
       if (typeof syncCustomSelect === 'function') syncCustomSelect('cs-filter-receipt-date');
     }
 
-    const selectedApplyTypes = Array.isArray(state.csFilterApplyTypes)
+    const rawSelectedApplyTypes = Array.isArray(state.csFilterApplyTypes)
       ? state.csFilterApplyTypes
       : [...CS_APPLY_TYPES];
-    const visibleApplyTypes = CS_APPLY_TYPES.filter(t => selectedApplyTypes.includes(t));
+    const visibleApplyTypes = CS_APPLY_TYPES.filter(t => rawSelectedApplyTypes.includes(t));
+    const selectedApplyTypes = visibleApplyTypes;
 
     const chkAllApply = document.getElementById('chk-cs-apply-all');
     if (chkAllApply) chkAllApply.checked = selectedApplyTypes.length === CS_APPLY_TYPES.length;
@@ -10844,10 +10844,11 @@
 
     // 1) 수수료 명세서 렌더링 (단일 신청구분 + 접수일자)
     const specRows = yearEntries.filter(e => {
+      if (e.applyType === '품질제품검사(형식)Ⅱ') return false;
       if (specApplyVal !== 'ALL' && e.applyType !== specApplyVal) return false;
       if (fReceipt !== 'ALL' && e.receiptDate !== fReceipt) return false;
       return true;
-    });
+    }).sort((a, b) => (b.inspectDate || b.applyDate || '').localeCompare(a.inspectDate || a.applyDate || ''));
     const specTypeLbl = document.getElementById('cs-spec-type-label');
     const specRecLbl = document.getElementById('cs-spec-receipt-label');
     if (specTypeLbl) specTypeLbl.textContent = `신청구분: ${specApplyVal === 'ALL' ? '전체' : specApplyVal}`;
@@ -10905,7 +10906,7 @@
     // 2) 명세서 집계표 렌더링 (연도 + 월 + 다중 신청구분)
     const byApplyDate = new Map();
     yearEntries.filter(r => matchesMonthFilter(r) && matchesSummaryApplyFilter(r.applyType)).forEach(r => {
-      const d = r.applyDate || '미지정';
+      const d = r.receiptDate || '미지정';
       if (!byApplyDate.has(d)) {
         const init = {};
         CS_APPLY_TYPES.forEach(t => { init[t] = { cnt: 0, fee: 0 }; });
@@ -10916,7 +10917,11 @@
       bucket[tKey].cnt += 1;
       bucket[tKey].fee += r.totalFee;
     });
-    const sortedApplyDates = Array.from(byApplyDate.keys()).sort();
+    const sortedApplyDates = Array.from(byApplyDate.keys()).sort((a, b) => {
+      if (a === '미지정') return 1;
+      if (b === '미지정') return -1;
+      return b.localeCompare(a);
+    });
     const grandByType = {};
     CS_APPLY_TYPES.forEach(t => { grandByType[t] = { cnt: 0, fee: 0 }; });
     let sumTotalCnt = 0, sumTotalFee = 0;
@@ -10927,7 +10932,7 @@
     if (sumThead) {
       sumThead.innerHTML = `
         <tr class="header-row-primary">
-          <th rowspan="2" style="width: 115px;">신청일자</th>
+          <th rowspan="2" style="width: 115px;">접수일자</th>
           ${visibleApplyTypes.map(t => `<th colspan="2">${t}</th>`).join('')}
         </tr>
         <tr class="header-row-secondary">
@@ -10962,7 +10967,9 @@
     setTxt('cs-sum-fee', formatNumberDisplay(sumTotalFee));
 
     // 3) 사용 정산서 (건별) 렌더링 (연도 + 월만 적용)
-    const ledgerRows = yearEntries.filter(e => matchesMonthFilter(e));
+    const ledgerRows = yearEntries
+      .filter(e => matchesMonthFilter(e))
+      .sort((a, b) => (b.applyDate || b.receiptDate || b.inspectDate || '').localeCompare(a.applyDate || a.receiptDate || a.inspectDate || ''));
     let ledSupply = 0, ledVat = 0, ledTotal = 0;
     const ledTbody = document.getElementById('cs-ledger-tbody');
     if (ledTbody) {
@@ -11088,10 +11095,11 @@
 
     // 시트 1: 수수료 명세서
     const specRows = yearEntries.filter(e => {
+      if (e.applyType === '품질제품검사(형식)Ⅱ') return false;
       if (specApplyVal !== 'ALL' && e.applyType !== specApplyVal) return false;
       if (fReceipt !== 'ALL' && e.receiptDate !== fReceipt) return false;
       return true;
-    });
+    }).sort((a, b) => (b.inspectDate || b.applyDate || '').localeCompare(a.inspectDate || a.applyDate || ''));
     let specQty = 0, specSupply = 0, specVat = 0, specTotal = 0;
     const noteMap = new Map();
     specRows.forEach(r => {
@@ -11112,9 +11120,9 @@
 
     const rowsSpec = [
       {
-        height: 28,
+        height: 37.5,
         cells: [
-          { v: '수 수 료 명 세 서', style: 'Title', mergeAcross: 3 },
+          { v: '수 수 료 명 세 서', style: 'CsTitle', mergeAcross: 3 },
           { v: specApplyVal === 'ALL' ? '전체' : specApplyVal, style: 'SubVal', mergeAcross: 1 }
         ]
       },
@@ -11127,58 +11135,58 @@
       },
       {
         height: 24,
-        cells: ['종 별', '형식번호', '신청수량', '단 가', '금 액', '비 고'].map(h => ({ v: h, style: 'Th' }))
+        cells: ['종 별', '형식번호', '신청수량', '단 가', '금 액', '비 고'].map(h => ({ v: h, style: 'CsTh' }))
       },
       ...specRows.map(r => ({
         height: 20,
         cells: [
-          { v: r.itemKind, style: 'CellText' },
-          { v: r.formatNo || '', style: 'CellCenter' },
-          { v: r.qty, style: 'CellNum' },
-          { v: r.unitPrice, style: 'CellNum' },
-          { v: r.supplyAmt, style: 'CellNum' },
-          { v: r.inspectDate || '', style: 'CellCenter' }
+          { v: r.itemKind, style: 'CsCellText' },
+          { v: r.formatNo || '', style: 'CsCellCenter' },
+          { v: r.qty, style: 'CsCellNum' },
+          { v: r.unitPrice, style: 'CsCellNum' },
+          { v: r.supplyAmt, style: 'CsCellNum' },
+          { v: r.inspectDate || '', style: 'CsCellCenter' }
         ]
       })),
       { height: 12, cells: [] },
       {
         height: 22,
         cells: [
-          { v: '합계', style: 'SumText', mergeAcross: 1 },
-          { v: specQty, style: 'SumNum' },
-          { v: '계', style: 'SumText' },
-          { v: specSupply, style: 'SumNum', mergeAcross: 1 }
+          { v: '합계', style: 'CsSumText', mergeAcross: 1 },
+          { v: specQty, style: 'CsSumNum' },
+          { v: '계', style: 'CsSumText' },
+          { v: specSupply, style: 'CsSumNum', mergeAcross: 1 }
         ]
       },
       {
         height: 22,
         cells: [
-          { v: '건수', style: 'SumText', mergeAcross: 1 },
-          { v: specRows.length, style: 'SumNum' },
-          { v: '부가 가치세', style: 'SumText' },
-          { v: specVat, style: 'SumNum', mergeAcross: 1 }
+          { v: '건수', style: 'CsSumText', mergeAcross: 1 },
+          { v: specRows.length, style: 'CsSumNum' },
+          { v: '부가 가치세', style: 'CsSumText' },
+          { v: specVat, style: 'CsSumNum', mergeAcross: 1 }
         ]
       },
       {
         height: 22,
         cells: [
-          { v: '※적요', style: 'SumText', mergeAcross: 2 },
-          { v: '합 계', style: 'SumText' },
-          { v: specTotal, style: 'SumNum', mergeAcross: 1 }
+          { v: '※적요', style: 'CsSumText', mergeAcross: 2 },
+          { v: '합 계', style: 'CsSumText' },
+          { v: specTotal, style: 'CsSumNum', mergeAcross: 1 }
         ]
       },
       {
         height: Math.max(62, (specNote.split('\n').length || 1) * 18),
         cells: [
-          { v: specNote || '-', style: 'NoteBox', mergeAcross: 5 }
+          { v: specNote || '-', style: 'CsNoteBox', mergeAcross: 5 }
         ]
       }
     ];
 
     // 시트 2: 명세서 집계표
     const byApplyDate = new Map();
-    yearEntries.filter(r => matchesMonthFilter(r)).forEach(r => {
-      const d = r.applyDate || '미지정';
+    yearEntries.filter(r => matchesMonthFilter(r) && CS_APPLY_TYPES.includes(r.applyType)).forEach(r => {
+      const d = r.receiptDate || '미지정';
       if (!byApplyDate.has(d)) {
         const init = {};
         CS_APPLY_TYPES.forEach(t => { init[t] = { cnt: 0, fee: 0 }; });
@@ -11188,86 +11196,108 @@
       byApplyDate.get(d)[tKey].cnt += 1;
       byApplyDate.get(d)[tKey].fee += r.totalFee;
     });
-    const sortedApplyDates = Array.from(byApplyDate.keys()).sort();
+    const sortedApplyDates = Array.from(byApplyDate.keys()).sort((a, b) => {
+      if (a === '미지정') return 1;
+      if (b === '미지정') return -1;
+      return b.localeCompare(a);
+    });
     const grand = {};
     CS_APPLY_TYPES.forEach(t => { grand[t] = { cnt: 0, fee: 0 }; });
 
     const sumTotalCols = 1 + visibleApplyTypes.length * 2;
+    let sumTotalCnt = 0;
+    let sumTotalFee = 0;
+    const summaryDataRows = sortedApplyDates.map(d => {
+      const b = byApplyDate.get(d);
+      const cells = [{ v: d, style: 'CsCellCenter' }];
+      visibleApplyTypes.forEach(t => {
+        grand[t].cnt += b[t].cnt;
+        grand[t].fee += b[t].fee;
+        sumTotalCnt += b[t].cnt;
+        sumTotalFee += b[t].fee;
+        cells.push({ v: b[t].cnt, style: 'CsCellNum' });
+        cells.push({ v: b[t].fee, style: b[t].fee < 0 ? 'CsCellNeg' : 'CsCellNum' });
+      });
+      return { height: 20, cells };
+    });
+
     const rowsSummary = [
       {
-        height: 28,
+        height: 37.5,
         cells: [
-          { v: '명 세 서  집 계 표', style: 'Title', mergeAcross: Math.max(0, sumTotalCols - 2) },
+          { v: '명 세 서  집 계 표', style: 'CsTitle', mergeAcross: Math.max(0, sumTotalCols - 2) },
           { v: `${selYear}년 ${selMonth === 'ALL' ? '전체' : Number(selMonth) + '월'}`, style: 'SubVal' }
+        ]
+      },
+      {
+        height: 20,
+        cells: [
+          {
+            v: `총 건수: ${sumTotalCnt.toLocaleString('ko-KR')}건   |   총 수수료: ${sumTotalFee.toLocaleString('ko-KR')}원`,
+            style: 'SubLabel',
+            mergeAcross: Math.max(0, sumTotalCols - 1)
+          }
         ]
       },
       {
         height: 22,
         cells: [
-          { v: '신청일자', style: 'Th', mergeDown: 1 },
-          ...visibleApplyTypes.map(t => ({ v: t, style: 'Th', mergeAcross: 1 }))
+          { v: '접수일자', style: 'CsTh', mergeDown: 1 },
+          ...visibleApplyTypes.map(t => ({ v: t, style: 'CsTh', mergeAcross: 1 }))
         ]
       },
       {
         height: 22,
         cells: visibleApplyTypes.flatMap((_, idx) => [
-          { v: '건수', style: 'Th', index: idx === 0 ? 2 : undefined },
-          { v: '수수료 합계', style: 'Th' }
+          { v: '건수', style: 'CsTh', index: idx === 0 ? 2 : undefined },
+          { v: '수수료 합계', style: 'CsTh' }
         ])
       },
-      ...sortedApplyDates.map(d => {
-        const b = byApplyDate.get(d);
-        const cells = [{ v: d, style: 'CellCenter' }];
-        visibleApplyTypes.forEach(t => {
-          grand[t].cnt += b[t].cnt;
-          grand[t].fee += b[t].fee;
-          cells.push({ v: b[t].cnt, style: 'CellNum' });
-          cells.push({ v: b[t].fee, style: b[t].fee < 0 ? 'CellNeg' : 'CellNum' });
-        });
-        return { height: 20, cells };
-      }),
+      ...summaryDataRows,
       {
         height: 22,
         cells: [
-          { v: '합계', style: 'SumText' },
+          { v: '합계', style: 'CsSumText' },
           ...visibleApplyTypes.flatMap(t => [
-            { v: grand[t].cnt, style: 'SumNum' },
-            { v: grand[t].fee, style: 'SumNum' }
+            { v: grand[t].cnt, style: 'CsSumNum' },
+            { v: grand[t].fee, style: 'CsSumNum' }
           ])
         ]
       }
     ];
 
-    // 시트 3: 사용 정산서 (건별 내역)
-    const ledgerRows = yearEntries.filter(e => matchesApplyFilter(e.applyType));
+    // 시트 3: 사용 정산서 (건별 내역 - 선택 연도 + 월 적용)
+    const ledgerRows = yearEntries
+      .filter(e => matchesMonthFilter(e))
+      .sort((a, b) => (b.applyDate || b.receiptDate || b.inspectDate || '').localeCompare(a.applyDate || a.receiptDate || a.inspectDate || ''));
     let ledSumQty = 0, ledSumSupply = 0, ledSumVat = 0, ledSumTotal = 0;
     const rowsLedger = [
       {
-        height: 28,
+        height: 37.5,
         cells: [
-          { v: '사 용  정 산 서', style: 'Title', mergeAcross: 7 },
+          { v: '사 용  정 산 서', style: 'CsTitle', mergeAcross: 7 },
           { v: `${selYear}년 ${selMonth === 'ALL' ? '전체' : Number(selMonth) + '월'}`, style: 'SubVal' }
         ]
       },
       {
         height: 24,
-        cells: ['순번', '품번', '지출일자', '품명', '검정수량', '검정단가', '공급가', '부가세', '금액'].map(h => ({ v: h, style: 'Th' }))
+        cells: ['순번', '품번', '지출일자', '품명', '검정수량', '검정단가', '공급가', '부가세', '금액'].map(h => ({ v: h, style: 'CsTh' }))
       },
       ...ledgerRows.map((r, idx) => {
         ledSumQty += r.qty;
         ledSumSupply += r.supplyAmt;
         ledSumVat += r.vatAmt;
         ledSumTotal += r.totalFee;
-        const numSt = r.totalFee < 0 ? 'CellNeg' : 'CellNum';
+        const numSt = r.totalFee < 0 ? 'CsCellNeg' : 'CsCellNum';
         return {
           height: 20,
           cells: [
-            { v: idx + 1, style: 'CellCenter' },
-            { v: r.code || '', style: 'CellCenter' },
-            { v: r.applyDate || '', style: 'CellCenter' },
-            { v: r.name || r.itemKind, style: 'CellText' },
-            { v: r.qty, style: 'CellNum' },
-            { v: r.unitPrice, style: 'CellNum' },
+            { v: idx + 1, style: 'CsCellCenter' },
+            { v: r.code || '', style: 'CsCellCenter' },
+            { v: r.applyDate || '', style: 'CsCellCenter' },
+            { v: r.name || r.itemKind, style: 'CsCellText' },
+            { v: r.qty, style: 'CsCellNum' },
+            { v: r.unitPrice, style: 'CsCellNum' },
             { v: r.supplyAmt, style: numSt },
             { v: r.vatAmt, style: numSt },
             { v: r.totalFee, style: numSt }
@@ -11277,12 +11307,12 @@
       {
         height: 22,
         cells: [
-          { v: '합계', style: 'SumText', mergeAcross: 3 },
-          { v: ledSumQty, style: 'SumNum' },
-          { v: '', style: 'SumText' },
-          { v: ledSumSupply, style: 'SumNum' },
-          { v: ledSumVat, style: 'SumNum' },
-          { v: ledSumTotal, style: 'SumNum' }
+          { v: '합계', style: 'CsSumText', mergeAcross: 3 },
+          { v: ledSumQty, style: 'CsSumNum' },
+          { v: '', style: 'CsSumText' },
+          { v: ledSumSupply, style: 'CsSumNum' },
+          { v: ledSumVat, style: 'CsSumNum' },
+          { v: ledSumTotal, style: 'CsSumNum' }
         ]
       }
     ];
@@ -11299,7 +11329,8 @@
       { no: 8, label: '품질제품검사', arr: Array(12).fill(0) },
       { no: 9, label: '생산제품검사', arr: Array(12).fill(0) }
     ];
-    ledgerRows.forEach(r => {
+    // 월별 정산 요약은 월 필터와 무관하게 해당 연도 전체 내역 집계
+    yearEntries.forEach(r => {
       const d = r.applyDate || r.receiptDate || r.inspectDate || '';
       const mMatch = d.match(/^\d{4}-(\d{2})-/);
       if (!mMatch) return;
@@ -11323,25 +11354,25 @@
 
     const rowsMonthly = [
       {
-        height: 28,
+        height: 37.5,
         cells: [
-          { v: '월 별  정 산  요 약', style: 'Title', mergeAcross: 13 },
+          { v: '월 별  정 산  요 약', style: 'CsTitle', mergeAcross: 13 },
           { v: `${selYear}년`, style: 'SubVal' }
         ]
       },
       {
         height: 24,
-        cells: ['순번', selYear, '계', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'].map(h => ({ v: h, style: 'Th' }))
+        cells: ['순번', selYear, '계', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'].map(h => ({ v: h, style: 'CsTh' }))
       },
       ...monthlyMetrics.map(m => {
         const sum = m.arr.reduce((a, b) => a + b, 0);
         return {
           height: 21,
           cells: [
-            { v: m.no, style: 'CellCenter' },
-            { v: m.label, style: 'CellText' },
-            { v: sum, style: sum < 0 ? 'CellNeg' : 'SumNum' },
-            ...m.arr.map(v => ({ v, style: v < 0 ? 'CellNeg' : 'CellNum' }))
+            { v: m.no, style: 'CsCellCenter' },
+            { v: m.label, style: 'CsCellText' },
+            { v: sum, style: sum < 0 ? 'CsCellNeg' : 'CsSumNum' },
+            ...m.arr.map(v => ({ v, style: v < 0 ? 'CsCellNeg' : 'CsCellNum' }))
           ]
         };
       })
@@ -13837,11 +13868,16 @@
         headRow1 += `<th rowspan="2" class="${col.cls} plan-fixed-col${lastCls}" style="left:${col.left}px;">${col.label}</th>`;
       }
     });
+    const hasW53 = Array.isArray(pd.weeks) && pd.weeks.some(w => w.id === 'W53' || Number(w.weekNum) >= 53);
+    const canAddW53 = !hasW53 && canEditPlan();
     groupHeaders.forEach(gh => {
       if (gh.type === 'month') {
         headRow1 += `<th colspan="${gh.colspan}" class="plan-month-header-cell">${escapeHtmlPlan(gh.label)}</th>`;
       } else {
-        headRow1 += `<th colspan="${gh.colspan}" class="plan-week-header-cell" data-week-id="${gh.id}" title="클릭하여 주차/날짜 라벨 수정">${escapeHtmlPlan(gh.label)}</th>`;
+        const addW53BtnHtml = (gh.id === 'W52' && canAddW53)
+          ? `<button type="button" class="plan-add-w53-btn" data-add-w53="1" title="53주차(W53) 열 추가">+</button>`
+          : '';
+        headRow1 += `<th colspan="${gh.colspan}" class="plan-week-header-cell" data-week-id="${gh.id}" title="클릭하여 주차/날짜 라벨 수정">${escapeHtmlPlan(gh.label)}${addW53BtnHtml}</th>`;
       }
     });
     headRow1 += '</tr>';
@@ -15472,20 +15508,40 @@
 
     document.getElementById('btn-plan-undo')?.addEventListener('click', undoPlanAction);
 
-    document.getElementById('btn-plan-add-week')?.addEventListener('click', () => {
-      if (!state.planData) loadLocalPlanData();
-      const nextNum = state.planData.weeks.length + 1;
-      const newId = `W${nextNum}`;
-      const label = prompt('추가할 주차 헤더명을 입력하세요:', `[${newId}] 신규주차`);
-      if (label === null) return;
-      state.planData.weeks.push({ id: newId, weekNum: nextNum, month: state.planData.endMonth || 12, label: label.trim() || `[${newId}]` });
-      saveLocalPlanData();
-      markAsDirty(true);
-      renderPlanModule();
-    });
-
-    // 주차 헤더 클릭 시 이름 수정 & 느낌표(!) 배지 클릭 시 해당 열 색상 일괄 해제
+    // 52주차 [+] 버튼 클릭 시 W53 자동 추가(53주 초과 불가), 주차 헤더 클릭 시 이름 수정 & 느낌표(!) 배지 클릭 시 색상 해제
     thead?.addEventListener('click', (e) => {
+      const addW53Btn = e.target.closest('.plan-add-w53-btn');
+      if (addW53Btn) {
+        e.stopPropagation();
+        if (!canEditPlan()) return;
+        if (!state.planData) loadLocalPlanData();
+        const pd = state.planData;
+        if (!pd || !Array.isArray(pd.weeks)) return;
+        if (pd.weeks.length >= 53 || pd.weeks.some(w => w.id === 'W53' || Number(w.weekNum) >= 53)) {
+          if (typeof showToast === 'function') showToast('53주차 이상은 추가할 수 없습니다.');
+          return;
+        }
+        const y = Number(pd.year) || 2026;
+        const w1Mon = getIsoWeek1Monday(y);
+        const mon = new Date(w1Mon.getFullYear(), w1Mon.getMonth(), w1Mon.getDate() + 52 * 7);
+        const tue = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 1);
+        const fri = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 4);
+        const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+        const tStr = `${tue.getMonth() + 1}/${tue.getDate()} (${dayNames[tue.getDay()]})`;
+        const fStr = `${fri.getMonth() + 1}/${fri.getDate()} (${dayNames[fri.getDay()]})`;
+        pd.weeks.push({
+          id: 'W53',
+          weekNum: 53,
+          month: 12,
+          label: `[W53] ${tStr}, ${fStr}`
+        });
+        saveLocalPlanData();
+        markAsDirty(true);
+        renderPlanModule();
+        if (typeof showToast === 'function') showToast(`53주차가 추가되었습니다: [W53] ${tStr}, ${fStr}`);
+        return;
+      }
+
       const alertBadge = e.target.closest('.plan-week-alert-badge');
       if (alertBadge) {
         e.stopPropagation();
@@ -17251,6 +17307,12 @@
     });
     try {
       await Promise.all(Array.from(relatedWeeks).map(async wk => {
+        if (state.inspV2DirtyWeeks && state.inspV2DirtyWeeks.has(wk)) {
+          if (wk === weekDate && state.inspV2Cache && state.inspV2Cache[wk]) {
+            state.inspV2Data = state.inspV2Cache[wk];
+          }
+          return;
+        }
         try {
           const doc = await db.collection('pms_insp_v2').doc(wk).get();
           if (doc.exists) {
@@ -17332,8 +17394,8 @@
     return null;
   }
 
-  async function saveInspectionV2ToDb() {
-    if (isGuestReadOnly(true)) return;
+  async function saveInspectionV2ToDb(silent = false) {
+    if (isGuestReadOnly(!silent)) return;
     const weekDate = state.inspectionTargetDate || '';
     const weeksToSave = new Set();
     if (weekDate && state.inspV2Data) weeksToSave.add(weekDate);
@@ -17430,10 +17492,38 @@
       weeksToSave.forEach(w => state.inspV2DirtyWeeks.delete(w));
     }
     markAsDirty(false);
-    const labelWeek = weekDate || Array.from(weeksToSave)[0] || '';
-    showToast(dbSaved ? `${labelWeek} 일정계획이 DB에 저장되었습니다.` : `${labelWeek} 일정계획이 로컬에 저장되었습니다.`);
-    renderSidebarSchedulesV2();
-    renderInspectionV2();
+    if (!silent) {
+      const labelWeek = weekDate || Array.from(weeksToSave)[0] || '';
+      showToast(dbSaved ? `${labelWeek} 일정계획이 DB에 저장되었습니다.` : `${labelWeek} 일정계획이 로컬에 저장되었습니다.`);
+      renderSidebarSchedulesV2();
+      renderInspectionV2();
+    }
+  }
+
+  let _inspV2AutoSaveTimer = null;
+  let _inspV2SaveInFlight = null;
+  function scheduleInspV2AutoSave(delayMs = 450) {
+    if (isGuestReadOnly(false)) return;
+    if (_inspV2AutoSaveTimer) clearTimeout(_inspV2AutoSaveTimer);
+    _inspV2AutoSaveTimer = setTimeout(() => {
+      _inspV2AutoSaveTimer = null;
+      flushInspV2AutoSave();
+    }, delayMs);
+  }
+  async function flushInspV2AutoSave() {
+    if (_inspV2AutoSaveTimer) {
+      clearTimeout(_inspV2AutoSaveTimer);
+      _inspV2AutoSaveTimer = null;
+    }
+    if (!state.inspV2DirtyWeeks || state.inspV2DirtyWeeks.size === 0) return;
+    if (_inspV2SaveInFlight) {
+      try { await _inspV2SaveInFlight; } catch (e) { /* ignore */ }
+      if (!state.inspV2DirtyWeeks || state.inspV2DirtyWeeks.size === 0) return;
+    }
+    _inspV2SaveInFlight = saveInspectionV2ToDb(true).finally(() => {
+      _inspV2SaveInFlight = null;
+    });
+    await _inspV2SaveInFlight;
   }
 
   // 생산일보 v2 데이터 로드/저장
@@ -18782,6 +18872,7 @@
         const match = sorted.find(wd => getInspCertDisplayDate(wd, activeLine) === picked);
         if (match) resolvedWeek = match;
       }
+      await flushInspV2AutoSave();
       state.inspectionTargetDate = resolvedWeek;
       setInspLineTargetDate(activeLine, resolvedWeek);
       await loadInspectionV2FromDb(state.inspectionTargetDate);
@@ -18864,6 +18955,7 @@
       state.inspV2DirtyWeeks.add(targetDate);
       saveLocalInspectionV2();
       markAsDirty(true);
+      await flushInspV2AutoSave();
       await loadInspectionV2FromDb(targetDate);
       renderSidebarSchedulesV2();
       renderInspectionV2();
@@ -18992,6 +19084,7 @@
         st.excludedProcs[proc] = !curExcl;
         saveLocalInspectionV2();
         markAsDirty(true);
+        scheduleInspV2AutoSave(150);
         renderSidebarSchedulesV2();
         renderInspectionV2();
         return;
@@ -19022,6 +19115,7 @@
         itemState.remark = remInp.value;
         saveLocalInspectionV2();
         markAsDirty(true);
+        scheduleInspV2AutoSave(600);
         return;
       }
       const defInp = e.target.closest('.insp-defect-qty-input');
@@ -19036,6 +19130,7 @@
       itemState.defectQty = val;
       saveLocalInspectionV2();
       markAsDirty(true);
+      scheduleInspV2AutoSave(600);
       if (window.NcrLedgerModule && typeof window.NcrLedgerModule.syncFromProductionDefect === 'function') {
         window.NcrLedgerModule.syncFromProductionDefect(cRow, val);
       }
@@ -19219,6 +19314,7 @@
       saveLocalInspectionV2();
       if (typeof syncDailyV2ActualsForDate === 'function') syncDailyV2ActualsForDate(dateStr);
       markAsDirty(true);
+      scheduleInspV2AutoSave(isCommit ? 150 : 600);
 
       // 해당 일자 tfoot 예상공수(ST) 갱신
       const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
@@ -19251,6 +19347,8 @@
     container.addEventListener('change', (e) => {
       if (e.target.classList.contains('insp-v2-date-input')) {
         handleInspInputUpdate(e.target, true);
+      } else if (e.target.classList.contains('insp-remark-input') || e.target.classList.contains('insp-defect-qty-input')) {
+        scheduleInspV2AutoSave(150);
       }
     });
 
@@ -25143,17 +25241,16 @@
 
   function getReceiverPlanRowYear(row) {
     if (!row) return '';
-    const due = String(row.dueDate || '').trim();
-    if (/^\d{4}/.test(due)) return due.slice(0, 4);
+    const week = String(row.weekDate || '').trim();
+    if (/^\d{4}/.test(week)) return week.slice(0, 4);
     const py = String(row.planYear || '').trim();
     if (/^\d{4}$/.test(py)) return py;
-    const primaryCandidates = [row.weekDate, row.inspectDate];
-    for (const c of primaryCandidates) {
-      const s = String(c || '').trim();
-      if (/^\d{4}/.test(s)) return s.slice(0, 4);
-    }
+    const inspect = String(row.inspectDate || '').trim();
+    if (/^\d{4}/.test(inspect)) return inspect.slice(0, 4);
     const lotM = String(row.lotNo || '').trim().match(/^(\d{2})-/);
     if (lotM) return `20${lotM[1]}`;
+    const due = String(row.dueDate || '').trim();
+    if (/^\d{4}/.test(due)) return due.slice(0, 4);
     const rec = String(row.receiptDate || '').trim();
     if (/^\d{4}/.test(rec)) return rec.slice(0, 4);
     return '';
@@ -26265,6 +26362,7 @@
           rpImeProxy.style.border = '2px solid #2563eb';
           rpImeProxy.style.padding = '2px 6px';
           rpImeProxy.style.fontSize = '12px';
+          rpImeProxy.style.textAlign = 'left';
           rpImeProxy.style.boxSizing = 'border-box';
         }
       });
@@ -26337,6 +26435,7 @@
         if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
           e.preventDefault();
+          e.stopPropagation();
           commitRpCellEdit(true);
           const nextR = Math.max(0, Math.min(rpGridState.rows.length - 1, r + (e.shiftKey ? -1 : 1)));
           rpGridState.anchor = { r: nextR, c };
@@ -26346,6 +26445,7 @@
           focusRpGrid();
         } else if (e.key === 'Tab') {
           e.preventDefault();
+          e.stopPropagation();
           commitRpCellEdit(true);
           const next = findNextRpEditableCell(r, c, e.shiftKey);
           if (next) {
@@ -26357,6 +26457,7 @@
           focusRpGrid();
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
           commitRpCellEdit(false);
           focusRpGrid();
         }

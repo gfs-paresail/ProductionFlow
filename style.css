@@ -5709,6 +5709,31 @@ html.dark-mode .btn-cert-row-del-x:hover {
   background-color: #dc2626;
 }
 
+.plan-add-w53-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0;
+  border: 1px solid #2563eb;
+  border-radius: 4px;
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+.plan-add-w53-btn:hover {
+  background-color: #2563eb;
+  color: #ffffff;
+  transform: scale(1.08);
+}
+
 .plan-filter-count-badge {
   display: inline-flex;
   align-items: center;
@@ -8762,6 +8787,10 @@ html.dark-mode .rp-summary-chip.is-urgent {
 
 .plan-cell-editor {
   ime-mode: active;
+}
+
+.rp-excel-table .plan-cell-editor {
+  text-align: left;
 }
 
 #tab-biz-plan.tab-pane.active,
