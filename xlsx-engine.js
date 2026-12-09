@@ -754,6 +754,56 @@
       <Font ss:FontName="맑은 고딕" ss:Size="9.5"/>
       ${thinBorder('#CBD5E1')}
     </Style>
+    <Style ss:ID="CsTitle">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="18" ss:Bold="1"/>
+    </Style>
+    <Style ss:ID="CsTh">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1" ss:Color="#0F172A"/>
+      <Interior ss:Color="#D9D9D9" ss:Pattern="Solid"/>
+      ${thinBorder('#000000')}
+    </Style>
+    <Style ss:ID="CsCellText">
+      <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10"/>
+      ${thinBorder('#000000')}
+    </Style>
+    <Style ss:ID="CsCellCenter">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10"/>
+      ${thinBorder('#000000')}
+    </Style>
+    <Style ss:ID="CsCellNum">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10"/>
+      <NumberFormat ss:Format="#,##0"/>
+      ${thinBorder('#000000')}
+    </Style>
+    <Style ss:ID="CsCellNeg">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Color="#DC2626"/>
+      <NumberFormat ss:Format="#,##0"/>
+      ${thinBorder('#000000')}
+    </Style>
+    <Style ss:ID="CsSumText">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1" ss:Color="#0F172A"/>
+      <Interior ss:Color="#D9D9D9" ss:Pattern="Solid"/>
+      ${thinBorder('#000000')}
+    </Style>
+    <Style ss:ID="CsSumNum">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1" ss:Color="#0F172A"/>
+      <Interior ss:Color="#D9D9D9" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="#,##0"/>
+      ${thinBorder('#000000')}
+    </Style>
+    <Style ss:ID="CsNoteBox">
+      <Alignment ss:Horizontal="Left" ss:Vertical="Top" ss:WrapText="1"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="9.5"/>
+      ${thinBorder('#000000')}
+    </Style>
   </Styles>
   ${worksheetsXml}
 </Workbook>`;

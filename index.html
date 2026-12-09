@@ -671,25 +671,11 @@
                 </div>
               </div>
 
-              <!-- 업로드/주차 드롭다운 -->
-              <div class="plan-dropdown-wrap" id="plan-io-dropdown-wrap">
-                <button type="button" class="btn btn-sm btn-outline" id="btn-plan-io-menu">엑셀 관리 <svg class="dropdown-arrow-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" /></svg></button>
-                <div class="plan-dropdown-menu" id="plan-io-dropdown-menu">
-                  <button type="button" class="plan-menu-btn" id="btn-plan-upload-unified" style="color:#2563eb; font-weight:700;">
-                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                    통합 엑셀 업로드 (드래그&amp;드롭)
-                  </button>
-                  <div class="plan-menu-divider"></div>
-                  <button type="button" class="plan-menu-btn" id="btn-plan-add-week">
-                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                    주차 열 추가
-                  </button>
-                  <button type="button" class="plan-menu-btn" id="btn-plan-export-xls">
-                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    엑셀 다운로드 (.xls)
-                  </button>
-                </div>
-              </div>
+              <!-- 엑셀 다운로드 -->
+              <button type="button" class="btn btn-sm btn-outline" id="btn-plan-export-xls" title="엑셀 내려받기 (.xls)">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                내려받기
+              </button>
               <input type="file" id="input-plan-unified-files" accept=".xlsx,.xls,.csv,.tsv" multiple style="display:none;">
 
               <button type="button" class="btn btn-sm btn-outline" id="btn-plan-history-toggle" title="변경이력 우측 사이드바 펼침/숨김">
@@ -864,20 +850,10 @@
                 </div>
               </div>
 
-              <div class="plan-dropdown-wrap" id="rp-file-dropdown-wrap">
-                <button type="button" class="btn btn-sm btn-outline" id="btn-rp-file-menu">엑셀 관리 <svg class="dropdown-arrow-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" /></svg></button>
-                <div class="plan-dropdown-menu" id="rp-file-dropdown-menu">
-                  <button type="button" class="plan-menu-btn" id="btn-rp-upload-excel">
-                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                    엑셀/CSV 업로드 (.xlsx/.csv)
-                  </button>
-                  <button type="button" class="plan-menu-btn" id="btn-rp-download-excel">
-                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    엑셀 다운로드 (.xlsx)
-                  </button>
-                </div>
-                <input type="file" id="input-rp-upload-excel" accept=".xlsx,.xls,.csv" style="display:none;">
-              </div>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-rp-download-excel" title="엑셀 내려받기 (.xlsx)">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                내려받기
+              </button>
 
               <button type="button" class="btn btn-sm btn-primary" id="btn-rp-send-cert" title="체크한 행을 검정현황 등록 내역(표 2)에 등록완료 상태로 검정등록">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -1760,7 +1736,6 @@
                 <select id="cs-filter-spec-apply-type" class="form-select form-select-sm font-bold" title="신청구분 필터 (단일 선택)" style="min-width: 155px;">
                   <option value="ALL">신청구분 전체</option>
                   <option value="품질제품검사(형식)Ⅲ">품질제품검사(형식)Ⅲ</option>
-                  <option value="품질제품검사(형식)Ⅱ">품질제품검사(형식)Ⅱ</option>
                   <option value="생산제품검사(형식)">생산제품검사(형식)</option>
                   <option value="생산제품검사(성능)">생산제품검사(성능)</option>
                 </select>
@@ -1778,10 +1753,6 @@
                   <label class="plan-opt-item">
                     <input type="checkbox" class="chk-cs-apply-type" value="품질제품검사(형식)Ⅲ" checked>
                     <span>품질제품검사(형식)Ⅲ</span>
-                  </label>
-                  <label class="plan-opt-item">
-                    <input type="checkbox" class="chk-cs-apply-type" value="품질제품검사(형식)Ⅱ" checked>
-                    <span>품질제품검사(형식)Ⅱ</span>
                   </label>
                   <label class="plan-opt-item">
                     <input type="checkbox" class="chk-cs-apply-type" value="생산제품검사(형식)" checked>
@@ -1899,15 +1870,12 @@
               <table class="grid-table">
                 <thead id="cs-summary-thead">
                   <tr class="header-row-primary">
-                    <th rowspan="2" style="width: 115px; text-align: center;">신청일자</th>
+                    <th rowspan="2" style="width: 115px; text-align: center;">접수일자</th>
                     <th colspan="2" style="text-align: center;">품질제품검사(형식)Ⅲ</th>
-                    <th colspan="2" style="text-align: center;">품질제품검사(형식)Ⅱ</th>
                     <th colspan="2" style="text-align: center;">생산제품검사(형식)</th>
                     <th colspan="2" style="text-align: center;">생산제품검사(성능)</th>
                   </tr>
                   <tr class="header-row-secondary">
-                    <th>건수</th>
-                    <th>수수료 합계</th>
                     <th>건수</th>
                     <th>수수료 합계</th>
                     <th>건수</th>
