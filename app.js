@@ -14306,6 +14306,15 @@
     updatePlanUndoButton();
   }
 
+  function canEditPlan() {
+    const u = state.currentUser;
+    if (!u || u.isGuest) return false;
+    if (u.permissions && typeof u.permissions.plan === 'string') {
+      return u.permissions.plan === 'edit';
+    }
+    return u.role !== 'viewer';
+  }
+
   function renderPlanModule() {
     if (!state.planData) loadLocalPlanData();
     const pd = state.planData;
@@ -16759,15 +16768,6 @@
         showToast(`${code} · ${weekId} 셀을 현재 보기에서 찾을 수 없습니다.`);
       }
     });
-
-    function canEditPlan() {
-      const u = state.currentUser;
-      if (!u || u.isGuest) return false;
-      if (u.permissions && typeof u.permissions.plan === 'string') {
-        return u.permissions.plan === 'edit';
-      }
-      return u.role !== 'viewer';
-    }
 
     // 우클릭 팔레트 & 메모 이벤트
     tbody.addEventListener('contextmenu', (e) => {
