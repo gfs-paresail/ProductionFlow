@@ -624,8 +624,9 @@
       .slice(0, 31);
 
     const worksheetsXml = (sheets || []).map((sh) => {
-      const colsXml = Array.isArray(sh.colWidths)
-        ? sh.colWidths.map((w) => `<Column ss:AutoFitWidth="0" ss:Width="${w}"/>`).join('')
+      const colWidthsArr = Array.isArray(sh.colWidths) ? sh.colWidths : (Array.isArray(sh.cols) ? sh.cols : null);
+      const colsXml = colWidthsArr
+        ? colWidthsArr.map((w) => `<Column ss:AutoFitWidth="0" ss:Width="${w}"/>`).join('')
         : '';
 
       const sourceRows = sh.rows || sh.aoa || [];
@@ -637,12 +638,13 @@
         const cellsXml = cells.map((cell) => {
           const isObj = cell !== null && typeof cell === 'object' && !Array.isArray(cell);
           const val = isObj ? cell.v : cell;
-          const styleId = isObj ? cell.style : ((typeof val === 'number' && Number.isFinite(val)) ? 'Num' : '');
+          const styleId = isObj ? (cell.style || cell.s) : ((typeof val === 'number' && Number.isFinite(val)) ? 'Num' : '');
           const attrs = [];
           if (styleId) attrs.push(`ss:StyleID="${styleId}"`);
           if (isObj && cell.index) attrs.push(`ss:Index="${cell.index}"`);
           if (isObj && cell.mergeAcross) attrs.push(`ss:MergeAcross="${cell.mergeAcross}"`);
           if (isObj && cell.mergeDown) attrs.push(`ss:MergeDown="${cell.mergeDown}"`);
+          if (isObj && cell.formula) attrs.push(`ss:Formula="${escXml(cell.formula)}"`);
           const attrStr = attrs.length > 0 ? ' ' + attrs.join(' ') : '';
 
           if (val === null || val === undefined || val === '') {
@@ -723,6 +725,24 @@
       <NumberFormat ss:Format="0.0"/>
       ${thinBorder('#CBD5E1')}
     </Style>
+    <Style ss:ID="CellDec">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10"/>
+      <NumberFormat ss:Format="0.00"/>
+      ${thinBorder('#CBD5E1')}
+    </Style>
+    <Style ss:ID="CellPct">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10"/>
+      <NumberFormat ss:Format="0.0%"/>
+      ${thinBorder('#CBD5E1')}
+    </Style>
+    <Style ss:ID="CellHatched">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="9" ss:Color="#94A3B8"/>
+      <Interior ss:Color="#F1F5F9" ss:Pattern="DiagStripe" ss:PatternColor="#94A3B8"/>
+      ${thinBorder('#CBD5E1')}
+    </Style>
     <Style ss:ID="CellNeg">
       <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
       <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Color="#DC2626"/>
@@ -747,6 +767,100 @@
       <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1" ss:Color="#0F172A"/>
       <Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/>
       <NumberFormat ss:Format="0.0"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="SumPct">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1" ss:Color="#0F172A"/>
+      <Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="0.0%"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="SumDec">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1" ss:Color="#6D28D9"/>
+      <Interior ss:Color="#F5F3FF" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="0.00"/>
+      ${thinBorder('#CBD5E1')}
+    </Style>
+    <Style ss:ID="CapaPurple">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10"/>
+      <Interior ss:Color="#EDE9FE" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="#,##0"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaPurpleText">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#EDE9FE" ss:Pattern="Solid"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaPurplePct">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#EDE9FE" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="0.0%"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaBlue">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10"/>
+      <Interior ss:Color="#E0F2FE" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="#,##0"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaBlueText">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#E0F2FE" ss:Pattern="Solid"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaBluePct">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#E0F2FE" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="0.0%"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaOrange">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10"/>
+      <Interior ss:Color="#FFEDD5" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="#,##0"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaOrangeText">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#FFEDD5" ss:Pattern="Solid"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaOrangePct">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#FFEDD5" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="0.0%"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaYellow">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#FEF9C3" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="#,##0"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaYellowText">
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#FEF9C3" ss:Pattern="Solid"/>
+      ${thinBorder('#94A3B8')}
+    </Style>
+    <Style ss:ID="CapaYellowPct">
+      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+      <Font ss:FontName="맑은 고딕" ss:Size="10" ss:Bold="1"/>
+      <Interior ss:Color="#FEF9C3" ss:Pattern="Solid"/>
+      <NumberFormat ss:Format="0.0%"/>
       ${thinBorder('#94A3B8')}
     </Style>
     <Style ss:ID="NoteBox">

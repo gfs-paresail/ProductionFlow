@@ -17,7 +17,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=10.45">
+  <link rel="stylesheet" href="style.css?v=10.62">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 </head>
@@ -153,7 +153,7 @@
           </div>
         </div>
 
-        <!-- 5. 생산일보 (하위메뉴: 일보작성, 공수집계) -->
+        <!-- 5. 생산일보 (하위메뉴: 일보작성, 공수집계, ST 기준설정) -->
         <div class="nav-dropdown-wrap">
           <button class="nav-tab" data-tab="tab-production" role="tab" aria-selected="false">
             <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -177,6 +177,10 @@
             <button type="button" class="nav-dropdown-item" data-parent-tab="tab-production" data-line="workhours" data-line-name="공수집계">
               <span class="line-dot line-workhours"></span>
               공수집계
+            </button>
+            <button type="button" class="nav-dropdown-item" data-parent-tab="tab-production" data-line="st" data-line-name="ST 기준설정">
+              <span class="line-dot line-st"></span>
+              ST 기준설정
             </button>
           </div>
         </div>
@@ -640,9 +644,9 @@
                       <input type="checkbox" class="chk-plan-stock-basis" data-basis="forecast" checked>
                       <span>출고예정 기준</span>
                     </label>
-                    <label class="plan-opt-item" title="재고 = 이전재고 + 생산 - 실출고">
+                    <label class="plan-opt-item" title="실출고가 있으면 실출고, 비어있으면 출고예정 기준으로 재고 계산">
                       <input type="checkbox" class="chk-plan-stock-basis" data-basis="actual">
-                      <span>실출고 기준</span>
+                      <span>실출고 기준 (미입력 시 예정)</span>
                     </label>
                   </div>
                   <div style="padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--border-light);">
@@ -1156,149 +1160,156 @@
 
         <!-- 2. [공수집계] 뷰 (리뉴얼: 단일/묶음 ST 집계, 유실 분리, 반별/단위 전환, 드릴다운) -->
         <div id="prod-workhours-view" style="display: none;">
-          <!-- 상단 컨트롤 바 -->
+          <!-- 서브뷰 전환 바 (월 선택 / 공수집계 / 생산 CAPA 산출 / ST 기준 설정) -->
           <div class="panel-header-card" style="margin-bottom: 10px;">
             <div class="panel-toolbar" style="flex-wrap: wrap; gap: 8px; justify-content: space-between;">
               <div class="toolbar-group" style="gap: 8px; flex-wrap: wrap; align-items: center;">
-                <label for="wh-month-input" class="toolbar-label">
-                  <span class="label-badge" style="background-color: #7c3aed;">집계 월</span>
-                </label>
-                <input type="month" id="wh-month-input" class="form-input form-input-sm font-bold" style="width: 140px;">
+                <span id="wh-agg-month-wrap" style="display:inline-flex; align-items:center; gap:8px;">
+                  <label for="wh-month-input" class="toolbar-label">
+                    <span class="label-badge" style="background-color: #7c3aed;">집계 월</span>
+                  </label>
+                  <input type="month" id="wh-month-input" class="form-input form-input-sm font-bold" style="width: 140px;">
+                </span>
 
-                <div class="plan-view-segmented" id="wh-line-filter-group">
-                  <button type="button" class="plan-seg-btn active" data-line="ALL">전체</button>
-                  <button type="button" class="plan-seg-btn" data-line="감지기반">감지기반</button>
-                  <button type="button" class="plan-seg-btn" data-line="유도등반">유도등반</button>
-                  <button type="button" class="plan-seg-btn" data-line="수신기반">수신기반</button>
+                <span id="wh-capa-month-wrap" style="display:none; align-items:center; gap:8px;">
+                  <label for="capa-month-input" class="toolbar-label">
+                    <span class="label-badge" style="background-color: #0284c7;">계획 월</span>
+                  </label>
+                  <input type="month" id="capa-month-input" class="form-input form-input-sm font-bold" style="width: 140px;">
+                </span>
+
+                <div class="plan-view-segmented" id="wh-subtab-group">
+                  <button type="button" class="plan-seg-btn active" data-subtab="agg">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px; margin-right:3px;"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>공수집계 (반별)
+                  </button>
+                  <button type="button" class="plan-seg-btn" data-subtab="capa">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px; margin-right:3px;"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path><path d="M9 21V9"></path></svg>생산 CAPA 산출
+                  </button>
                 </div>
 
-                <div class="plan-view-segmented" id="wh-unit-group" title="공수 표시 단위 선택 (시간 / 분 / 초)">
-                  <button type="button" class="plan-seg-btn active" data-unit="H">H</button>
-                  <button type="button" class="plan-seg-btn" data-unit="M">M</button>
-                  <button type="button" class="plan-seg-btn" data-unit="S">S</button>
-                </div>
+                <span id="wh-agg-controls" style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <div class="plan-view-segmented" id="wh-unit-group" title="공수 표시 단위 선택 (시간 / 분 / 초)">
+                    <button type="button" class="plan-seg-btn active" data-unit="H">H</button>
+                    <button type="button" class="plan-seg-btn" data-unit="M">M</button>
+                    <button type="button" class="plan-seg-btn" data-unit="S">S</button>
+                  </div>
 
-                <label class="wh-toggle-chip" title="실동효율 계산 시 연차·반차·조퇴 등 근태 유실 포함 여부">
-                  <input type="checkbox" id="wh-include-att-loss">
-                  <span>근태유실 포함</span>
-                </label>
+                  <label class="wh-toggle-chip" title="실동효율 계산 시 연차·반차·조퇴 등 근태 유실 포함 여부">
+                    <input type="checkbox" id="wh-include-att-loss">
+                    <span>근태유실 포함</span>
+                  </label>
+
+                  <input type="text" id="wh-item-search" class="form-input form-input-sm" placeholder="품목명/코드 검색..." style="width: 150px;">
+                </span>
+
+                <span id="wh-capa-controls" style="display:none; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text-secondary); margin:0;">
+                    <span>기준시간</span>
+                    <input type="number" id="capa-base-hours" class="form-input form-input-sm" value="8" min="1" max="24" step="0.5" style="width:54px; text-align:right;">
+                    <span>h</span>
+                  </label>
+                  <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text-secondary); margin:0;">
+                    <span>가동일수</span>
+                    <input type="number" id="capa-base-days" class="form-input form-input-sm" value="20" min="1" max="31" step="1" style="width:54px; text-align:right;">
+                    <span>일</span>
+                  </label>
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-capa-apply-base" title="모든 반의 시간·일수를 위 기본값으로 일괄 적용">일괄적용</button>
+                </span>
               </div>
 
               <div class="toolbar-group" style="gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-sm wh-unmapped-badge" id="btn-wh-unmapped-alert" style="display: none;" title="클릭하여 미설정 품목의 ST·공수 기준을 지정합니다">
+                <button type="button" class="btn btn-sm wh-unmapped-badge" id="btn-wh-unmapped-alert" style="display: none;" title="클릭하여 ST 기준 설정 화면에서 미배정 품목을 지정합니다">
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
                   미설정 <strong id="wh-unmapped-count">0</strong>건
                 </button>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-wh-st-config" title="단일/묶음/제외 및 조립·검사·포장 ST 기준 관리">
-                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-                  공수/ST 기준 설정
-                </button>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-wh-export-csv" title="현재 월간 공수집계 결과를 CSV로 다운로드">
-                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                  CSV 내보내기
-                </button>
-                <button type="button" class="btn btn-sm btn-save-success" id="btn-wh-save-target-eff" title="목표효율 설정을 저장합니다">
-                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
-                  저장
-                </button>
+                <span id="wh-agg-actions" style="display:inline-flex; gap:6px; align-items:center;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-wh-export-csv" title="현재 월간 공수집계 결과를 CSV로 다운로드">
+                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    CSV 내보내기
+                  </button>
+                </span>
+                <span id="wh-capa-actions" style="display:none; gap:6px; align-items:center;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-capa-refresh" title="선택한 월의 일정계획 물량 및 ST를 다시 불러옵니다">↻ 계획 새로고침</button>
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-capa-export-excel" title="CAPA 산출 집계표 및 보고용 표를 엑셀로 다운로드">
+                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    엑셀 다운로드
+                  </button>
+                  <button type="button" class="btn btn-sm btn-save-success" id="btn-capa-save" title="입력한 인원·잔업·제외공수 설정 저장">저장</button>
+                </span>
               </div>
             </div>
           </div>
 
-          <!-- KPI 요약 카드 5종 -->
-          <div class="wh-kpi-grid" id="wh-kpi-grid">
-            <div class="wh-kpi-card">
-              <div class="wh-kpi-label">표준공수 (S/T)</div>
-              <div class="wh-kpi-value is-st" id="wh-kpi-st">0.0h</div>
-              <div class="wh-kpi-sub" id="wh-kpi-st-diff">전월 대비 -</div>
-            </div>
-            <div class="wh-kpi-card">
-              <div class="wh-kpi-label">실동공수</div>
-              <div class="wh-kpi-value" id="wh-kpi-actual">0.0h</div>
-              <div class="wh-kpi-sub" id="wh-kpi-actual-diff">전월 대비 -</div>
-            </div>
-            <div class="wh-kpi-card">
-              <div class="wh-kpi-label">유실공수 <small id="wh-kpi-loss-scope" style="font-weight:500;">(작업)</small></div>
-              <div class="wh-kpi-value is-loss" id="wh-kpi-loss">0.0h</div>
-              <div class="wh-kpi-sub" id="wh-kpi-loss-sub">근태 -</div>
-            </div>
-            <div class="wh-kpi-card">
-              <div class="wh-kpi-label">S/T효율 <small style="font-weight:500;">(S/T ÷ 실동)</small></div>
-              <div class="wh-kpi-value is-eff" id="wh-kpi-eff">-</div>
-              <div class="wh-kpi-sub" id="wh-kpi-eff-diff">전월 대비 -</div>
-            </div>
-            <div class="wh-kpi-card">
-              <div class="wh-kpi-label">실동효율 <small style="font-weight:500;">(유실 포함)</small></div>
-              <div class="wh-kpi-value is-realeff" id="wh-kpi-real-eff">-</div>
-              <div class="wh-kpi-sub" id="wh-kpi-real-eff-diff">전월 대비 -</div>
-            </div>
-          </div>
-
-          <!-- 메인 2단 + 하단 작업자 공수 -->
-          <div class="production-split-container">
-            <div class="wh-main-split">
-              <!-- 좌측: 품목(단일/묶음)별 공수집계표 -->
-              <div class="table-section-card wh-item-card">
-                <div class="table-section-header header-process" style="justify-content: space-between; flex-wrap: wrap; gap: 6px;">
-                  <div class="section-title-wrap">
-                    <span class="section-indicator bar-process"></span>
-                    <span class="section-badge badge-process">월별 ST 집계</span>
-                    <h3 class="section-title">품목(단일·묶음)별 표준공수 vs 실동공수</h3>
-                    <span class="section-desc">묶음 행을 클릭하면 세부 품목코드별 내역이 펼쳐집니다.</span>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                    <button type="button" id="btn-wh-anomaly-alert" class="btn btn-xs btn-outline" style="display:none; border-color:#f59e0b; color:#d97706; font-weight:700;" title="ST/효율 이상 일보 내역 확인 및 바로가기">
-                      ⚠ 이상 일보 <span id="wh-anomaly-count">0</span>건
-                    </button>
-                    <label style="display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--text-secondary); margin:0;" title="예상 ST 산출 시 목표 효율(%)">
-                      <span>목표효율</span>
-                      <input type="number" id="wh-target-eff" class="form-input form-input-sm" value="100" min="10" max="300" step="5" style="width: 56px; text-align: right;">
-                      <span>%</span>
-                    </label>
-                    <input type="text" id="wh-item-search" class="form-input form-input-sm" placeholder="품목명/코드 검색..." style="width: 145px;">
-                    <button type="button" id="btn-wh-st-mode" class="btn btn-xs btn-outline" title="조립/검사+포장 표시 전환 (수량 → ST → 예상 ST)">표시: 수량</button>
-                  </div>
-                </div>
-                <div class="table-container" style="max-height: 410px; overflow: auto;">
-                  <table class="grid-table wh-agg-table">
-                    <thead>
-                      <tr class="header-row-primary">
-                        <th style="width: 5%; min-width: 40px;">No</th>
-                        <th style="width: 8%; min-width: 66px;">작업반</th>
-                        <th style="width: 30%; min-width: 160px;">집계 품목명</th>
-                        <th style="width: 11%; min-width: 68px;" id="wh-col-a">조립</th>
-                        <th style="width: 11%; min-width: 74px;" id="wh-col-i">검사+포장</th>
-                        <th style="width: 9%; min-width: 72px;">S/T공수</th>
-                        <th style="width: 9%; min-width: 72px;">실동공수</th>
-                        <th style="width: 8.5%; min-width: 72px;">S/T효율</th>
-                        <th style="width: 8.5%; min-width: 72px;">실동효율</th>
-                      </tr>
-                    </thead>
-                    <tbody id="wh-st-tbody"></tbody>
-                    <tfoot>
-                      <tr class="summary-row" id="wh-st-tfoot"></tr>
-                    </tfoot>
-                  </table>
-                </div>
+          <!-- [서브뷰 1] 공수집계 (3열 반별 카드 + 하단 이상 일보 그리드) -->
+          <div id="wh-subview-agg">
+            <!-- KPI 요약 카드 5종 -->
+            <div class="wh-kpi-grid" id="wh-kpi-grid">
+              <div class="wh-kpi-card">
+                <div class="wh-kpi-label">표준공수 (S/T)</div>
+                <div class="wh-kpi-value is-st" id="wh-kpi-st">0.0h</div>
+                <div class="wh-kpi-sub" id="wh-kpi-st-diff">전월 대비 -</div>
               </div>
-
-              <!-- 우측: 반별 유실항목 집계표 -->
-              <div class="table-section-card wh-loss-card">
-                <div class="table-section-header header-prod-etc" style="justify-content: space-between;">
-                  <div class="section-title-wrap">
-                    <span class="section-indicator" style="background:#ef4444;"></span>
-                    <span class="section-badge" style="background:#fee2e2; color:#b91c1c;">유실 집계</span>
-                    <h3 class="section-title" id="wh-loss-title">유실항목별 집계 (전체)</h3>
-                  </div>
-                </div>
-                <div class="wh-loss-body" id="wh-loss-body">
-                  <!-- 작업 유실 & 근태 유실 동적 렌더링 -->
-                </div>
+              <div class="wh-kpi-card">
+                <div class="wh-kpi-label">실동공수</div>
+                <div class="wh-kpi-value" id="wh-kpi-actual">0.0h</div>
+                <div class="wh-kpi-sub" id="wh-kpi-actual-diff">전월 대비 -</div>
+              </div>
+              <div class="wh-kpi-card">
+                <div class="wh-kpi-label">유실공수 <small id="wh-kpi-loss-scope" style="font-weight:500;">(작업)</small></div>
+                <div class="wh-kpi-value is-loss" id="wh-kpi-loss">0.0h</div>
+                <div class="wh-kpi-sub" id="wh-kpi-loss-sub">근태 -</div>
+              </div>
+              <div class="wh-kpi-card">
+                <div class="wh-kpi-label">S/T효율 <small style="font-weight:500;">(S/T ÷ 실동)</small></div>
+                <div class="wh-kpi-value is-eff" id="wh-kpi-eff">-</div>
+                <div class="wh-kpi-sub" id="wh-kpi-eff-diff">전월 대비 -</div>
+              </div>
+              <div class="wh-kpi-card">
+                <div class="wh-kpi-label">실동효율 <small style="font-weight:500;">(유실 포함)</small></div>
+                <div class="wh-kpi-value is-realeff" id="wh-kpi-real-eff">-</div>
+                <div class="wh-kpi-sub" id="wh-kpi-real-eff-diff">전월 대비 -</div>
               </div>
             </div>
 
-            <!-- 하단: 월별 작업자별 공수 집계표 -->
-            <div class="table-section-card">
+            <!-- 3열 반별 카드 (감지기반 / 유도등반 / 수신기반) -->
+            <div class="wh-team-grid" id="wh-team-grid"></div>
+
+            <!-- 하단 1: 이상 발생 일보 내역 그리드 -->
+            <div class="table-section-card" id="wh-anomaly-card" style="margin-top: 12px;">
+              <div class="table-section-header" style="justify-content: space-between; flex-wrap: wrap; gap: 8px; background: #fffbeb; border-bottom: 1px solid #fde68a;">
+                <div class="section-title-wrap">
+                  <span class="section-indicator" style="background:#f59e0b;"></span>
+                  <span class="section-badge" style="background:#fef3c7; color:#b45309;">이상 일보</span>
+                  <h3 class="section-title">이상 발생 품목 일보 내역 <small id="wh-anomaly-total-badge" style="font-weight:600; color:#b45309;"></small></h3>
+                  <span class="section-desc" id="wh-anomaly-filter-desc">로트수량 불일치, 공수·수량 누락, 효율 이상 건을 표시합니다. 행을 클릭하면 해당 일자 일보로 이동합니다.</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <span id="wh-anomaly-active-filter" style="display:none; font-size:11.5px; background:#eff6ff; color:#1d4ed8; padding:2px 8px; border-radius:999px; font-weight:700;"></span>
+                  <button type="button" id="btn-wh-anomaly-clear-filter" class="btn btn-xs btn-outline" style="display:none;">전체 보기</button>
+                </div>
+              </div>
+              <div class="table-container" style="max-height: 280px; overflow: auto;">
+                <table class="grid-table">
+                  <thead>
+                    <tr class="header-row-primary">
+                      <th style="width: 92px;">일자</th>
+                      <th style="width: 78px;">작업반</th>
+                      <th style="min-width: 170px;">품목명</th>
+                      <th style="width: 110px;">LOT</th>
+                      <th style="width: 80px;">로트수량</th>
+                      <th style="width: 80px;">실적수량</th>
+                      <th style="width: 84px;">실동공수</th>
+                      <th style="min-width: 180px;">이상 사유</th>
+                      <th style="width: 84px;">이동</th>
+                    </tr>
+                  </thead>
+                  <tbody id="wh-anomaly-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 하단 2: 작업자별 월간 투입공수 집계 -->
+            <div class="table-section-card" style="margin-top: 12px;">
               <div class="table-section-header header-assembly">
                 <div class="section-title-wrap">
                   <span class="section-indicator bar-assembly"></span>
@@ -1306,7 +1317,7 @@
                   <h3 class="section-title">작업자별 월간 투입공수 집계</h3>
                 </div>
               </div>
-              <div class="table-container" style="max-height: 290px; overflow: auto;">
+              <div class="table-container" style="max-height: 260px; overflow: auto;">
                 <table class="grid-table">
                   <thead>
                     <tr class="header-row-primary">
@@ -1330,68 +1341,157 @@
               </div>
             </div>
           </div>
+
+          <!-- [서브뷰 2] 생산 CAPA 산출 -->
+          <div id="wh-subview-capa" style="display: none;">
+            <div id="wh-capa-content"></div>
+          </div>
         </div>
 
-        <!-- [ST · 공수 기준 설정] 모달 -->
-        <div class="cert-modal-overlay" id="modal-st-config" style="display: none;">
-          <div class="cert-modal-box" style="width: 1060px; max-width: 96vw; height: 84vh; display: flex; flex-direction: column;">
-            <div class="cert-modal-head">
-              <div>
-                <h3 style="margin:0;">⚙ 공수/ST 기준 설정 (단일 · 묶음 · 제외)</h3>
-                <p style="margin:2px 0 0; font-size:11.5px; color:var(--text-muted);">공수집계에 사용할 품목 묶음과 공정별 표준시간(ST, 초)을 관리합니다. 공수를 측정하지 않는 품목은 [제외]로 지정할 수 있습니다.</p>
+        <!-- 3. [ST 기준설정] 뷰 (하위메뉴 독립 화면) -->
+        <div id="prod-st-view" style="display: none;">
+          <div class="panel-header-card" style="margin-bottom: 10px;">
+            <div class="panel-toolbar" style="flex-wrap: wrap; gap: 8px; justify-content: space-between;">
+              <div class="toolbar-group" style="gap: 8px; flex-wrap: wrap; align-items: center;">
+                <span class="label-badge" style="background-color: #7c3aed;">ST 기준설정</span>
+                <span style="font-size:12px; color:var(--text-secondary); font-weight:600;">품목별 공정(준비·조립·검사·포장) ST 시간과 생산실적 줄 연결(1·2·3줄)을 관리합니다.</span>
               </div>
-              <button type="button" class="btn-close-modal" id="btn-close-st-config">×</button>
+              <div class="toolbar-group" style="gap: 6px; flex-wrap: wrap;">
+                <span id="wh-st-actions" style="display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-st-cfg-prep" title="준비 ST가 0보다 큰 품목의 생산일보 표시명 설정">
+                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                    준비공정
+                    <span id="st-prep-count-badge" class="wh-badge" style="display:none; margin-left:2px; background:#eff6ff; color:#1d4ed8; font-size:10.5px; padding:1px 6px; border-radius:999px; font-weight:800;">0</span>
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-st-cfg-history" title="ST 및 공정 설정 변경이력 조회">
+                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                    변경이력
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-st-cfg-download" title="미사용 공정이 빗금 처리된 ST 엑셀 양식 다운로드">
+                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    엑셀 양식 다운받기
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-st-cfg-upload" title="작성한 ST 양식 파일(.xlsx, .xls, .csv)을 일괄 업로드">
+                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                    ST 일괄 업로드
+                  </button>
+                  <input type="file" id="st-cfg-upload-input" accept=".xlsx,.xls,.csv" style="display:none;">
+                  <button type="button" class="btn btn-sm btn-save-success" id="btn-save-st-config">
+                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                    저장
+                  </button>
+                </span>
+              </div>
             </div>
-            <div class="wh-st-modal-body">
-              <!-- 좌측: 항목 목록 + 필터 -->
-              <div class="wh-st-list-pane">
-                <div class="wh-st-list-toolbar">
-                  <div class="plan-view-segmented" id="st-cfg-line-group" style="width:100%; margin-bottom:6px;">
-                    <button type="button" class="plan-seg-btn active" data-line="ALL">전체 반</button>
-                    <button type="button" class="plan-seg-btn" data-line="감지기반">감지기반</button>
-                    <button type="button" class="plan-seg-btn" data-line="유도등반">유도등반</button>
-                    <button type="button" class="plan-seg-btn" data-line="수신기반">수신기반</button>
+          </div>
+
+          <div id="wh-subview-st">
+            <div class="wh-st-page-layout" id="wh-st-page-layout">
+              <!-- 좌측 사이드바: 상단 미배정 품목(1열) + 하단 공수 측정 제외 -->
+              <div class="wh-st-sidebar">
+                <div class="wh-st-unassigned-pane" id="st-cfg-unassigned-pane">
+                  <div class="wh-st-unassigned-head">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; width:100%; margin-bottom:6px;">
+                      <span style="font-weight:800; font-size:12.5px; color:var(--text-main); display:inline-flex; align-items:center; gap:4px;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                        미배정 <span id="st-cfg-unassigned-count" class="wh-badge wh-badge-unmapped">0</span>
+                      </span>
+                      <div style="display:flex; gap:3px; align-items:center;">
+                        <button type="button" class="btn btn-xs btn-outline" id="btn-st-select-all-chips" style="padding:2px 6px;">전체</button>
+                        <button type="button" class="btn btn-xs btn-outline" id="btn-st-clear-chips" style="padding:2px 6px;">해제</button>
+                      </div>
+                    </div>
+                    <div class="plan-view-segmented" id="st-cfg-line-group" style="width:100%; justify-content:space-between; margin-bottom:5px;">
+                      <button type="button" class="plan-seg-btn active" data-line="ALL" style="flex:1; padding:3px 4px; font-size:11px;">전체</button>
+                      <button type="button" class="plan-seg-btn" data-line="감지기반" style="flex:1; padding:3px 4px; font-size:11px;">감지</button>
+                      <button type="button" class="plan-seg-btn" data-line="유도등반" style="flex:1; padding:3px 4px; font-size:11px;">유도등</button>
+                      <button type="button" class="plan-seg-btn" data-line="수신기반" style="flex:1; padding:3px 4px; font-size:11px;">수신기</button>
+                    </div>
+                    <input type="text" id="st-cfg-search" class="form-input form-input-sm" placeholder="품목명 / 코드 / 그룹 검색..." style="width:100%;">
+                    <div id="st-cfg-selected-hint" style="font-size:11px; color:#64748b; font-weight:700; margin-top:4px;">품목 선택 후 원하는 공정 카드로 드래그 또는 [배치] 클릭</div>
                   </div>
-                  <div class="plan-view-segmented" id="st-cfg-filter-group" style="width:100%;">
-                    <button type="button" class="plan-seg-btn active" data-filter="ALL">전체</button>
-                    <button type="button" class="plan-seg-btn" data-filter="single">단일</button>
-                    <button type="button" class="plan-seg-btn" data-filter="group">묶음</button>
-                    <button type="button" class="plan-seg-btn" data-filter="unmapped">미설정</button>
-                    <button type="button" class="plan-seg-btn" data-filter="excluded">제외</button>
-                  </div>
-                  <div style="display:flex; gap:6px; margin-top:6px;">
-                    <input type="text" id="st-cfg-search" class="form-input form-input-sm" placeholder="항목명 / 품목코드 검색..." style="flex:1;">
-                    <button type="button" class="btn btn-sm btn-primary" id="btn-st-cfg-add">+ 새 항목</button>
-                  </div>
+                  <div class="wh-st-folder-scroll" id="st-cfg-unassigned-folders"></div>
                 </div>
-                <div class="wh-st-list-scroll" id="st-cfg-list"></div>
+                <div class="wh-st-excluded-slot" id="st-cfg-excluded-slot"></div>
               </div>
 
-              <!-- 우측: 선택 항목 편집 또는 미설정/제외 관리 -->
-              <div class="wh-st-edit-pane" id="st-cfg-edit-pane">
-                <div style="color:var(--text-muted); text-align:center; padding: 60px 20px;">좌측에서 공수 기준 항목을 선택하거나 [+ 새 항목]을 눌러 추가하세요.</div>
+              <!-- 우측 3열: 공정 조합 카드 생성 바 + 3열 그리드 카드 보드 -->
+              <div class="wh-st-cards-pane">
+                <div class="wh-st-card-creator">
+                  <button type="button" class="btn btn-xs btn-primary" id="btn-st-add-proc-card">+ 카드 생성</button>
+                  <span style="font-size:11.5px; color:var(--text-muted);">새 카드를 추가한 뒤 카드 상단 버튼으로 공정 사용 여부와 연결(1·2·3줄)을 자유롭게 조절하세요.</span>
+                </div>
+                <div class="wh-st-cards-grid" id="st-cfg-cards-board"></div>
               </div>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 16px; border-top:1px solid var(--border-light); background:var(--bg-subtle); flex-wrap:wrap; gap:8px;">
-              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                <button type="button" class="btn btn-sm btn-outline" id="btn-st-cfg-reset" title="시트 기반 초기 54종 매핑으로 재설정">↺ 초기 매핑 불러오기</button>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-st-cfg-download" title="현재 ST·매핑 기준을 엑셀(CSV) 양식으로 다운로드">
-                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                  양식 다운받기
-                </button>
-                <button type="button" class="btn btn-sm btn-outline" id="btn-st-cfg-upload" title="작성한 ST 양식 파일(.xlsx, .xls, .csv)을 일괄 업로드">
-                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                  ST 일괄 업로드
-                </button>
-                <input type="file" id="st-cfg-upload-input" accept=".xlsx,.xls,.csv" style="display:none;">
+          </div>
+        </div>
+
+        <!-- ST 기준 변경이력 모달 -->
+        <div class="cert-modal-overlay" id="modal-st-history" style="display: none;">
+          <div class="cert-modal-box" style="width: 920px; max-width: 95vw; max-height: 85vh; display: flex; flex-direction: column;">
+            <div class="cert-modal-head">
+              <div>
+                <h3 style="margin:0; display:flex; align-items:center; gap:6px;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                  ST · 공정 기준 변경이력
+                </h3>
+                <p style="margin:2px 0 0; font-size:11.5px; color:var(--text-muted);">저장 시 자동으로 감지된 ST 시간, 공정 사용 여부, 연결 구조 변경 내역을 표시합니다.</p>
               </div>
-              <div style="display:flex; gap:8px;">
-                <button type="button" class="btn btn-sm btn-outline" id="btn-cancel-st-config">닫기</button>
-                <button type="button" class="btn btn-sm btn-save-success" id="btn-save-st-config">
-                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
-                  저장
-                </button>
+              <button type="button" class="btn-close-modal" id="btn-close-st-history">×</button>
+            </div>
+            <div style="padding:10px 16px; border-bottom:1px solid var(--border-light); display:flex; align-items:center; gap:8px; background:var(--bg-subtle);">
+              <input type="text" id="st-history-search" class="form-input form-input-sm" placeholder="품목명, 품목코드, 작업자, 변경내용 검색..." style="flex:1;">
+              <span id="st-history-count" style="font-size:12px; color:var(--text-muted); font-weight:700;">0건</span>
+            </div>
+            <div id="st-history-list" style="flex:1; min-height:0; overflow-y:auto; padding:12px 16px; display:flex; flex-direction:column; gap:10px;"></div>
+            <div style="display:flex; justify-content:flex-end; padding:10px 16px; border-top:1px solid var(--border-light); background:var(--bg-subtle);">
+              <button type="button" class="btn btn-sm btn-outline" id="btn-close-st-history-bottom">닫기</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 준비공정 관리 모달 (준비 ST > 0 품목의 생산일보 드롭다운 표시명 설정) -->
+        <div class="cert-modal-overlay" id="modal-st-prep" style="display: none;">
+          <div class="cert-modal-box" style="width: 880px; max-width: 95vw; max-height: 85vh; display: flex; flex-direction: column;">
+            <div class="cert-modal-head">
+              <div>
+                <h3 style="margin:0; display:flex; align-items:center; gap:6px;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                  준비공정 관리 (작업반 · 품목그룹 · 준비 ST 자동 묶음)
+                </h3>
+                <p style="margin:2px 0 0; font-size:11.5px; color:var(--text-muted);">준비 ST &gt; 0인 품목을 [작업반 + 품목그룹 + 준비 ST] 기준으로 자동 묶음 처리합니다. 생산일보 드롭다운에 표시될 이름을 지정하세요.</p>
               </div>
+              <button type="button" class="btn-close-modal" id="btn-close-st-prep">×</button>
+            </div>
+            <div style="padding:10px 16px; border-bottom:1px solid var(--border-light); display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--bg-subtle);">
+              <div class="plan-view-segmented" id="st-prep-line-group">
+                <button type="button" class="plan-seg-btn active" data-line="ALL">전체 반</button>
+                <button type="button" class="plan-seg-btn" data-line="감지기반">감지기반</button>
+                <button type="button" class="plan-seg-btn" data-line="유도등반">유도등반</button>
+                <button type="button" class="plan-seg-btn" data-line="수신기반">수신기반</button>
+              </div>
+              <input type="text" id="st-prep-search" class="form-input form-input-sm" placeholder="품목그룹, 품목명, 표시명 검색..." style="flex:1; min-width:160px;">
+              <span id="st-prep-modal-count" style="font-size:12px; color:var(--text-muted); font-weight:700;">0건</span>
+            </div>
+            <div style="flex:1; min-height:0; overflow-y:auto; padding:12px 16px;">
+              <table class="grid-table" style="width:100%;">
+                <thead>
+                  <tr class="header-row-primary">
+                    <th style="width:74px;">작업반</th>
+                    <th style="width:118px;">생산일보 표시</th>
+                    <th style="text-align:left;">품목그룹 / 포함 품목</th>
+                    <th style="width:74px;">준비 ST</th>
+                    <th style="min-width:210px; text-align:left;">생산일보 표시명 (드롭다운)</th>
+                    <th style="width:58px;">사용</th>
+                  </tr>
+                </thead>
+                <tbody id="st-prep-tbody"></tbody>
+              </table>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; padding:10px 16px; border-top:1px solid var(--border-light); background:var(--bg-subtle);">
+              <button type="button" class="btn btn-sm btn-outline" id="btn-close-st-prep-bottom">닫기</button>
+              <button type="button" class="btn btn-sm btn-save-success" id="btn-save-st-prep">적용 및 저장</button>
             </div>
           </div>
         </div>
@@ -5184,7 +5284,7 @@
   </div>
 
   <!-- XLSX Engine (오프라인 엑셀 파서 & 생성기) -->
-  <script src="xlsx-engine.js?v=2.0"></script>
+  <script src="xlsx-engine.js?v=2.1"></script>
   <!-- ExcelJS (전자서명 이미지 포함 .xlsx 생성기) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <!-- pdf-lib & pdf.js (PDF 양식 미리보기 · 위치 지정 · 바로 인쇄) -->
@@ -5205,7 +5305,7 @@
   <script src="ncr-ledger.js?v=2.33"></script>
   <!-- 사업계획 모듈 -->
   <script src="biz-plan.js?v=1.0"></script>
-  <script src="app.js?v=12.86"></script>
+  <script src="app.js?v=13.11"></script>
   <!-- 사업계획 고정열 개별 숨김 팝오버 (NO. / 고정열 헤더 클릭·우클릭) -->
   <div class="plan-dropdown-menu" id="bp-fixed-cols-popover" style="position:fixed; display:none; z-index:2600; right:auto; width:195px; min-width:195px;">
     <label class="plan-opt-item" style="font-weight:700; border-bottom:1px solid var(--border-light); padding-bottom:6px; margin-bottom:4px;">
