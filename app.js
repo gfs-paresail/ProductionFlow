@@ -18258,9 +18258,10 @@
         if (!pObj || !/^\d{4}-\d{2}-\d{2}$/.test(ds)) return;
         const a = parseSafeInt(pObj.assembly);
         const i = parseSafeInt(pObj.inspect);
-        if (a <= 0 && i <= 0) return;
+        const p = parseSafeInt(pObj.pack);
+        if (a <= 0 && i <= 0 && p <= 0) return;
         if (!map[certRowId]) map[certRowId] = {};
-        map[certRowId][ds] = { assembly: a, inspect: i };
+        map[certRowId][ds] = { assembly: a, inspect: i, pack: p };
       });
     };
     // 각 품목의 정식 소유 주차(cRow.weekDate) 데이터를 최우선으로 집계
@@ -18293,9 +18294,10 @@
       Object.entries(datesObj).forEach(([ds, aObj]) => {
         const a = parseSafeInt(aObj.assembly);
         const i = parseSafeInt(aObj.inspect) || parseSafeInt(aObj.pack);
-        if (a <= 0 && i <= 0) return;
+        const p = parseSafeInt(aObj.pack) || parseSafeInt(aObj.inspect);
+        if (a <= 0 && i <= 0 && p <= 0) return;
         if (!map[certRowId]) map[certRowId] = {};
-        map[certRowId][ds] = { assembly: a, inspect: i };
+        map[certRowId][ds] = { assembly: a, inspect: i, pack: p };
       });
     });
     return map;
@@ -18303,15 +18305,17 @@
 
   function aggregateCompletedByCertRow() {
     const dailyMap = aggregateDailyActualsByCertRow();
-    const map = {}; // certRowId -> { assembly, inspect }
+    const map = {}; // certRowId -> { assembly, inspect, pack }
     Object.entries(dailyMap).forEach(([certRowId, datesObj]) => {
       let a = 0;
       let i = 0;
+      let p = 0;
       Object.values(datesObj).forEach(d => {
         a += parseSafeInt(d.assembly);
         i += parseSafeInt(d.inspect);
+        p += parseSafeInt(d.pack);
       });
-      map[certRowId] = { assembly: a, inspect: i };
+      map[certRowId] = { assembly: a, inspect: i, pack: p };
     });
     return map;
   }
