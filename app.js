@@ -2757,9 +2757,18 @@
   function getAutoPrepGroupsFromCfg(cfg) {
     const masterMap = new Map((state.certMasterItems || []).map(m => [String(m.code || '').trim(), m]));
     const prepMap = (cfg && cfg.prepConfigs && typeof cfg.prepConfigs === 'object') ? cfg.prepConfigs : {};
-    const copies = Array.isArray(cfg?.prepCustomCopies) ? cfg.prepCustomCopies : [];
     const seenCode = new Set();
     const groupMap = new Map();
+    const lineOrder = ['감지기반', '유도등반', '수신기반'];
+
+    const findLegacyPrepCfg = (stFixed) => {
+      const suffix = `__${stFixed}`;
+      const matches = Object.entries(prepMap)
+        .filter(([k, v]) => k.endsWith(suffix) && v && typeof v === 'object')
+        .map(([, v]) => v);
+      if (matches.length === 0) return null;
+      return matches.find(v => typeof v.label === 'string' && v.label.trim()) || matches[0];
+    };
 
     (cfg?.items || []).forEach(it => {
       const procs = inferStProcs(it);
@@ -2774,42 +2783,70 @@
         const line = WH_VALID_LINES.has(rawLine) ? rawLine : '감지기반';
         const itemGroup = (m.itemGroup || '미분류').trim() || '미분류';
         const stFixed = stPrep.toFixed(2);
-        const autoKey = `${line}__${itemGroup}__${stFixed}`;
+        const autoKey = `prep__${stFixed}`;
         const itemName = m.altName || m.name || it.name || code;
 
         if (!groupMap.has(autoKey)) {
-          const pCfg = prepMap[autoKey];
-          const defaultLabel = `${itemGroup} (${stPrep.toFixed(1)}s)`;
+          const directCfg = prepMap[autoKey];
+          const pCfg = directCfg || findLegacyPrepCfg(stFixed);
           groupMap.set(autoKey, {
             key: autoKey,
             baseKey: autoKey,
             isCustom: false,
             line,
-            displayLine: (pCfg && pCfg.displayLine === '공통') ? '공통' : line,
+            lines: [],
+            displayLine: (pCfg && pCfg.displayLine) || '',
             itemGroup,
+            itemGroups: [],
             stPrep,
             codes: [],
             itemNames: [],
-            defaultLabel,
+            defaultLabel: '',
             label: (pCfg && typeof pCfg.label === 'string' && pCfg.label.trim()) ? pCfg.label.trim() : '',
             enabled: pCfg ? (pCfg.enabled !== false) : true,
-            isNew: !pCfg
+            isNew: !directCfg
           });
         }
         const grp = groupMap.get(autoKey);
         grp.codes.push(code);
         grp.itemNames.push(itemName);
+        if (!grp.lines.includes(line)) grp.lines.push(line);
+        if (!grp.itemGroups.includes(itemGroup)) grp.itemGroups.push(itemGroup);
       });
     });
 
-    const lineOrder = ['감지기반', '유도등반', '수신기반'];
-    return Array.from(groupMap.values()).sort((a, b) => {
-      const ia = lineOrder.indexOf(a.line);
-      const ib = lineOrder.indexOf(b.line);
-      if (ia !== ib) return (ia === -1 ? 9 : ia) - (ib === -1 ? 9 : ib);
-      const cg = a.itemGroup.localeCompare(b.itemGroup, 'ko');
-      if (cg !== 0) return cg;
-      return a.stPrep - b.stPrep;
+    const list = Array.from(groupMap.values()).map(grp => {
+      grp.lines.sort((a, b) => {
+        const ia = lineOrder.indexOf(a);
+        const ib = lineOrder.indexOf(b);
+        return (ia === -1 ? 9 : ia) - (ib === -1 ? 9 : ib);
+      });
+      grp.itemGroups.sort((a, b) => a.localeCompare(b, 'ko'));
+      grp.line = grp.lines.join('·');
+      grp.itemGroup = grp.itemGroups.join(' · ');
+      grp.defaultLabel = `${grp.itemGroups.join('·')} (${grp.stPrep.toFixed(1)}s)`;
+
+      const isMultiLine = grp.lines.length > 1;
+      if (grp.displayLine !== '공통') {
+        if (isMultiLine) {
+          if (grp.displayLine !== '포함반' && !grp.lines.includes(grp.displayLine)) {
+            grp.displayLine = '포함반';
+          } else if (grp.lines.includes(grp.displayLine)) {
+            // 기존 단일 반 설정이 있던 경우 멀티 반이 되었으면 포함반으로 확장
+            grp.displayLine = '포함반';
+          }
+        } else {
+          grp.displayLine = grp.lines[0] || '감지기반';
+        }
+      }
+      return grp;
+    });
+
+    return list.sort((a, b) => {
+      if (a.stPrep !== b.stPrep) return a.stPrep - b.stPrep;
+      const ia = lineOrder.indexOf(a.lines[0]);
+      const ib = lineOrder.indexOf(b.lines[0]);
+      return (ia === -1 ? 9 : ia) - (ib === -1 ? 9 : ib);
     });
   }
 
@@ -2840,7 +2877,12 @@
   function getPrepDropdownOptionsForLine(lineName) {
     const cfg = state.stConfig || {};
     return getAutoPrepGroupsFromCfg(cfg)
-      .filter(x => x.enabled && (x.displayLine === '공통' || x.displayLine === lineName))
+      .filter(x => {
+        if (!x.enabled) return false;
+        if (x.displayLine === '공통') return true;
+        if (x.displayLine === '포함반') return Array.isArray(x.lines) && x.lines.includes(lineName);
+        return x.displayLine === lineName;
+      })
       .map(x => ({
         key: x.key,
         baseKey: x.baseKey,
@@ -2848,6 +2890,7 @@
         codes: x.codes,
         stPrep: x.stPrep,
         line: x.line,
+        lines: x.lines || [x.line],
         displayLine: x.displayLine || x.line,
         itemGroup: x.itemGroup
       }));
@@ -2872,7 +2915,10 @@
 
     const kw = String(searchInp?.value || '').trim().toLowerCase();
     const items = getAutoPrepGroupsFromCfg(cfg).filter(x => {
-      if (stPrepModalLine !== 'ALL' && x.line !== stPrepModalLine) return false;
+      if (stPrepModalLine !== 'ALL') {
+        const lineList = Array.isArray(x.lines) && x.lines.length > 0 ? x.lines : [x.line];
+        if (!lineList.includes(stPrepModalLine)) return false;
+      }
       if (kw) {
         const hay = `${x.itemGroup} ${x.label} ${x.defaultLabel} ${x.line} ${x.itemNames.join(' ')} ${x.codes.join(' ')}`.toLowerCase();
         if (!hay.includes(kw)) return false;
@@ -2890,13 +2936,17 @@
       const previewNames = x.itemNames.slice(0, 3).join(', ') + (x.itemNames.length > 3 ? ` 외 ${x.itemNames.length - 3}종` : '');
       const newBadge = x.isNew ? '<span class="wh-badge" style="background:#fef3c7; color:#b45309; font-size:10px; margin-left:4px;">신규</span>' : '';
       const isCommon = x.displayLine === '공통';
+      const lineList = Array.isArray(x.lines) && x.lines.length > 0 ? x.lines : [x.line];
+      const isMultiLine = lineList.length > 1;
+      const defaultSelfVal = isMultiLine ? '포함반' : lineList[0];
+      const defaultSelfLabel = isMultiLine ? `포함 반 (${lineList.join('·')})` : `${lineList[0]} (자기반)`;
       return `
         <tr data-prep-key="${esc(x.key)}">
-          <td class="text-center" style="font-size:11.5px; font-weight:700; color:#475569;">${esc(x.line)}</td>
+          <td class="text-center" style="font-size:11.5px; font-weight:700; color:#475569;">${esc(lineList.join(', '))}</td>
           <td>
-            <select class="form-select form-select-sm st-prep-display-select" data-prep-key="${esc(x.key)}" data-orig-line="${esc(x.line)}" style="width:100%; font-size:11.5px;">
-              <option value="${esc(x.line)}" ${!isCommon ? 'selected' : ''}>${esc(x.line)} (자기반)</option>
-              <option value="공통" ${isCommon ? 'selected' : ''}>공통</option>
+            <select class="form-select form-select-sm st-prep-display-select" data-prep-key="${esc(x.key)}" data-orig-line="${esc(defaultSelfVal)}" style="width:100%; font-size:11.5px;">
+              <option value="${esc(defaultSelfVal)}" ${!isCommon ? 'selected' : ''}>${esc(defaultSelfLabel)}</option>
+              <option value="공통" ${isCommon ? 'selected' : ''}>공통 (전체 반)</option>
             </select>
           </td>
           <td>
@@ -17428,27 +17478,28 @@
     const ln = INSP_VIEW_LINES.includes(lineName) ? lineName : getActiveInspLine();
     const sorted = getSortedCertWeekDates();
     const defaultOffset = INSP_LINE_PREPROD_OFFSET[ln] || 0;
-    let curOffset = defaultOffset;
     const map = new Map();
 
     sorted.forEach((wd, i) => {
       const doc = getInspV2DocForWeek(wd);
       const cfg = (doc && doc.lineConfig && doc.lineConfig[ln]) || null;
       const manualBase = cfg && cfg.baseWeekDate ? String(cfg.baseWeekDate).trim() : '';
+      const effectiveOffset = (wd && wd >= INSP_PREPROD_START_WEEK_DATE) ? defaultOffset : 0;
 
       let baseWeekDate = '';
       let isManual = false;
+      let rowOffset = effectiveOffset;
       if (manualBase) {
         baseWeekDate = manualBase;
         isManual = true;
         const mIdx = sorted.indexOf(manualBase);
         if (mIdx >= 0) {
-          curOffset = mIdx - i;
+          rowOffset = mIdx - i;
         }
       } else {
-        baseWeekDate = (i + curOffset >= 0 && i + curOffset < sorted.length)
-          ? sorted[i + curOffset]
-          : addDaysStr(wd, 7 * curOffset);
+        baseWeekDate = (i + effectiveOffset >= 0 && i + effectiveOffset < sorted.length)
+          ? sorted[i + effectiveOffset]
+          : addDaysStr(wd, 7 * effectiveOffset);
       }
 
       const isPreprod = !!(baseWeekDate && wd && baseWeekDate > wd);
@@ -17457,7 +17508,7 @@
         baseWeekDate,
         isPreprod,
         isManual,
-        offset: curOffset
+        offset: rowOffset
       });
     });
 
@@ -17849,7 +17900,7 @@
     loadLocalInspectionV2(weekDate);
     if (!isFirestoreActive || !db) return;
     const relatedWeeks = new Set([weekDate]);
-    INSP_LINES.forEach(ln => {
+    INSP_VIEW_LINES.forEach(ln => {
       const bw = getInspLineBaseWeekDate(weekDate, ln);
       if (bw) relatedWeeks.add(bw);
     });
@@ -18279,6 +18330,7 @@
     if (sidebarTitleEl) {
       sidebarTitleEl.textContent = viewMode === 'cert' ? '검정주차 일정' : '생산주차 일정';
     }
+    const sidebarLines = activeLine === '수신기반' ? ['수신기반', 'PBL류'] : [activeLine];
     const weekMapping = computeInspLineWeekMapping(activeLine);
 
     const weekSet = new Set();
@@ -18290,18 +18342,22 @@
         weekSet.add(wd);
       }
     });
-    // 선행으로 당겨와서 표시할 품목이 있는 생산주차도 포함
-    weekMapping.forEach((info, wd) => {
-      if (info && info.baseWeekDate && weekSet.has(info.baseWeekDate)) {
-        weekSet.add(wd);
-      }
+    // 선행으로 당겨와서 표시할 품목이 있는 생산주차도 포함 (수신기반은 PBL류 포함)
+    sidebarLines.forEach(ln => {
+      const lnMap = ln === activeLine ? weekMapping : computeInspLineWeekMapping(ln);
+      lnMap.forEach((info, wd) => {
+        if (info && info.baseWeekDate && weekSet.has(info.baseWeekDate)) {
+          weekSet.add(wd);
+        }
+      });
     });
 
     const allWeeks = Array.from(weekSet)
       .map(wd => {
-        const res = getInspLineDisplayRows(wd, activeLine);
+        const resList = sidebarLines.map(ln => getInspLineDisplayRows(wd, ln));
+        const combinedRows = resList.flatMap(res => res.rows || []);
         const dispDate = getInspDisplayDateByMode(wd, activeLine, viewMode);
-        return { weekDate: wd, dispDate, rows: res.rows, baseWeekDate: res.baseWeekDate };
+        return { weekDate: wd, dispDate, rows: combinedRows, baseWeekDate: resList[0]?.baseWeekDate || wd };
       })
       .filter(w => w.rows.length > 0)
       .sort((a, b) => b.dispDate.localeCompare(a.dispDate) || b.weekDate.localeCompare(a.weekDate));
@@ -18862,8 +18918,9 @@
       const optionWeeksSet = new Set();
       if (targetDate) optionWeeksSet.add(targetDate);
       if (baseWeekDate && (!targetDate || baseWeekDate >= targetDate)) optionWeeksSet.add(baseWeekDate);
-      const tIdx = sortedCertWeeks.indexOf(targetDate);
-      if (tIdx >= 0 && sortedCertWeeks[tIdx + 1]) optionWeeksSet.add(sortedCertWeeks[tIdx + 1]);
+      sortedCertWeeks.forEach(wd => {
+        if (!targetDate || wd >= targetDate) optionWeeksSet.add(wd);
+      });
       const optionWeeks = Array.from(optionWeeksSet)
         .filter(wd => !targetDate || wd >= targetDate)
         .sort((a, b) => a.localeCompare(b));
@@ -19341,7 +19398,8 @@
     const baseWeekDate = getInspLineBaseWeekDate(targetDate, lineName);
     const pullLineCfg = getInspLineConfig(state.inspV2Data, targetDate, lineName);
     const pulledIds = new Set(Array.isArray(pullLineCfg && pullLineCfg.pulledRowIds) ? pullLineCfg.pulledRowIds : []);
-    const allCertRows = (state.certSavedRows || []).filter(r => !r.hideFromSchedule && (r.group || '').trim() === lineName);
+    const masterMapForPull = new Map((state.certMasterItems || []).map(it => [it.code, it]));
+    const allCertRows = (state.certSavedRows || []).filter(r => !r.hideFromSchedule && getInspRowVirtualLine(r, masterMapForPull) === lineName);
 
     // 기본 주차(baseWeekDate)를 제외한 나머지 주차들 (미래 주차 우선 정렬)
     const otherWeeksSet = new Set();
@@ -20504,10 +20562,11 @@
     visibleLines.forEach(lineName => {
       const lineRows = displayRows.filter(r => (r.line || '감지기반') === lineName);
       lineRows.sort((a, b) => {
-        const lossA = a.isLoss ? 1 : 0;
-        const lossB = b.isLoss ? 1 : 0;
-        if (lossA !== lossB) return lossA - lossB;
-        if (lossA === 1 && lossB === 1) return 0;
+        const getSectionRank = (r) => (r.isLoss ? 2 : ((r.isPrep || r._procKey === 'prep') ? 1 : 0));
+        const secA = getSectionRank(a);
+        const secB = getSectionRank(b);
+        if (secA !== secB) return secA - secB;
+        if (secA > 0) return 0;
 
         const cA = (a.certRowId && certRowMap.get(a.certRowId)) || a;
         const cB = (b.certRowId && certRowMap.get(b.certRowId)) || b;
@@ -20583,7 +20642,8 @@
           }).join('');
           sumLineHours += rowHoursSum;
 
-          const dispName = row.isLoss ? (row.name || '-') : (getDisplayNameByCode(row.code, row.name) || '-');
+          const isPrepRow = !!(row.isPrep || row._procKey === 'prep');
+          const dispName = (row.isLoss || isPrepRow) ? (row.name || '-') : (getDisplayNameByCode(row.code, row.name) || '-');
           tbodyHtml += `
             <tr>
               <td class="text-center" style="color:#64748b;">${idx + 1}</td>
@@ -20591,7 +20651,7 @@
               <td class="text-center" style="font-variant-numeric:tabular-nums;">${row.lotNo || '-'}</td>
               <td class="text-center"><span class="prod-proc-pill ${row._procCls}">${row._procLabel}</span></td>
               <td><input type="text" class="cell-input text-center prod-v2-note-input" data-entry-id="${row.id}" value="${row.note || ''}" placeholder="${row.isLoss ? '유실내용' : '작업내용'}"></td>
-              <td class="${!row.isLoss && row.isInProgress && actQty <= 0 ? 'prod-v2-qty-cell is-in-progress' : ''}">${row.isLoss
+              <td class="${!row.isLoss && row.isInProgress && actQty <= 0 ? 'prod-v2-qty-cell is-in-progress' : (isPrepRow && actQty <= 0 ? 'prod-v2-qty-cell is-needs-input' : '')}" ${isPrepRow && actQty <= 0 ? 'title="준비공정 실적수량을 입력해 주세요"' : ''}>${row.isLoss
                 ? '<span style="color:var(--text-muted); display:block; text-align:center;">-</span>'
                 : `<input type="text" class="cell-input text-center font-bold text-primary prod-v2-qty-input" data-entry-id="${row.id}" value="${actQty > 0 ? actQty.toLocaleString() : ''}" inputmode="numeric" ${(!row.isAdhoc && row.certRowId) ? 'readonly title="생산실적 화면에서 입력한 완료수량이 자동 반영됩니다"' : ''}>`
               }</td>
@@ -20893,7 +20953,9 @@
             const stA = stItem.procs?.assembly !== false ? (Number(stItem.stAssembly) || 0) : 0;
             const stI = stItem.procs?.inspect !== false ? (Number(stItem.stInspect) || 0) : 0;
             const stP = stItem.procs?.pack !== false ? (Number(stItem.stPack) || 0) : 0;
-            const rowStdH = (aQ * (stPr + stA) + iQ * stI + pQ * stP) / 3600;
+            const rowStdH = isPrepEntry
+              ? (qty * (Number(ent.prepStSec) || stPr)) / 3600
+              : (aQ * (stPr + stA) + iQ * stI + pQ * stP) / 3600;
             bObj.aQty += aQ;
             bObj.iQty += iQ;
             bObj.pQty += pQ;
@@ -22513,7 +22575,7 @@
           code: (matched.codes && matched.codes[0]) || '',
           prepGroupKey: matched.key,
           prepBaseKey: matched.baseKey,
-          prepTargetLine: matched.line,
+          prepTargetLine: (Array.isArray(matched.lines) && matched.lines.includes(lineName)) ? lineName : ((matched.lines && matched.lines[0]) || lineName),
           prepStSec: matched.stPrep,
           prepCodes: matched.codes || [],
           name: matched.label,
@@ -23149,6 +23211,14 @@
     });
 
     // 일보 입력 이벤트 (완료수량, 작업자시간, 비고)
+    container.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t.classList.contains('prod-v2-qty-input')) return;
+      const td = t.closest('td.is-needs-input');
+      if (td && parseSafeInt(t.value) > 0) {
+        td.classList.remove('is-needs-input');
+      }
+    });
     container.addEventListener('change', (e) => {
       const t = e.target;
       const entryId = t.dataset.entryId;
@@ -23772,7 +23842,7 @@
           ...prev,
           label: prev.label || '',
           enabled: prev.enabled !== false,
-          displayLine: sel.value === '공통' ? '공통' : origLine
+          displayLine: sel.value || origLine
         };
         stModalState.isDirty = true;
         return;
@@ -23794,7 +23864,7 @@
       if (!draft.prepConfigs || typeof draft.prepConfigs !== 'object') draft.prepConfigs = {};
       getAutoPrepGroupsFromCfg(draft).forEach(x => {
         if (!draft.prepConfigs[x.key]) {
-          draft.prepConfigs[x.key] = { label: x.label || '', enabled: true, displayLine: x.displayLine || x.line };
+          draft.prepConfigs[x.key] = { label: x.label || '', enabled: x.enabled !== false, displayLine: x.displayLine || x.line };
         }
       });
       await withButtonLoading('btn-save-st-prep', '저장 중...', async () => {
