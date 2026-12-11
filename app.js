@@ -18817,7 +18817,9 @@
                 const pObj = dailyPlans[dc.dateStr];
                 const val = pObj ? parseSafeInt(pObj[pd.key]) : 0;
                 const goalOnDay = parseSafeInt(dailyGoals[dc.dateStr]);
-                const isInProg = !!(itemState.inProgressDates && itemState.inProgressDates[dc.dateStr] && itemState.inProgressDates[dc.dateStr][pd.key]) && val <= 0 && remainQty > 0;
+                const ipVal = itemState.inProgressDates && itemState.inProgressDates[dc.dateStr] && itemState.inProgressDates[dc.dateStr][pd.key];
+                const isInProg = (ipVal === true) && val <= 0 && remainQty > 0;
+                const isResolvedInProg = !isInProg && !!ipVal && val <= 0;
                 if (isInProg) inProgressCount++;
                 if (val > 0) {
                   if (pIdx === 0) dailyQtySums[dIdx] += val;
@@ -18825,11 +18827,14 @@
                 }
                 const goalTitle = isInProg
                   ? `title="미완료 (우클릭으로 해제 · 실적 입력 시 자동 완료)"`
-                  : (goalOnDay > 0 ? `title="예정 수량: ${goalOnDay.toLocaleString()} (더블클릭 시 입력)"` : '');
-                const placeholderAttr = isInProg
+                  : (isResolvedInProg
+                    ? `title="미완료 이력 (이후 일자에서 완료됨 · 우클릭으로 삭제 가능)"`
+                    : (goalOnDay > 0 ? `title="예정 수량: ${goalOnDay.toLocaleString()} (더블클릭 시 입력)"` : ''));
+                const placeholderAttr = (isInProg || isResolvedInProg)
                   ? ''
                   : (goalOnDay > 0 ? `placeholder="${goalOnDay}"` : '');
-                dateCellsHtml += `<td class="insp-v2-date-cell ${isInProg ? 'is-in-progress' : ''}" ${goalTitle}><input type="number" min="0" class="insp-inline-num insp-v2-date-input" data-row-id="${cRow.id}" data-date="${dc.dateStr}" data-proc="${pd.key}" data-line="${lineName}" data-target="${targetQty}" data-goal="${goalOnDay}" data-outside-sum="${outsideProcSum}" ${placeholderAttr} value="${val > 0 ? val : ''}"></td>`;
+                const ipCellCls = isInProg ? 'is-in-progress' : (isResolvedInProg ? 'is-in-progress-resolved' : '');
+                dateCellsHtml += `<td class="insp-v2-date-cell ${ipCellCls}" ${goalTitle}><input type="number" min="0" class="insp-inline-num insp-v2-date-input" data-row-id="${cRow.id}" data-date="${dc.dateStr}" data-proc="${pd.key}" data-line="${lineName}" data-target="${targetQty}" data-goal="${goalOnDay}" data-outside-sum="${outsideProcSum}" ${placeholderAttr} value="${val > 0 ? val : ''}"></td>`;
               }
             });
 
@@ -18955,9 +18960,9 @@
           </div>
           <div class="section-summary-pills">
             <span class="summary-pill">목표: <strong>${sumTarget.toLocaleString()}</strong></span>
-            <span class="summary-pill pill-primary">완료: <strong>${sumCompleted.toLocaleString()}</strong></span>
-            <span class="summary-pill pill-balance-red">잔량: <strong>${sumBalance.toLocaleString()}</strong></span>
-            <span class="summary-pill" style="background:#eff6ff; color:#1d4ed8;">달성률: <strong>${lineRate}%</strong></span>
+            <span class="summary-pill pill-primary">완료: <strong data-header-comp-sum="${lineName}">${sumCompleted.toLocaleString()}</strong></span>
+            <span class="summary-pill pill-balance-red">잔량: <strong data-header-remain-sum="${lineName}">${sumBalance.toLocaleString()}</strong></span>
+            <span class="summary-pill" style="background:#eff6ff; color:#1d4ed8;">달성률: <strong data-header-rate="${lineName}">${lineRate}%</strong></span>
           </div>
         </div>
         <div class="table-container">
@@ -19962,22 +19967,34 @@
         const clearAllDates = targetQty > 0 && procSum >= targetQty;
         const clearedDates = [];
         Object.keys(ipMap).forEach(d => {
-          if ((clearAllDates || d <= dateStr) && ipMap[d] && ipMap[d][procKey]) {
-            delete ipMap[d][procKey];
-            if (Object.keys(ipMap[d]).length === 0) delete ipMap[d];
+          if ((clearAllDates || d <= dateStr) && ipMap[d] && ipMap[d][procKey] === true) {
+            const isSameCell = (d === dateStr);
+            if (isSameCell) {
+              delete ipMap[d][procKey];
+              if (Object.keys(ipMap[d]).length === 0) delete ipMap[d];
+            } else {
+              ipMap[d][procKey] = 'resolved';
+            }
             clearedDates.push(d);
             const inpEl = container.querySelector(`.insp-v2-date-input[data-row-id="${rowId}"][data-date="${d}"][data-proc="${procKey}"]`);
             if (inpEl) {
               const tdEl = inpEl.closest('td.insp-v2-date-cell');
               if (tdEl) {
                 tdEl.classList.remove('is-in-progress');
-                const g = parseSafeInt(inpEl.dataset.goal);
-                if (g > 0) {
-                  inpEl.setAttribute('placeholder', String(g));
-                  tdEl.setAttribute('title', `예정 수량: ${g.toLocaleString()} (더블클릭 시 입력)`);
+                if (isSameCell) {
+                  tdEl.classList.remove('is-in-progress-resolved');
+                  const g = parseSafeInt(inpEl.dataset.goal);
+                  if (g > 0) {
+                    inpEl.setAttribute('placeholder', String(g));
+                    tdEl.setAttribute('title', `예정 수량: ${g.toLocaleString()} (더블클릭 시 입력)`);
+                  } else {
+                    inpEl.removeAttribute('placeholder');
+                    tdEl.removeAttribute('title');
+                  }
                 } else {
+                  tdEl.classList.add('is-in-progress-resolved');
                   inpEl.removeAttribute('placeholder');
-                  tdEl.removeAttribute('title');
+                  tdEl.setAttribute('title', '미완료 이력 (이후 일자에서 완료됨 · 우클릭으로 삭제 가능)');
                 }
               }
             }
@@ -20040,15 +20057,35 @@
       markAsDirty(true);
       scheduleInspV2AutoSave(isCommit ? 150 : 600);
 
-      // 해당 일자 tfoot 예상공수(ST) 갱신
+      // 해당 일자 tfoot 예상공수(ST) 및 카드·하단 완료/잔량/달성률 합계 갱신
       const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
       const stCodeMap = new Map();
       (state.stConfig?.items || []).forEach(st => (st.codes || []).forEach(c => stCodeMap.set(String(c).trim(), st)));
       const certRowsForLine = getInspLineDisplayRows(state.inspectionTargetDate, lineName).rows;
       let dSec = 0;
+      let lineSumTarget = 0;
+      let lineSumCompleted = 0;
+      let lineSumBalance = 0;
       certRowsForLine.forEach(cr => {
         const itSt = getInspItemState(cr);
-        const excl = (itSt && itSt.excludedProcs) || {};
+        const itCfg = getInspItemLinkConfig(cr.code, lineName);
+        const rawExcl = (itSt && itSt.excludedProcs) || {};
+        const excl = {
+          assembly: itCfg.fromStConfig ? !!itCfg.excludedProcs.assembly : (rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itCfg.excludedProcs.assembly),
+          inspect: itCfg.fromStConfig ? !!itCfg.excludedProcs.inspect : (rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itCfg.excludedProcs.inspect),
+          pack: itCfg.fromStConfig ? !!itCfg.excludedProcs.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itCfg.excludedProcs.pack)
+        };
+        const tQty = parseSafeInt(cr.qty);
+        const totByProc = getInspItemPlanSums(cr, null).totalByProc;
+        const activeVals = [];
+        INSP_PROCS.forEach(p => {
+          if (!excl[p]) activeVals.push(totByProc[p] || 0);
+        });
+        const compQty = activeVals.length > 0 ? Math.min(...activeVals) : 0;
+        lineSumTarget += tQty;
+        lineSumCompleted += compQty;
+        lineSumBalance += Math.max(0, tQty - compQty);
+
         const pOnDay = itSt && itSt.dailyPlans && itSt.dailyPlans[dateStr];
         if (!pOnDay) return;
         const stIt = stCodeMap.get(String(cr.code || '').trim());
@@ -20069,6 +20106,17 @@
         const h = dSec / 3600;
         tfootTd.innerHTML = h > 0 ? `<span class="insp-st-hours">${h.toFixed(1)}h</span>` : '';
       }
+      const lineRateStr = lineSumTarget > 0 ? ((lineSumCompleted / lineSumTarget) * 100).toFixed(1) : '0.0';
+      const tfootCompTd = container.querySelector(`td[data-tfoot-comp-sum="${lineName}"]`);
+      if (tfootCompTd) tfootCompTd.textContent = lineSumCompleted.toLocaleString();
+      const tfootRemTd = container.querySelector(`td[data-tfoot-remain-sum="${lineName}"]`);
+      if (tfootRemTd) tfootRemTd.textContent = lineSumBalance.toLocaleString();
+      const hdrCompEl = container.querySelector(`[data-header-comp-sum="${lineName}"]`);
+      if (hdrCompEl) hdrCompEl.textContent = lineSumCompleted.toLocaleString();
+      const hdrRemEl = container.querySelector(`[data-header-remain-sum="${lineName}"]`);
+      if (hdrRemEl) hdrRemEl.textContent = lineSumBalance.toLocaleString();
+      const hdrRateEl = container.querySelector(`[data-header-rate="${lineName}"]`);
+      if (hdrRateEl) hdrRateEl.textContent = `${lineRateStr}%`;
 
       if (typeof updateNavBadges === 'function') updateNavBadges();
       renderSidebarSchedulesV2();
@@ -20193,6 +20241,7 @@
 
         const nextIp = action === 'mark';
         td.classList.toggle('is-in-progress', nextIp);
+        td.classList.remove('is-in-progress-resolved');
         const cardEl = td.closest('.table-section-card');
         const ipBadge = cardEl?.querySelector('[data-inprog-badge]');
         if (ipBadge) {
@@ -20258,9 +20307,9 @@
         const aQty = parseSafeInt(pOnDay.assembly);
         const iQty = parseSafeInt(pOnDay.inspect);
         const pQty = parseSafeInt(pOnDay.pack);
-        const ipA = !!ipOnDay.assembly && aQty <= 0;
-        const ipI = !!ipOnDay.inspect && iQty <= 0;
-        const ipP = !!ipOnDay.pack && pQty <= 0;
+        const ipA = ipOnDay.assembly === true && aQty <= 0;
+        const ipI = ipOnDay.inspect === true && iQty <= 0;
+        const ipP = ipOnDay.pack === true && pQty <= 0;
         if (goal <= 0 && aQty <= 0 && iQty <= 0 && pQty <= 0 && !ipA && !ipI && !ipP) return;
         result.set(certRowId, {
           cRow,
