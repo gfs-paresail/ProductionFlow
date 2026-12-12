@@ -16,13 +16,72 @@
     { key: 'vina', label: '금성비나', deptKeywords: ['금성비나', '비나'] }
   ];
   const TEAM_KEYS = TEAM_DEFS.map(t => t.key);
-  const SLICE_KEYS = [...TEAM_KEYS, 'prod', 'prices'];
+  const SLICE_KEYS = [...TEAM_KEYS, 'prod', 'prices', 'st'];
+  const DEFAULT_BP_PRICE_BY_CODE = {
+    'PDCRW-0001': 5000, 'PDCFW-0701': 5000, 'PDCRS-1003': 3200, 'PDCFS-1702': 3200, 'PDCPS-1002': 6000,
+    'PDWFS-1000': 90000, 'PDWPS-1000': 90000, 'PDAFW-0003': 20000, 'PDIFS-4702': 14000, 'PDIPS-4002': 15000,
+    'P1D00-0080': 66000, 'P1D00-0132': 47000, 'PDBIX-0001': 25000,
+    'PLELW-1101': 30000, 'PLELC-1101': 31000, 'PLEMW-2101': 16500, 'PLEMC-3100': 22500, 'PLEMC-3200': 27000,
+    'PLEMC-3202': 27000, 'PLESW-2100': 14500, 'PLESC-2101': 20000, 'PLESC-2201': 22000, 'PLCSW-2102': 13500,
+    'PLSSW-2101': 14500, 'PLHMW-2102': 17500, 'PLHMC-3100': 23000, 'PLHMC-3200': 26000, 'PLEMW-2122': 50000,
+    'PLEMW-2120': 50000, 'PLESW-2121': 50000, 'PLESW-2120': 50000, 'PLEWW-2132': 60000, 'PLEWW-1101': 35000,
+    'PMGIO-2231': 23000, 'PMGIO-2452': 30000, 'PMAIO-4220': 25000, 'PMAIO-4440': 32000, 'PMIIX-3100': 30000,
+    'PACBW-0062': 6500, 'PACBR-0044': 4500, 'PACBR-0048': 18000, 'PBXXR-1904': 5000, 'GBXXR-0002': 4500,
+    'PBNLR-2002': 9000, 'PBNLW-2002': 9000, 'PBSLR-2004': 12000, 'PBSLW-2004': 12000, 'PBMXX-2001': 30000,
+    'PVCLR-2000': 1800, 'POXXW-0252': 15000, 'PEXXW-1250': 15000, 'PBMXX-2004': 30000,
+    'P1M00-0033': 45000, 'P1M00-0054': 74000, 'P1M00-0119': 60000, 'P1M00-0094': 65000, 'P1M00-0074': 85000, 'P1M00-0045': 85000,
+    'PFPCE-3600': 950000, 'PGGNA-1080': 7500000, 'PGGLE-1080': 3500000, 'PFRVE-3020': 1000000, 'PFRNS-F103': 14000000,
+    'PFAWW-0102': 150000, 'PFAWW-0202': 250000, 'PFAWW-0302': 400000, 'PTGXX-4400': 800000,
+    'PPXXX-1201': 250000, 'PPXXX-1203': 250000, 'PPXXX-1206': 350000, 'PPBXX-1150': 200000, 'PPBMX-1150': 200000,
+    'PPXXX-1150': 180000, 'PPXXB-0050': 100000, 'PPRXX-0050': 120000, 'PPCXX-0050': 140000,
+    'PYAWX-1000': 300000, 'PYFHX-1000': 1200000, 'PYMXW-1001': 120000, 'PWAXX-3000': 150000, 'PTIRX-3500': 70000,
+    'PTCPX-3220': 2500000, 'PWCRP-0300': 4300000, 'PFDDS-1111': 10000000,
+    'PSGSX-3001': 32000, 'PSGFX-3001': 32000, 'PSSSX-3001': 32000, 'PSSFX-3001': 32000, 'PSDSX-3001': 27000, 'PSDFX-3001': 27000,
+    'GLALS-F032': 747500, 'GMDNS-F202': 1380000, 'GMFNS-F202': 1150000, 'GMRNS-F202': 3450000,
+    'PBVLR-5000': 12200, 'PMGIO-3110': 25700, 'PAAVF-0040': 19600, 'PVRDX-0000': 2800,
+    'PFGNE-3041': 3500000, 'PFPPE-2020': 450000, 'PFPVE-3051': 172400
+  };
+  const DEFAULT_BP_ST_BY_CODE = {
+    'PDCRW-0001': 21.75, 'PDCFW-0701': 21.75, 'PDCRS-1003': 21.47, 'PDCFS-1702': 21.47, 'PDCPS-1002': 21.7,
+    'PDWFS-1000': 22, 'PDWPS-1000': 22, 'PDAFW-0003': 21.75, 'PDIFS-4702': 21.75, 'PDIPS-4002': 21.75,
+    'P1D00-0080': 203.5, 'P1D00-0132': 203.5, 'PDBIX-0001': 76.91,
+    'PLELW-1101': 201.6, 'PLELC-1101': 201.6, 'PLEMW-2101': 125.8, 'PLEMC-3100': 137.3, 'PLEMC-3200': 137.3,
+    'PLEMC-3202': 137.3, 'PLESW-2100': 128.5, 'PLESC-2101': 171, 'PLESC-2201': 171, 'PLCSW-2102': 128.5,
+    'PLSSW-2101': 113.2, 'PLHMW-2102': 125.8, 'PLHMC-3100': 137.3, 'PLHMC-3200': 137.3, 'PLEMW-2122': 232.15,
+    'PLEMW-2120': 231.15, 'PLESW-2121': 234.15, 'PLESW-2120': 233.15, 'PLEWW-2132': 557.1, 'PLEWW-1101': 279.3,
+    'PMGIO-2231': 1.74, 'PMGIO-2452': 1.74, 'PMAIO-4220': 1.74, 'PMAIO-4440': 1.74, 'PMIIX-3100': 150.94,
+    'PACBW-0062': 8.54, 'PACBR-0044': 3.75, 'PACBR-0048': 3.75, 'PBXXR-1904': 39, 'GBXXR-0002': 39,
+    'PBNLR-2002': 3, 'PBNLW-2002': 3, 'PBSLR-2004': 3, 'PBSLW-2004': 3, 'PBMXX-2001': 10,
+    'PVCLR-2000': 3, 'POXXW-0252': 7, 'PEXXW-1250': 7, 'PBMXX-2004': 78.6,
+    'P1M00-0033': 99.3, 'P1M00-0054': 99.3, 'P1M00-0119': 99.3, 'P1M00-0094': 160.5, 'P1M00-0074': 120, 'P1M00-0045': 115.3,
+    'PFPCE-3600': 12686.87, 'PGGNA-1080': 17180, 'PGGLE-1080': 17180, 'PGPBX-1000': 16279.2, 'PFRVE-3020': 5400,
+    'PFAWW-0102': 4870, 'PFAWW-0202': 4870, 'PFAWW-0302': 4870, 'PTGXX-4400': 896,
+    'PPXXX-1201': 828, 'PPXXX-1203': 828, 'PPXXX-1206': 828, 'PPBXX-1150': 579.6, 'PPBMX-1150': 579.6,
+    'PPXXX-1150': 579.6, 'PPXXB-0050': 579.6, 'PPRXX-0050': 768, 'PPCXX-0050': 768,
+    'PYAWX-1000': 1863, 'PYFHX-1000': 1800, 'PYMXW-1001': 270.68, 'PWAXX-3000': 180, 'PTIRX-3500': 154.45,
+    'PFDDS-1111': 29955, 'PBVLR-5000': 29.9, 'PMGIO-3110': 85.1, 'PAAVF-0040': 208.2, 'PVRDX-0000': 277,
+    'PFGNE-3041': 17180, 'PFPPE-2020': 5180, 'PFPVE-3051': 5180
+  };
   const LS_PREFIX = 'pms_bp_v1_';
   const LS_ACTIVE_TEAM = 'pms_bp_active_team_v1';
   const LS_PREFS_KEY = 'pms_bp_view_prefs_v1';
+  const LS_SUB_VIEW = 'pms_bp_sub_view_v1';
+  const LS_VERSION = 'pms_bp_version_v1';
 
   let bpState = {
     year: String(new Date().getFullYear()),
+    version: (() => {
+      try {
+        const v = localStorage.getItem(LS_VERSION);
+        return v === 'h2' ? 'h2' : 'h1';
+      } catch (e) { return 'h1'; }
+    })(),
+    subView: (() => {
+      try {
+        const s = localStorage.getItem(LS_SUB_VIEW);
+        return (s && ['volume', 'report', 'workforce'].includes(s)) ? s : 'volume';
+      } catch (e) { return 'volume'; }
+    })(),
     selectedMonths: new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     teamTab: (() => {
       try {
@@ -76,7 +135,8 @@
         special: {},
         vina: {},
         prod: {},
-        prices: {}
+        prices: {},
+        st: {}
       };
     }
     return bpState.dataByYear[y];
@@ -210,11 +270,41 @@
     return dept.includes('생산') || dept.includes('관리');
   }
 
+  function getDataKey(year, version) {
+    const baseY = String(year || bpState.year).replace(/_h2$/, '');
+    const ver = version || bpState.version || 'h1';
+    return ver === 'h2' ? `${baseY}_h2` : baseY;
+  }
+
   function getUnitPrice(year, code, item) {
-    const bucket = ensureYearBucket(year);
+    const baseY = String(year || bpState.year).replace(/_h2$/, '');
+    const bucket = ensureYearBucket(baseY);
     const p = bucket.prices[code];
     if (p !== undefined && p !== null && p !== '') return safeInt(p);
-    return safeInt(item?.unitPrice ?? item?.price ?? 0);
+    const mPrice = safeInt(item?.unitPrice ?? item?.price ?? 0);
+    if (mPrice > 0) return mPrice;
+    return safeInt(DEFAULT_BP_PRICE_BY_CODE[code] || 0);
+  }
+
+  function getUnitStSec(year, code) {
+    const cleanCode = String(code || '').trim();
+    if (!cleanCode) return 0;
+    const baseY = String(year || bpState.year).replace(/_h2$/, '');
+    const bucket = ensureYearBucket(baseY);
+    const saved = bucket.st && bucket.st[cleanCode];
+    if (saved !== undefined && saved !== null && saved !== '') {
+      const n = parseFloat(saved);
+      if (Number.isFinite(n) && n >= 0) return n;
+    }
+    if (DEFAULT_BP_ST_BY_CODE[cleanCode] !== undefined) {
+      return DEFAULT_BP_ST_BY_CODE[cleanCode];
+    }
+    const ctx = typeof root.getPmsReportContext === 'function' ? root.getPmsReportContext() : null;
+    const stItem = (ctx?.stConfig?.items || []).find(it => Array.isArray(it?.codes) && it.codes.includes(cleanCode));
+    if (stItem) {
+      return (Number(stItem.stPrep) || 0) + (Number(stItem.stAssembly) || 0) + (Number(stItem.stInspect) || 0) + (Number(stItem.stPack) || 0);
+    }
+    return 0;
   }
 
   function getQty(year, sliceKey, code, monthStr) {
@@ -439,7 +529,7 @@
     const tfoot = document.getElementById('bp-grid-tfoot');
     if (!thead || !tbody) return;
 
-    const year = bpState.year;
+    const year = getDataKey();
     const team = bpState.teamTab;
     const isSummary = team === 'summary';
     const editable = canEditTeam(team);
@@ -454,7 +544,8 @@
 
     const showSpec = !bpState.hideSpec;
     const showPrice = !bpState.hidePrice;
-    const fixedColCount = 3 + (showSpec ? 1 : 0) + (showPrice ? 1 : 0);
+    const showSt = showPrice;
+    const fixedColCount = 3 + (showSpec ? 1 : 0) + (showPrice ? 1 : 0) + (showSt ? 1 : 0);
 
     let topMonthCells = '';
     let subMonthCells = '';
@@ -471,10 +562,10 @@
     });
 
     const totalTopCols = isSummary
-      ? `<th colspan="2" class="bp-th-total">영업 합계</th><th colspan="2" class="bp-th-total-prod">생산 합계</th>`
+      ? `<th colspan="2" class="bp-th-total">영업 합계</th><th colspan="3" class="bp-th-total-prod">생산 합계</th>`
       : `<th colspan="2" class="bp-th-total">팀 합계</th>`;
     const totalSubCols = isSummary
-      ? `<th class="bp-th-total-sub">총수량</th><th class="bp-th-total-sub">총영업금액</th><th class="bp-th-total-sub">총수량</th><th class="bp-th-total-sub">총생산금액</th>`
+      ? `<th class="bp-th-total-sub">총수량</th><th class="bp-th-total-sub">총영업금액</th><th class="bp-th-total-sub">총수량</th><th class="bp-th-total-sub">총생산금액</th><th class="bp-th-total-sub">총공수(h)</th>`
       : `<th class="bp-th-total-sub">총수량</th><th class="bp-th-total-sub">총영업금액</th>`;
 
     const noBtnHtml = `<button type="button" class="bp-no-col-btn" id="btn-bp-fixed-cols-trigger" title="열 숨기기 설정 (클릭 또는 우클릭)"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="2" y1="4" x2="14" y2="4"/><line x1="2" y1="8" x2="14" y2="8"/><line x1="2" y1="12" x2="14" y2="12"/></svg><span>NO</span></button>`;
@@ -486,6 +577,7 @@
         <th rowspan="2" class="bp-sticky-col bp-col-name bp-sticky-last">품명</th>
         ${showSpec ? '<th rowspan="2" class="bp-col-spec">규격</th>' : ''}
         ${showPrice ? '<th rowspan="2" class="bp-col-price">기준단가</th>' : ''}
+        ${showSt ? '<th rowspan="2" class="bp-col-st" title="공수 (ST, 초)">공수</th>' : ''}
         ${totalTopCols}
         ${topMonthCells}
       </tr>
@@ -496,7 +588,7 @@
     `;
 
     if (items.length === 0) {
-      const colSpan = fixedColCount + (isSummary ? 4 + months.length * 4 : 2 + months.length * 2);
+      const colSpan = fixedColCount + (isSummary ? 5 + months.length * 4 : 2 + months.length * 2);
       tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:32px; color:#94a3b8;">표시할 품목이 없습니다.</td></tr>`;
       if (tfoot) tfoot.innerHTML = '';
       return;
@@ -507,6 +599,7 @@
       salesAmt: 0,
       prodQty: 0,
       prodAmt: 0,
+      prodHours: 0,
       mSalesQty: new Array(12).fill(0),
       mSalesAmt: new Array(12).fill(0),
       mProdQty: new Array(12).fill(0),
@@ -521,6 +614,7 @@
       const spec = String(it.spec || '').trim();
       const group = getItemGroup(it);
       const unitPrice = getUnitPrice(year, code, it);
+      const unitStSec = getUnitStSec(year, code);
 
       let rowSalesQty = 0;
       let rowSalesAmt = 0;
@@ -569,10 +663,12 @@
         }
       });
 
+      const rowProdHours = (rowProdQty * unitStSec) / 3600;
       grand.salesQty += rowSalesQty;
       grand.salesAmt += rowSalesAmt;
       grand.prodQty += rowProdQty;
       grand.prodAmt += rowProdAmt;
+      grand.prodHours += rowProdHours;
 
       const rowTotCols = isSummary
         ? `
@@ -580,6 +676,7 @@
           <td class="num-cell bp-tot-cell" data-row-tot-amt="sales__${esc(code)}">${fmtNum(rowSalesAmt)}</td>
           <td class="num-cell bp-tot-cell" data-row-tot-qty="prod__${esc(code)}">${fmtNum(rowProdQty)}</td>
           <td class="num-cell bp-tot-cell" data-row-tot-amt="prod__${esc(code)}">${fmtNum(rowProdAmt)}</td>
+          <td class="num-cell bp-tot-cell" data-row-tot-hours="prod__${esc(code)}">${rowProdHours > 0 ? rowProdHours.toFixed(1) : '-'}</td>
         `
         : `
           <td class="num-cell bp-tot-cell" data-row-tot-qty="${esc(team)}__${esc(code)}">${fmtNum(rowSalesQty)}</td>
@@ -594,11 +691,12 @@
           <td class="bp-sticky-col bp-col-name bp-sticky-last" title="${esc(name)}">${esc(name)}</td>
           ${showSpec ? `<td class="bp-col-spec" title="${esc(spec)}">${esc(spec || '-')}</td>` : ''}
           ${showPrice ? `<td class="bp-col-price num-cell">${fmtNum(unitPrice)}</td>` : ''}
+          ${showSt ? `<td class="bp-col-st num-cell">${unitStSec > 0 ? unitStSec : '-'}</td>` : ''}
           ${rowTotCols}
           ${monthTds}
         </tr>
       `;
-      return { code, group, rowSalesQty, rowSalesAmt, rowProdQty, rowProdAmt, renderHtml, it, unitPrice };
+      return { code, group, rowSalesQty, rowSalesAmt, rowProdQty, rowProdAmt, rowProdHours, renderHtml, it, unitPrice };
     };
 
     const renderSummaryRow = (cls, noHtml, codeHtml, nameHtml, acc, extraAttrs = '') => {
@@ -625,6 +723,7 @@
           <td class="num-cell">${fmtNum(acc.salesAmt)}</td>
           <td class="num-cell">${fmtNum(acc.prodQty)}</td>
           <td class="num-cell">${fmtNum(acc.prodAmt)}</td>
+          <td class="num-cell">${acc.prodHours > 0 ? acc.prodHours.toFixed(1) : '-'}</td>
         `
         : `
           <td class="num-cell">${fmtNum(acc.salesQty)}</td>
@@ -637,6 +736,7 @@
           <td class="bp-sticky-col bp-col-name bp-sticky-last">${nameHtml}</td>
           ${showSpec ? '<td class="bp-col-spec">-</td>' : ''}
           ${showPrice ? '<td class="bp-col-price num-cell">-</td>' : ''}
+          ${showSt ? '<td class="bp-col-st num-cell">-</td>' : ''}
           ${totCols}
           ${mTds}
         </tr>
@@ -658,6 +758,7 @@
         g.acc.salesAmt += r.rowSalesAmt;
         g.acc.prodQty += r.rowProdQty;
         g.acc.prodAmt += r.rowProdAmt;
+        g.acc.prodHours += r.rowProdHours;
         months.forEach(m => {
           const mStr = String(m).padStart(2, '0');
           const mIdx = m - 1;
@@ -700,7 +801,7 @@
   }
 
   function updateRowComputedCells(code, sliceKey, monthStr) {
-    const year = bpState.year;
+    const year = getDataKey();
     const months = getSortedSelectedMonths();
     const item = getMasterItems().find(it => String(it.code).trim() === code);
     const unitPrice = getUnitPrice(year, code, item);
@@ -719,6 +820,14 @@
     const totAmtCell = document.querySelector(`[data-row-tot-amt="${sliceKey}__${code}"]`);
     if (totQtyCell) totQtyCell.textContent = fmtNum(totQty);
     if (totAmtCell) totAmtCell.textContent = fmtNum(totAmt);
+    if (sliceKey === 'prod') {
+      const totHoursCell = document.querySelector(`[data-row-tot-hours="prod__${code}"]`);
+      if (totHoursCell) {
+        const unitStSec = getUnitStSec(year, code);
+        const hours = (totQty * unitStSec) / 3600;
+        totHoursCell.textContent = hours > 0 ? hours.toFixed(1) : '-';
+      }
+    }
   }
 
   function renderPriceModal() {
@@ -734,12 +843,14 @@
     tbody.innerHTML = items.map(it => {
       const code = String(it.code).trim();
       const price = getUnitPrice(year, code, it);
+      const stSec = getUnitStSec(year, code);
       return `
         <tr>
           <td><code>${esc(code)}</code></td>
           <td>${esc(getItemName(it))}</td>
           <td style="font-size:11.5px; color:#64748b;">${esc(it.spec || '-')}</td>
           <td><input type="text" inputmode="numeric" class="form-input form-input-sm bp-price-inp" data-code="${esc(code)}" value="${price === 0 ? '' : fmtNum(price)}" placeholder="0" style="text-align:right;"></td>
+          <td><input type="text" inputmode="decimal" class="form-input form-input-sm bp-st-inp" data-code="${esc(code)}" value="${stSec > 0 ? stSec : ''}" placeholder="0" style="text-align:right;"></td>
         </tr>
       `;
     }).join('');
@@ -760,16 +871,17 @@
     overlay.setAttribute('aria-hidden', 'true');
   }
 
-  function exportExcel() {
-    const year = bpState.year;
+  async function exportExcel() {
+    const year = getDataKey();
+    const displayYear = bpState.year;
     const team = bpState.teamTab;
     const isSummary = team === 'summary';
     const months = getSortedSelectedMonths();
     const items = getFilteredItems();
 
-    const headers = ['품목코드', '품명', '규격', '기준단가'];
+    const headers = ['품목코드', '품명', '규격', '기준단가', '공수'];
     if (isSummary) {
-      headers.push('영업 총수량', '영업 총금액', '생산 총수량', '생산 총금액');
+      headers.push('영업 총수량', '영업 총금액', '생산 총수량', '생산 총금액', '생산 총공수(h)');
       months.forEach(m => headers.push(`${m}월 영업수량`, `${m}월 영업금액`, `${m}월 생산수량`, `${m}월 생산금액`));
     } else {
       const tLabel = TEAM_DEFS.find(t => t.key === team)?.label || team;
@@ -777,10 +889,12 @@
       months.forEach(m => headers.push(`${m}월 ${tLabel}수량`, `${m}월 영업금액`));
     }
 
+    const colTotals = new Array(headers.length).fill(0);
     const rows = items.map(it => {
       const code = String(it.code).trim();
       const unitPrice = getUnitPrice(year, code, it);
-      const row = [code, getItemName(it), it.spec || '', unitPrice];
+      const unitStSec = getUnitStSec(year, code);
+      const row = [code, getItemName(it), it.spec || '', unitPrice, unitStSec];
       let sTotQ = 0, sTotA = 0, pTotQ = 0, pTotA = 0;
       const mVals = [];
       months.forEach(m => {
@@ -797,18 +911,171 @@
           mVals.push(sq, sa);
         }
       });
-      if (isSummary) row.push(sTotQ, sTotA, pTotQ, pTotA, ...mVals);
-      else row.push(sTotQ, sTotA, ...mVals);
+      if (isSummary) {
+        const pTotH = Math.round(((pTotQ * unitStSec) / 3600) * 10) / 10;
+        row.push(sTotQ, sTotA, pTotQ, pTotA, pTotH, ...mVals);
+      } else {
+        row.push(sTotQ, sTotA, ...mVals);
+      }
+
+      for (let i = 5; i < row.length; i++) {
+        colTotals[i] += Number(row[i]) || 0;
+      }
       return row;
     });
+    if (isSummary && colTotals.length > 9) {
+      colTotals[9] = Math.round(colTotals[9] * 10) / 10;
+    }
 
     const teamName = isSummary ? '전체취합' : (TEAM_DEFS.find(t => t.key === team)?.label || team);
+    const verLabel = bpState.version === 'h2' ? '2차(하반기)' : '1차(상반기)';
+
+    if (root.ExcelJS && typeof root.ExcelJS.Workbook === 'function') {
+      try {
+        const wb = new root.ExcelJS.Workbook();
+        const ws = wb.addWorksheet(teamName, {
+          views: [{ state: 'frozen', xSplit: 5, ySplit: 3 }],
+          pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+        });
+
+        const totalCols = headers.length;
+        ws.mergeCells(1, 1, 1, totalCols);
+        const titleCell = ws.getCell(1, 1);
+        titleCell.value = `${displayYear}년 사업물량 집계 (${verLabel} · ${teamName})`;
+        titleCell.font = { name: '맑은 고딕', size: 14, bold: true, color: { argb: 'FF0F172A' } };
+        titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        ws.getRow(1).height = 28;
+
+        ws.mergeCells(2, 1, 2, totalCols);
+        const metaCell = ws.getCell(2, 1);
+        metaCell.value = `출력일자: ${new Date().toISOString().slice(0, 10)}   |   총 ${rows.length}개 품목`;
+        metaCell.font = { name: '맑은 고딕', size: 9.5, color: { argb: 'FF475569' } };
+        metaCell.alignment = { horizontal: 'right', vertical: 'middle' };
+        ws.getRow(2).height = 19;
+
+        const hRow = ws.getRow(3);
+        hRow.values = headers;
+        hRow.height = 26;
+        hRow.eachCell({ includeEmpty: true }, (cell, cIdx) => {
+          const isSumCol = isSummary ? (cIdx >= 6 && cIdx <= 10) : (cIdx >= 6 && cIdx <= 7);
+          cell.font = { name: '맑은 고딕', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isSumCol ? 'FFDBEAFE' : 'FFE2E8F0' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+          cell.border = {
+            top: { style: 'thin', color: { argb: 'FF94A3B8' } },
+            bottom: { style: 'medium', color: { argb: 'FF64748B' } },
+            left: { style: 'thin', color: { argb: 'FF94A3B8' } },
+            right: { style: 'thin', color: { argb: 'FF94A3B8' } }
+          };
+        });
+
+        rows.forEach((rVals, rIdx) => {
+          const er = ws.getRow(4 + rIdx);
+          er.values = rVals;
+          er.height = 21;
+          const isEven = rIdx % 2 === 1;
+          er.eachCell({ includeEmpty: true }, (cell, cIdx) => {
+            const isNum = cIdx >= 4;
+            cell.font = { name: '맑은 고딕', size: 9, bold: cIdx >= 6 && (isSummary ? cIdx <= 10 : cIdx <= 7) };
+            cell.alignment = {
+              horizontal: cIdx === 1 ? 'center' : (isNum ? 'right' : 'left'),
+              vertical: 'middle'
+            };
+            if (isNum && typeof cell.value === 'number') {
+              if (cIdx === 5) cell.numFmt = '#,##0.##';
+              else cell.numFmt = (isSummary && cIdx === 10) ? '#,##0.0' : '#,##0';
+            }
+            if (isEven) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+            }
+            cell.border = {
+              top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+              bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+              left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+              right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+            };
+          });
+        });
+
+        const sumRow = ws.getRow(4 + rows.length);
+        const sumVals = ['합계', `${rows.length}건`, '', '', ''];
+        for (let i = 5; i < headers.length; i++) sumVals.push(colTotals[i]);
+        sumRow.values = sumVals;
+        sumRow.height = 23;
+        sumRow.eachCell({ includeEmpty: true }, (cell, cIdx) => {
+          cell.font = { name: '맑은 고딕', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+          cell.alignment = { horizontal: cIdx <= 2 ? 'center' : 'right', vertical: 'middle' };
+          if (cIdx >= 6 && typeof cell.value === 'number') {
+            cell.numFmt = (isSummary && cIdx === 10) ? '#,##0.0' : '#,##0';
+          }
+          cell.border = {
+            top: { style: 'medium', color: { argb: 'FF64748B' } },
+            bottom: { style: 'thin', color: { argb: 'FF64748B' } },
+            left: { style: 'thin', color: { argb: 'FF94A3B8' } },
+            right: { style: 'thin', color: { argb: 'FF94A3B8' } }
+          };
+        });
+
+        ws.columns.forEach((col, idx) => {
+          if (idx === 0) col.width = 13;
+          else if (idx === 1) col.width = 28;
+          else if (idx === 2) col.width = 16;
+          else if (idx === 3) col.width = 12;
+          else if (idx === 4) col.width = 11;
+          else {
+            const h = String(headers[idx] || '');
+            col.width = h.includes('금액') ? 16 : 13;
+          }
+        });
+
+        const buf = await wb.xlsx.writeBuffer();
+        const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `사업계획_${displayYear}년_${verLabel}_${teamName}.xlsx`;
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+        return;
+      } catch (err) {
+        console.error('사업계획 ExcelJS 생성 오류:', err);
+      }
+    }
+
     if (root.XLSXEngine && typeof root.XLSXEngine.exportMultiSheetWorkbook === 'function') {
-      root.XLSXEngine.exportMultiSheetWorkbook([{ name: teamName, headers, rows }], `사업계획_${year}년_${teamName}.xls`);
+      root.XLSXEngine.exportMultiSheetWorkbook([{ name: teamName, headers, rows }], `사업계획_${displayYear}년_${verLabel}_${teamName}.xls`);
+    }
+  }
+
+  function applySubViewVisibility() {
+    const sv = bpState.subView || 'volume';
+    const views = {
+      volume: document.getElementById('bp-view-volume'),
+      report: document.getElementById('bp-view-report'),
+      workforce: document.getElementById('bp-view-workforce')
+    };
+    Object.entries(views).forEach(([k, el]) => {
+      if (el) el.style.display = (k === sv) ? 'flex' : 'none';
+    });
+    const verSel = document.getElementById('bp-version-select');
+    if (verSel) verSel.value = bpState.version || 'h1';
+    const copyH2Btn = document.getElementById('btn-bp-copy-h1-to-h2');
+    if (copyH2Btn) {
+      copyH2Btn.style.display = (bpState.version === 'h2' && hasBizPlanEditPermission(getCurrentUser())) ? 'inline-flex' : 'none';
     }
   }
 
   function renderAll() {
+    applySubViewVisibility();
+    if (bpState.subView === 'report' && root.BizPlanReportsModule && typeof root.BizPlanReportsModule.renderReport === 'function') {
+      root.BizPlanReportsModule.renderReport();
+      return;
+    }
+    if (bpState.subView === 'workforce' && root.BizPlanReportsModule && typeof root.BizPlanReportsModule.renderWorkforce === 'function') {
+      root.BizPlanReportsModule.renderWorkforce();
+      return;
+    }
     syncToolbarOptions();
     renderGrid();
   }
@@ -817,12 +1084,36 @@
     if (bpState.initialized) return;
     bpState.initialized = true;
     loadLocalYear(bpState.year);
+    if (bpState.version === 'h2') loadLocalYear(getDataKey());
     loadViewPrefs();
 
     document.getElementById('bp-year-select')?.addEventListener('change', async (e) => {
       bpState.year = e.target.value;
       await loadYearFromDb(bpState.year);
+      if (bpState.version === 'h2') await loadYearFromDb(getDataKey());
       renderAll();
+    });
+
+    document.getElementById('bp-version-select')?.addEventListener('change', async (e) => {
+      bpState.version = e.target.value === 'h2' ? 'h2' : 'h1';
+      try { localStorage.setItem(LS_VERSION, bpState.version); } catch (err) { /* ignore */ }
+      await loadYearFromDb(getDataKey());
+      renderAll();
+    });
+
+    document.getElementById('btn-bp-copy-h1-to-h2')?.addEventListener('click', async () => {
+      if (bpState.version !== 'h2' || !hasBizPlanEditPermission(getCurrentUser())) return;
+      if (!confirm(`${bpState.year}년 1차(상반기) 사업계획 수량을 현재 2차(하반기)로 복사하시겠습니까?`)) return;
+      await loadYearFromDb(bpState.year);
+      const h1Bucket = ensureYearBucket(bpState.year);
+      const h2Key = getDataKey(bpState.year, 'h2');
+      const h2Bucket = ensureYearBucket(h2Key);
+      [...TEAM_KEYS, 'prod'].forEach(sk => {
+        h2Bucket[sk] = JSON.parse(JSON.stringify(h1Bucket[sk] || {}));
+        saveLocalSlice(h2Key, sk);
+      });
+      renderAll();
+      if (typeof root.showToast === 'function') root.showToast('1차(상반기) 수량이 2차(하반기)로 복사되었습니다. 저장 버튼을 눌러 DB에 반영하세요.');
     });
 
     // 기간 드롭다운 (생산계획과 동일)
@@ -1154,7 +1445,7 @@
             const qInp = tr.cells[c]?.querySelector('.bp-qty-input');
             if (!qInp) continue;
             const { slice, code, month } = qInp.dataset;
-            setQty(bpState.year, slice, code, month, '');
+            setQty(getDataKey(), slice, code, month, '');
             cleared++;
           }
         }
@@ -1170,7 +1461,7 @@
       const inp = e.target.closest('.bp-qty-input');
       if (!inp) return;
       const { slice, code, month } = inp.dataset;
-      setQty(bpState.year, slice, code, month, inp.value);
+      setQty(getDataKey(), slice, code, month, inp.value);
       updateRowComputedCells(code, slice, month);
       if (typeof root.markAsDirty === 'function') root.markAsDirty(true);
     });
@@ -1264,7 +1555,7 @@
           const targetInp = rowInps[startColIdx + cOff];
           if (!targetInp) return;
           const { slice, code, month } = targetInp.dataset;
-          setQty(bpState.year, slice, code, month, val);
+          setQty(getDataKey(), slice, code, month, val);
         });
       });
       if (typeof root.markAsDirty === 'function') root.markAsDirty(true);
@@ -1273,8 +1564,9 @@
 
     document.getElementById('btn-bp-copy-sales-to-prod')?.addEventListener('click', () => {
       if (!canEditTeam('summary')) return;
-      if (!confirm(`${bpState.year}년 취합된 영업 수량을 생산 수량 초안으로 복사하시겠습니까? (저장 버튼을 눌러야 DB에 반영됩니다)`)) return;
-      const year = bpState.year;
+      const verLabel = bpState.version === 'h2' ? '2차(하반기)' : '1차(상반기)';
+      if (!confirm(`${bpState.year}년 ${verLabel} 취합된 영업 수량을 생산 수량 초안으로 복사하시겠습니까? (저장 버튼을 눌러야 DB에 반영됩니다)`)) return;
+      const year = getDataKey();
       const months = getSortedSelectedMonths();
       getFilteredItems().forEach(it => {
         const code = String(it.code).trim();
@@ -1291,7 +1583,7 @@
     document.getElementById('btn-bp-save-db')?.addEventListener('click', async () => {
       const sliceKey = bpState.teamTab === 'summary' ? 'prod' : bpState.teamTab;
       if (!canEditTeam(bpState.teamTab)) return;
-      const runSave = () => saveSliceToDb(bpState.year, sliceKey, false);
+      const runSave = () => saveSliceToDb(getDataKey(), sliceKey, false);
       if (typeof root.withButtonLoading === 'function') {
         await root.withButtonLoading('btn-bp-save-db', '저장 중...', runSave);
       } else {
@@ -1307,6 +1599,7 @@
     document.getElementById('bp-price-search')?.addEventListener('input', renderPriceModal);
     document.getElementById('btn-save-bp-price')?.addEventListener('click', async () => {
       const bucket = ensureYearBucket(bpState.year);
+      if (!bucket.st || typeof bucket.st !== 'object') bucket.st = {};
       document.querySelectorAll('#bp-price-tbody .bp-price-inp').forEach(inp => {
         const code = inp.dataset.code;
         const val = safeInt(inp.value);
@@ -1315,21 +1608,83 @@
           else delete bucket.prices[code];
         }
       });
+      document.querySelectorAll('#bp-price-tbody .bp-st-inp').forEach(inp => {
+        const code = inp.dataset.code;
+        const raw = String(inp.value || '').replace(/,/g, '').trim();
+        const val = parseFloat(raw);
+        if (code) {
+          if (Number.isFinite(val) && val > 0) bucket.st[code] = val;
+          else delete bucket.st[code];
+        }
+      });
       closePriceModal();
       await saveSliceToDb(bpState.year, 'prices', false);
+      await saveSliceToDb(bpState.year, 'st', true);
       renderGrid();
     });
+  }
+
+  function getYearProdItemsBreakdown(year, version = 'h1') {
+    const dk = getDataKey(year, version);
+    loadLocalYear(dk);
+    const items = getMasterItems();
+    const result = [];
+    items.forEach(it => {
+      const code = String(it.code || '').trim();
+      if (!code) return;
+      const price = getUnitPrice(year, code, it);
+      const line = getItemProcGroup(it);
+      const group = getItemGroup(it);
+      const byMonth = [];
+      let totQty = 0;
+      let totAmt = 0;
+      for (let m = 1; m <= 12; m++) {
+        const mStr = String(m).padStart(2, '0');
+        let q = getQty(dk, 'prod', code, mStr);
+        if (q === 0) q = getAggregatedSalesQty(dk, code, mStr);
+        const amt = q * price;
+        byMonth.push({ qty: q, amt });
+        totQty += q;
+        totAmt += amt;
+      }
+      if (totQty > 0) {
+        result.push({ code, name: getItemName(it), line, group, price, byMonth, totQty, totAmt });
+      }
+    });
+    return result;
   }
 
   root.BizPlanModule = {
     onActivate() {
       initEvents();
       loadYearFromDb(bpState.year);
+      if (bpState.version === 'h2') loadYearFromDb(getDataKey());
       renderAll();
     },
     loadFromDb() {
-      return loadYearFromDb(bpState.year, true);
+      return loadYearFromDb(getDataKey(), true);
     },
+    loadVersionFromDb(year, version = 'h1', force = false) {
+      return loadYearFromDb(getDataKey(year, version), force);
+    },
+    getSubView() {
+      return bpState.subView || 'volume';
+    },
+    setSubView(sv, opts = {}) {
+      const valid = ['volume', 'report', 'workforce'].includes(sv) ? sv : 'volume';
+      bpState.subView = valid;
+      try { localStorage.setItem(LS_SUB_VIEW, valid); } catch (e) { /* ignore */ }
+      if (!opts.skipRender) renderAll();
+      else applySubViewVisibility();
+    },
+    getCurrentYear() {
+      return bpState.year;
+    },
+    getVersion() {
+      return bpState.version || 'h1';
+    },
+    getUnitStSec,
+    getYearProdItemsBreakdown,
     renderAll
   };
 })(window);
