@@ -5055,6 +5055,11 @@
           ? window.BizPlanModule.getSubView()
           : (localStorage.getItem('pms_bp_sub_view_v1') || 'volume');
       }
+      if (tabId === 'tab-logistics') {
+        return (window.LogisticsModule && typeof window.LogisticsModule.getSubView === 'function')
+          ? window.LogisticsModule.getSubView()
+          : (localStorage.getItem('pms_logistics_subtab_v1') || 'inbound');
+      }
       if (tabId === 'tab-biz-plan') {
         const validSub = ['volume', 'report', 'workforce'].includes(subMode) ? subMode : 'volume';
         const defaultLabel = validSub === 'report' ? '경영보고자료' : (validSub === 'workforce' ? '공수·인원 집계' : '사업물량 집계');
@@ -5106,6 +5111,20 @@
         if (chip) chip.textContent = item?.getAttribute('data-line-name') || defaultLabel;
         if (window.BizPlanModule && typeof window.BizPlanModule.setSubView === 'function') {
           window.BizPlanModule.setSubView(validSub, { skipRender: true });
+        }
+      } else if (tabId === 'tab-logistics') {
+        const validSub = ['inbound', 'rackmap', 'outbound'].includes(subMode) ? subMode : 'inbound';
+        const defaultLabel = validSub === 'rackmap' ? '물품적치현황' : (validSub === 'outbound' ? '출고이력관리' : '입고대기현황');
+        const item = document.querySelector(`.nav-dropdown-item[data-parent-tab="tab-logistics"][data-lg-sub="${validSub}"]`);
+        const menu = item?.closest('.nav-dropdown-menu');
+        if (menu) {
+          menu.querySelectorAll('.nav-dropdown-item').forEach(el => el.classList.remove('active'));
+          item.classList.add('active');
+        }
+        const chip = document.getElementById('chip-lg-mode');
+        if (chip) chip.textContent = item?.getAttribute('data-line-name') || defaultLabel;
+        if (window.LogisticsModule && typeof window.LogisticsModule.setSubView === 'function') {
+          window.LogisticsModule.setSubView(validSub, { skipRender: true });
         }
       } else if (tabId === 'tab-inspection') {
         const validLine = ['감지기반', '유도등반', '수신기반'].includes(subMode) ? subMode : '감지기반';
@@ -5295,6 +5314,10 @@
         } else if (tabId === 'tab-ncr-ledger') {
           if (window.NcrLedgerModule && typeof window.NcrLedgerModule.onActivate === 'function') {
             window.NcrLedgerModule.onActivate();
+          }
+        } else if (tabId === 'tab-logistics') {
+          if (window.LogisticsModule && typeof window.LogisticsModule.onActivate === 'function') {
+            window.LogisticsModule.onActivate();
           }
         } else if (tabId === 'tab-settings') {
           if (typeof window.renderSettingsAccountPane === 'function') window.renderSettingsAccountPane();
@@ -5530,6 +5553,13 @@
           if (chip) chip.textContent = lineName || '사업물량 집계';
           if (window.BizPlanModule && typeof window.BizPlanModule.setSubView === 'function') {
             window.BizPlanModule.setSubView(bpSub, { skipRender: true });
+          }
+        } else if (parentTabId === 'tab-logistics') {
+          const lgSub = item.getAttribute('data-lg-sub') || 'inbound';
+          const chip = document.getElementById('chip-lg-mode');
+          if (chip) chip.textContent = lineName || (lgSub === 'rackmap' ? '물품적치현황' : (lgSub === 'outbound' ? '출고이력관리' : '입고대기현황'));
+          if (window.LogisticsModule && typeof window.LogisticsModule.setSubView === 'function') {
+            window.LogisticsModule.setSubView(lgSub, { skipRender: true });
           }
         } else if (parentTabId === 'tab-attendance') {
           state.calendarMode = lineKey === 'schedule' ? 'schedule' : 'attendance';
@@ -31460,7 +31490,7 @@
   // 15. 로그인 · 회원가입 승인 · 임시비밀번호 · 권한 관리 모듈
   // =========================================================================
   const AUTH_PERM_KEYS = [
-    'bizPlan', 'plan', 'receiverPlan', 'cert', 'inspection', 'production', 'workhours', 'attendance', 'quality', 'docManage', 'settings'
+    'bizPlan', 'plan', 'receiverPlan', 'cert', 'inspection', 'production', 'workhours', 'attendance', 'quality', 'docManage', 'logistics', 'settings'
   ];
 
   const DEFAULT_AUTH_DEPTS = ['감지기반', '유도등반', '수신기반', '생산관리', '품질', '제조기술', '기타'];
@@ -31470,35 +31500,35 @@
       label: '관리자', desc: '전체 메뉴 수정 및 가입·비밀번호 승인', short: 'A', cls: 'role-master', canApprove: true,
       permissions: {
         bizPlan: 'edit', plan: 'edit', receiverPlan: 'edit', cert: 'edit', inspection: 'edit',
-        production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', docManage: 'edit', settings: 'edit'
+        production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', docManage: 'edit', logistics: 'edit', settings: 'edit'
       }
     },
     manager: {
       label: '생산/팀장', desc: '생산·일정·품질 전체 관리 및 설정 조회', short: 'M', cls: 'role-manager', canApprove: false,
       permissions: {
         bizPlan: 'edit', plan: 'edit', receiverPlan: 'edit', cert: 'edit', inspection: 'edit',
-        production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', docManage: 'edit', settings: 'view'
+        production: 'edit', workhours: 'edit', attendance: 'edit', quality: 'edit', docManage: 'edit', logistics: 'edit', settings: 'view'
       }
     },
     leader: {
       label: '현장반장', desc: '생산일보 입력 및 계획·일정·품질 조회', short: 'L', cls: 'role-leader', canApprove: false,
       permissions: {
         bizPlan: 'view', plan: 'view', receiverPlan: 'view', cert: 'none', inspection: 'view',
-        production: 'edit', workhours: 'none', attendance: 'view', quality: 'view', docManage: 'view', settings: 'none'
+        production: 'edit', workhours: 'none', attendance: 'view', quality: 'view', docManage: 'view', logistics: 'view', settings: 'none'
       }
     },
     qa: {
       label: '품질/검정', desc: '검정현황·품질검사 입력 및 계획 조회', short: 'Q', cls: 'role-qa', canApprove: false,
       permissions: {
         bizPlan: 'view', plan: 'view', receiverPlan: 'view', cert: 'edit', inspection: 'view',
-        production: 'none', workhours: 'none', attendance: 'view', quality: 'edit', docManage: 'edit', settings: 'none'
+        production: 'none', workhours: 'none', attendance: 'view', quality: 'edit', docManage: 'edit', logistics: 'view', settings: 'none'
       }
     },
     viewer: {
       label: '조회전용', desc: '설정 제외 전체 화면 조회만 가능', short: 'V', cls: 'role-viewer', canApprove: false,
       permissions: {
         bizPlan: 'view', plan: 'view', receiverPlan: 'view', cert: 'view', inspection: 'view',
-        production: 'view', workhours: 'view', attendance: 'view', quality: 'view', docManage: 'view', settings: 'none'
+        production: 'view', workhours: 'view', attendance: 'view', quality: 'view', docManage: 'view', logistics: 'view', settings: 'none'
       }
     }
   };
@@ -31743,6 +31773,7 @@
         attendance: 'view',
         quality: 'view',
         docManage: 'view',
+        logistics: 'view',
         settings: 'none'
       }
     };
@@ -32016,6 +32047,7 @@
       'tab-doc-manage': isAdminRole ? 'edit' : (perms.docManage || 'view'),
       'tab-lot-shipment': isAdminRole ? 'edit' : (perms.docManage || 'view'),
       'tab-ncr-ledger': isAdminRole ? 'edit' : (perms.docManage || 'view'),
+      'tab-logistics': isAdminRole ? 'edit' : (perms.logistics || perms.docManage || 'view'),
       'tab-settings': settingsPerm
     };
 
@@ -32165,6 +32197,7 @@
         { key: 'attendance', label: '근태관리' },
         { key: 'quality', label: '품질관리' },
         { key: 'docManage', label: '문서관리' },
+        { key: 'logistics', label: '물류관리' },
         { key: 'settings', label: '설정' }
       ];
       const lvlLabel = { edit: '수정', view: '조회', none: '숨김' };
@@ -32206,6 +32239,7 @@
     attendance: '근태관리',
     quality: '품질검사',
     docManage: '문서관리',
+    logistics: '물류관리',
     settings: '설정'
   };
 
@@ -32978,6 +33012,14 @@
         viewDesc: '정산·대장·분석 리포트 열람 및 다운로드',
         editDesc: '대장 내역 등록·수정·보정 및 저장'
       },
+      logistics: {
+        title: '물류관리 (입고 · 적치 · 출고)',
+        layout: 'table',
+        summary: '입고대기현황, 2D 창고 평면도(물품적치현황), 출고이력관리를 통합 관리합니다.',
+        features: ['검정완료·수동 입고 인수확인 및 랙 분할 적치', '창고 평면도 랙 배치, 선입선출(FIFO) 검색 및 출고 대기 관리', '현장별 출고 확정 및 출고이력 취소/원복'],
+        viewDesc: '입고·적치 현황, 창고 평면도 및 출고이력 열람',
+        editDesc: '입고확인, 랙 적치/이동, 출고리스트·출고 확정 및 기준 설정'
+      },
       settings: {
         title: '설정',
         layout: 'sidebar_table',
@@ -32999,7 +33041,7 @@
             <span style="font-size:7px; font-weight:800; color:#475569;">MES</span>
           </div>
           <div class="acc-wf-nav-pills">
-            ${['사업', '계획', '검정', '캘린더', '실적', '일보', '품질', '문서'].map(n => `<span class="acc-wf-nav-item ${activeLbl === n ? 'is-active' : ''}">${n}</span>`).join('')}
+            ${['사업', '계획', '검정', '캘린더', '실적', '일보', '품질', '문서', '물류'].map(n => `<span class="acc-wf-nav-item ${activeLbl === n ? 'is-active' : ''}">${n}</span>`).join('')}
           </div>
           <span style="width:12px; height:7px; border-radius:999px; background:#cbd5e1; display:inline-block;"></span>
         </div>
@@ -33109,7 +33151,7 @@
         `;
       }
 
-      const navMap = { bizPlan: '사업', plan: '계획', receiverPlan: '계획', cert: '검정', quality: '품질', docManage: '문서', settings: '' };
+      const navMap = { bizPlan: '사업', plan: '계획', receiverPlan: '계획', cert: '검정', quality: '품질', docManage: '문서', logistics: '물류', settings: '' };
       return `
         <div class="acc-wf-frame">
           ${appBar(navMap[pageKey] || '')}
@@ -33242,6 +33284,7 @@
           { key: 'attendance', label: '근태관리' },
           { key: 'quality', label: '품질검사' },
           { key: 'docManage', label: '문서관리' },
+          { key: 'logistics', label: '물류관리' },
           { key: 'settings', label: '설정' }
         ];
         const lvlLabel = { edit: '수정', view: '조회', none: '숨김' };
@@ -33343,7 +33386,10 @@
     document.getElementById('form-acc-page-perm-req')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const u = state.currentUser;
-      if (!u || u.isGuest) return;
+      if (!u || u.isGuest) {
+        setAuthMsg('acc-page-req-msg', '게스트 계정은 권한 요청을 보낼 수 없습니다.');
+        return;
+      }
       const targetPage = String(document.getElementById('acc-req-page')?.value || '').trim();
       const targetLevel = String(document.getElementById('acc-req-level')?.value || '').trim();
       const reason = String(document.getElementById('acc-req-reason')?.value || '').trim();
@@ -33352,13 +33398,15 @@
         return;
       }
       const admins = (state.authUsers || []).filter(x => x && x.status === 'active' && (x.role === 'admin' || x.canApprove));
-      const toIds = admins.length > 0 ? admins.map(a => String(a.id)).filter(Boolean) : ['ALL'];
+      const toIds = admins.length > 0
+        ? Array.from(new Set(admins.flatMap(a => [a.loginId, a.id]).map(v => String(v || '').trim()).filter(Boolean)))
+        : ['ALL'];
       const toName = admins.length > 0 ? admins.map(a => a.name || a.loginId).join(', ') : '관리자';
       const newReq = {
         id: `ureq_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         type: 'notice',
         status: 'pending',
-        fromId: u.id || u.loginId,
+        fromId: String(u.loginId || u.id || '').trim(),
         fromName: `${u.name || u.loginId} (${u.dept || '-'})`,
         toId: toIds[0] || 'ALL',
         toIds,
@@ -35657,11 +35705,15 @@
       const lsStats = (window.LotShipmentModule && typeof window.LotShipmentModule.getStats === 'function')
         ? window.LotShipmentModule.getStats()
         : { shipCount: 0, prodCount: 0, overrideCount: 0 };
+      const lgStats = (window.LogisticsModule && typeof window.LogisticsModule.getSummaryStats === 'function')
+        ? window.LogisticsModule.getSummaryStats()
+        : { lotCount: 0, manualCount: 0, outboundCount: 0 };
       const masterCount = (state.workers?.length || 0) + (state.commonItems?.length || 0) + (state.etcItems?.length || 0);
 
       const rows = [
         { key: 'cert', name: '검정현황', count: `${certCount}건`, desc: '저장된 검정 내역 (일정완료·품검요청 잠금 포함) 및 작성중 목록' },
         { key: 'quality', name: '품질검사', count: `${qualCount}건`, desc: '품질검사 대기·진행·완료 내역' },
+        { key: 'logistics', name: '물류관리', count: `대기·적치 ${lgStats.lotCount} / 출고 ${lgStats.outboundCount}`, desc: '입고대기·적치재고·수동입고·출고이력 초기화 (기존 검정완료 건 숨김, 랙 배치·기준 유지)' },
         { key: 'lot_shipment', name: '로트출하관리대장', count: `출하 ${lsStats.shipCount} / 실적 ${lsStats.prodCount}`, desc: `ERP 출하이력·LOT생산실적 및 LOT 보정 내역 (${lsStats.overrideCount}건)` },
         { key: 'insp_v2', name: '일정계획', count: `${inspCount}주`, desc: '주차별 생산 일정계획 데이터' },
         { key: 'daily_v2', name: '생산일보', count: `${dailyCount}일`, desc: '일자별 생산일보 실적·작업자·유실공수 데이터' },
@@ -35718,6 +35770,11 @@
         await saveQualityRowsToDb();
         renderQualityTable();
         await appendAdminAuditLog('전체 초기화', '품질검사', `${prevCount}건 초기화`);
+      } else if (modKey === 'logistics') {
+        const res = (window.LogisticsModule && typeof window.LogisticsModule.resetAllData === 'function')
+          ? await window.LogisticsModule.resetAllData()
+          : { prevLots: 0, prevOutbound: 0 };
+        await appendAdminAuditLog('전체 초기화', '물류관리', `입고·적치 ${res.prevLots}건 · 출고이력 ${res.prevOutbound}건 초기화 (기존 검정완료 숨김 처리)`);
       } else if (modKey === 'lot_shipment') {
         const res = (window.LotShipmentModule && typeof window.LotShipmentModule.resetAllData === 'function')
           ? await window.LotShipmentModule.resetAllData()
@@ -37768,7 +37825,9 @@
     stConfig: state.stConfig,
     workers: state.workers || [],
     attendanceHolidays: state.attendanceHolidays || {},
-    certMasterItems: state.certMasterItems || []
+    certMasterItems: state.certMasterItems || [],
+    getDb: () => db,
+    isFirestoreActive: () => isFirestoreActive
   });
   window.computeDashPlanAnalytics = computeDashPlanAnalytics;
 
@@ -41054,6 +41113,19 @@
           : (window.PMS_CERT_DEFAULTS?.DEFAULT_CERT_MASTER_ITEMS || []),
         showToast,
         isGuestReadOnly
+      });
+    }
+    if (window.LogisticsModule && typeof window.LogisticsModule.init === 'function') {
+      window.LogisticsModule.init({
+        getDb: () => db,
+        isFirestoreActive: () => isFirestoreActive,
+        getUser: () => state.currentUser,
+        getCertRows: () => state.certSavedRows || [],
+        getMasterItems: () => (Array.isArray(state.certMasterItems) && state.certMasterItems.length > 0)
+          ? state.certMasterItems
+          : (window.PMS_CERT_DEFAULTS?.DEFAULT_CERT_MASTER_ITEMS || []),
+        showToast,
+        isGuestReadOnly: () => isGuestReadOnly() || Boolean(state.currentUser && state.currentUser.role !== 'admin' && (state.currentUser.permissions?.logistics || state.currentUser.permissions?.docManage || 'view') === 'view')
       });
     }
     initBottomStatusBar();

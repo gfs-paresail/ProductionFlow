@@ -113,6 +113,55 @@
     } catch (e) { /* ignore */ }
   }
 
+  let wfDbLoaded = false;
+  async function loadWfOverridesFromDb() {
+    if (wfDbLoaded) return;
+    const ctx = getCtx();
+    const db = typeof ctx.getDb === 'function' ? ctx.getDb() : null;
+    const active = typeof ctx.isFirestoreActive === 'function' ? ctx.isFirestoreActive() : false;
+    if (!active || !db) return;
+    try {
+      const doc = await db.collection('pms_metadata').doc('bp_workforce_overrides').get();
+      wfDbLoaded = true;
+      if (doc.exists && doc.data()) {
+        const d = doc.data();
+        if (d.overrides && typeof d.overrides === 'object') {
+          wfState.overrides = d.overrides;
+          saveWfOverrides();
+        }
+        if (Number(d.dailyHours) > 0) {
+          wfState.dailyHours = Number(d.dailyHours);
+        }
+      }
+    } catch (e) {
+      console.warn('[BizPlanWorkforce] DB 로드 실패:', e);
+    }
+  }
+
+  async function saveWfOverridesToDb() {
+    saveWfOverrides();
+    const ctx = getCtx();
+    const db = typeof ctx.getDb === 'function' ? ctx.getDb() : null;
+    const active = typeof ctx.isFirestoreActive === 'function' ? ctx.isFirestoreActive() : false;
+    if (!active || !db) {
+      if (typeof root.showToast === 'function') root.showToast('로컬에 저장되었습니다. (DB 미연결)');
+      return false;
+    }
+    try {
+      await db.collection('pms_metadata').doc('bp_workforce_overrides').set({
+        overrides: wfState.overrides || {},
+        dailyHours: Number(wfState.dailyHours) || 8,
+        updatedAt: Date.now()
+      });
+      if (typeof root.showToast === 'function') root.showToast('공수·인원 집계 내역이 DB에 저장되었습니다.');
+      return true;
+    } catch (e) {
+      console.error('[BizPlanWorkforce] DB 저장 실패:', e);
+      if (typeof root.showToast === 'function') root.showToast('DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+      return false;
+    }
+  }
+
   function populateYearSelect(selEl, curYear) {
     if (!selEl) return;
     const baseY = new Date().getFullYear();
@@ -1708,6 +1757,7 @@
 
   async function renderWorkforce() {
     initWorkforceEvents();
+    await loadWfOverridesFromDb();
     const ySel = document.getElementById('bp-wf-year-select');
     populateYearSelect(ySel, wfState.year);
     const vSel = document.getElementById('bp-wf-version-select');
@@ -2893,6 +2943,16 @@
     document.getElementById('btn-bp-wf-export-xlsx')?.addEventListener('click', () => {
       const tbls = Array.from(document.querySelectorAll('#bp-wf-content table'));
       exportHtmlTableToExcel(tbls, `사업계획_공수인원집계_${wfState.year}년.xlsx`, '공수인원집계');
+    });
+
+    document.getElementById('btn-bp-wf-save')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btn-bp-wf-save');
+      if (btn) btn.disabled = true;
+      try {
+        await saveWfOverridesToDb();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
   }
 

@@ -1672,9 +1672,9 @@
       pane.classList.toggle('active', pane.id === `ls-pane-${subtab}`);
     });
     const isCompare = subtab === 'compare';
-    ['ls-compare-year', 'ls-compare-search', 'btn-ls-export-compare'].forEach(id => {
+    ['ls-compare-year-wrap', 'ls-compare-search', 'btn-ls-export-compare'].forEach(id => {
       const el = document.getElementById(id);
-      if (el) el.style.display = isCompare ? '' : 'none';
+      if (el) el.style.display = isCompare ? (id === 'ls-compare-year-wrap' ? 'inline-flex' : '') : 'none';
     });
     if (subtab === 'compare') renderCompareTab();
     else if (subtab === 'edit') renderEditTab();

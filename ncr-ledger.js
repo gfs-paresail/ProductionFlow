@@ -210,7 +210,7 @@
     targetOverall: 0.20,
     targetPba: 1.00,
     kpiPbaSort: 'rate',
-    kpiPbaChartType: 'treemap',
+    kpiPbaChartType: 'stacked',
     kpiView: (() => {
       try {
         const v = localStorage.getItem('pms_ncr_kpi_view_v1');
@@ -1401,7 +1401,7 @@
     const pbaModesWrap = document.getElementById('ncr-kpi-pba-chart-modes');
     if (pbaModesWrap) {
       pbaModesWrap.style.display = activeView === 'pba' ? 'inline-flex' : 'none';
-      const activePbaMode = ncrState.kpiPbaChartType || 'treemap';
+      const activePbaMode = ncrState.kpiPbaChartType === 'bar' ? 'bar' : 'stacked';
       pbaModesWrap.querySelectorAll('.ncr-chart-seg-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.pbaChart === activePbaMode);
       });
@@ -1630,77 +1630,323 @@
         }
       }
     } else {
-      // 'pba' -> Treemap / Bar / Bubble + 모품목·자품목 상세 그리드
-      const pbaMode = ncrState.kpiPbaChartType || 'treemap';
+      // 'pba' -> 세로막대(모품목별 개별 자품목 막대) / 가로막대(모품목별) + 모품목·자품목 상세 그리드
+      const pbaMode = ncrState.kpiPbaChartType === 'bar' ? 'bar' : 'stacked';
       const sortMode = ncrState.kpiPbaSort || 'rate';
-      if (chartBadgeEl) chartBadgeEl.textContent = `목표 ${targetPba.toFixed(2)}% · 클릭 시 대장 필터`;
+      if (chartBadgeEl) chartBadgeEl.textContent = `목표 ${targetPba.toFixed(2)}% · 막대에 마우스를 올리면 상세 품목 표시`;
 
-      const activeBoms = pbaSummary.bomList
+      // 소방전원공급장치 5A, 15A, 20A를 하나의 모품목('소방전원공급장치')으로 통합
+      const mergedBomMap = new Map();
+      pbaSummary.bomList
         .filter(b => b.fail > 0 || b.inp > 0)
-        .sort((a, b) => b.fail - a.fail || b.rate - a.rate);
-
-      const allChildren = [];
-      activeBoms.forEach(b => {
-        b.children.forEach(ch => {
-          if (ch.fail > 0 || ch.inp > 0) allChildren.push(ch);
-        });
-      });
-      allChildren.sort((a, b) => sortMode === 'qty'
-        ? (b.fail - a.fail || b.rate - a.rate)
-        : (b.rate - a.rate || b.fail - a.fail));
-
-      if (pbaMode === 'treemap') {
-        if (canvasWrap) canvasWrap.style.display = 'none';
-        if (treemapWrap) treemapWrap.style.display = 'block';
-        if (treemapWrap) {
-          const bomsWithFail = activeBoms.filter(b => b.fail > 0);
-          if (bomsWithFail.length === 0) {
-            treemapWrap.innerHTML = '<div style="text-align:center; padding:60px 20px; color:#94a3b8; font-size:13px;">집계된 PBA 불량 데이터가 없습니다.</div>';
-          } else {
-            treemapWrap.innerHTML = `<div class="ncr-treemap-grid">${bomsWithFail.map(b => {
-              const failChildren = b.children
-                .filter(ch => ch.fail > 0)
-                .sort((a, c) => c.fail - a.fail || c.rate - a.rate);
-              const tilesHtml = failChildren.map(ch => {
-                const lvl = (targetPba > 0 && ch.rate > targetPba) ? 'is-danger' : (targetPba > 0 && ch.rate > targetPba * 0.5 ? 'is-warn' : 'is-normal');
-                const weight = Math.max(1, ch.fail);
-                return `
-                  <button type="button" class="ncr-treemap-tile ${lvl}" style="flex-grow:${weight}; flex-basis:${Math.min(130, 62 + weight * 6)}px;" data-pba-code="${esc(ch.pbaCode)}" title="${esc(b.name)} | ${esc(ch.pbaCode)} ${esc(ch.pbaName || '')}&#10;FAIL ${ch.fail}개 / INPUT ${ch.inp.toLocaleString()}개 (F/R ${ch.rate.toFixed(2)}%)&#10;주요 유형: ${esc(ch.topType)} · 대표 원인: ${esc(ch.topCause)}">
-                    <span class="ncr-tm-top"><span class="ncr-tm-code">${esc(ch.pbaCode)}</span><span class="ncr-tm-stat">${ch.fail}개(${ch.rate.toFixed(1)}%)</span></span>
-                    <span class="ncr-tm-name">${esc(ch.pbaName || ch.pbaSpec || '')}</span>
-                  </button>
-                `;
-              }).join('');
-              const grpWeight = Math.max(1, b.fail);
-              return `
-                <div class="ncr-treemap-group" style="flex-grow:${grpWeight}; flex-basis:${Math.min(260, 145 + grpWeight * 6)}px;">
-                  <div class="ncr-treemap-group-head">
-                    <strong>${esc(b.name)}</strong>
-                    <span>${b.fail}개 (${b.rate.toFixed(2)}%)</span>
-                  </div>
-                  <div class="ncr-treemap-tiles">${tilesHtml}</div>
-                </div>
-              `;
-            }).join('')}</div>`;
+        .forEach(b => {
+          const isPowerSupply = String(b.name || '').includes('소방전원공급장치');
+          const key = isPowerSupply ? '소방전원공급장치' : b.name;
+          if (!mergedBomMap.has(key)) {
+            mergedBomMap.set(key, {
+              name: key,
+              fail: 0,
+              inp: 0,
+              rate: 0,
+              childrenMap: new Map()
+            });
           }
-        }
-      } else if (pbaMode === 'bar') {
-        if (canvasWrap) canvasWrap.style.display = 'block';
+          const grp = mergedBomMap.get(key);
+          grp.fail += (b.fail || 0);
+          grp.inp += (b.inp || 0);
+          (b.children || []).forEach(ch => {
+            if (!(ch.fail > 0 || ch.inp > 0)) return;
+            const cKey = String(ch.pbaCode || ch.pbaName || '');
+            if (!grp.childrenMap.has(cKey)) {
+              grp.childrenMap.set(cKey, { ...ch, bomName: key });
+            } else {
+              const ex = grp.childrenMap.get(cKey);
+              ex.fail += (ch.fail || 0);
+              ex.inp += (ch.inp || 0);
+              ex.rate = ex.inp > 0 ? (ex.fail / ex.inp) * 100 : 0;
+            }
+          });
+        });
+
+      const activeBoms = Array.from(mergedBomMap.values()).map(grp => {
+        const children = Array.from(grp.childrenMap.values());
+        return {
+          name: grp.name,
+          fail: grp.fail,
+          inp: grp.inp,
+          rate: grp.inp > 0 ? (grp.fail / grp.inp) * 100 : 0,
+          children
+        };
+      }).sort((a, b) => sortMode === 'qty'
+        ? (b.fail - a.fail || b.rate - a.rate)
+        : (b.fail - a.fail || b.rate - a.rate));
+
+      const shortBomName = (nm) => String(nm || '').replace(/R형 수신기 - |P형 수신기 - /g, '').trim();
+
+      if (pbaMode === 'stacked') {
         if (treemapWrap) treemapWrap.style.display = 'none';
-        const topList = allChildren.filter(c => c.fail > 0).slice(0, 10);
+        if (canvasWrap) canvasWrap.style.display = 'block';
+        const bomsWithFail = activeBoms.filter(b => b.fail > 0);
         const ctx = document.getElementById('ncr-kpi-main-canvas');
         if (ctx && typeof root.Chart === 'function') {
+          const palette = [
+            'rgba(239, 68, 68, 0.85)',
+            'rgba(245, 158, 11, 0.85)',
+            'rgba(59, 130, 246, 0.85)',
+            'rgba(16, 185, 129, 0.85)',
+            'rgba(139, 92, 246, 0.85)',
+            'rgba(14, 165, 233, 0.85)',
+            'rgba(236, 72, 153, 0.85)',
+            'rgba(100, 116, 139, 0.85)'
+          ];
+          const barItems = [];
+          const groupDividers = [];
+          bomsWithFail.forEach((b, gIdx) => {
+            const failChildren = b.children
+              .filter(ch => ch.fail > 0)
+              .sort((a, c) => c.fail - a.fail || c.rate - a.rate);
+            if (failChildren.length === 0) return;
+            const startIdx = barItems.length;
+            if (startIdx > 0) groupDividers.push(startIdx);
+            const endIdx = startIdx + failChildren.length - 1;
+            const midIdx = Math.floor((startIdx + endIdx) / 2);
+            const grpLabel = shortBomName(b.name);
+            const color = palette[gIdx % palette.length];
+            failChildren.forEach(ch => {
+              const sharePct = b.fail > 0 ? (ch.fail / b.fail) * 100 : 0;
+              barItems.push({
+                ...ch,
+                bomFail: b.fail,
+                bomRate: b.rate,
+                sharePct,
+                grpLabel,
+                midIdx,
+                color
+              });
+            });
+          });
+
+          const vertBarOverlayPlugin = {
+            id: 'ncrPbaVertOverlay',
+            afterDatasetsDraw: (chart) => {
+              const xScale = chart.scales.x;
+              const yScale = chart.scales.y;
+              const meta = chart.getDatasetMeta(0);
+              if (!xScale || !yScale || !meta || !meta.data) return;
+              const c2d = chart.ctx;
+              c2d.save();
+
+              // 모품목 구분선
+              if (groupDividers.length > 0) {
+                c2d.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(100, 116, 139, 0.25)';
+                c2d.lineWidth = 1;
+                c2d.setLineDash([4, 3]);
+                groupDividers.forEach(idx => {
+                  const x1 = xScale.getPixelForValue(idx - 1);
+                  const x2 = xScale.getPixelForValue(idx);
+                  const midX = (x1 + x2) / 2;
+                  c2d.beginPath();
+                  c2d.moveTo(midX, yScale.top);
+                  c2d.lineTo(midX, yScale.bottom);
+                  c2d.stroke();
+                });
+                c2d.setLineDash([]);
+              }
+
+              // 막대 위 모품목 내 자품목 비율(%) 표시
+              c2d.fillStyle = isDark ? '#e2e8f0' : '#334155';
+              c2d.font = '700 10px Pretendard, sans-serif';
+              c2d.textAlign = 'center';
+              c2d.textBaseline = 'bottom';
+              meta.data.forEach((barEl, idx) => {
+                const item = barItems[idx];
+                if (!item || !barEl) return;
+                const pctText = item.sharePct >= 10 ? `${Math.round(item.sharePct)}%` : `${item.sharePct.toFixed(1)}%`;
+                c2d.fillText(pctText, barEl.x, barEl.y - 3);
+              });
+
+              c2d.restore();
+            }
+          };
+
           kpiChartInstances.main = new root.Chart(ctx, {
             type: 'bar',
             data: {
-              labels: topList.map(p => `[${p.bomName.replace(/R형 수신기 - |P형 수신기 - |소방전원공급장치 /g, '')}] ${p.pbaCode} ${p.pbaName || ''}`),
+              labels: barItems.map(p => p.pbaCode),
               datasets: [{
-                label: sortMode === 'qty' ? '불량수량(개)' : '불량률 F/R (%)',
-                data: topList.map(p => sortMode === 'qty' ? p.fail : Number(p.rate.toFixed(2))),
-                backgroundColor: topList.map(p => (targetPba > 0 && p.rate > targetPba ? 'rgba(239,68,68,0.82)' : 'rgba(14,165,233,0.82)')),
-                borderRadius: 4
+                label: '불량수량(개)',
+                data: barItems.map(p => p.fail),
+                backgroundColor: barItems.map(p => p.color),
+                borderRadius: 4,
+                maxBarThickness: 38
               }]
             },
+            plugins: [vertBarOverlayPlugin],
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: baseAnim,
+              onClick: (_, elements) => {
+                if (!elements || elements.length === 0) return;
+                const p = barItems[elements[0].index];
+                if (!p) return;
+                ncrState.searchQuery = p.pbaCode;
+                const inp = document.getElementById('ncr-search-input');
+                if (inp) inp.value = p.pbaCode;
+                ncrState.subtab = 'ledger';
+                try { localStorage.setItem(LS_KEYS.SUBTAB, 'ledger'); } catch (err) { /* ignore */ }
+                renderAll();
+              },
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  callbacks: {
+                    title: (items) => {
+                      if (!items || !items.length) return '';
+                      const p = barItems[items[0].dataIndex];
+                      return p ? `[${p.bomName}] ${p.pbaCode} ${p.pbaName || ''}` : '';
+                    },
+                    label: (c) => {
+                      const p = barItems[c.dataIndex];
+                      if (!p) return '';
+                      return `FAIL ${p.fail}개 (모품목 내 비중 ${p.sharePct.toFixed(1)}%) · F/R ${p.rate.toFixed(2)}%`;
+                    },
+                    afterLabel: (c) => {
+                      const p = barItems[c.dataIndex];
+                      if (!p) return '';
+                      return `투입 ${p.inp.toLocaleString()}개 · 주요 유형: ${p.topType} · 원인: ${p.topCause}`;
+                    }
+                  }
+                }
+              },
+              scales: {
+                x: {
+                  ticks: {
+                    color: txtColor,
+                    font: { size: 11, weight: '600' },
+                    autoSkip: false,
+                    maxRotation: 0,
+                    minRotation: 0,
+                    callback: (_, idx) => {
+                      const item = barItems[idx];
+                      return (item && idx === item.midIdx) ? item.grpLabel : '';
+                    }
+                  },
+                  grid: { display: false }
+                },
+                y: {
+                  beginAtZero: true,
+                  grace: '14%',
+                  ticks: { color: txtColor, font: { size: 11 }, callback: v => `${v}개` },
+                  grid: { color: gridColor }
+                }
+              }
+            }
+          });
+        }
+      } else {
+        // 'bar' -> 모품목별 누적 가로막대 (한 막대 안에 자품목별 색상 구분 + 비중% 표시)
+        if (canvasWrap) canvasWrap.style.display = 'block';
+        if (treemapWrap) treemapWrap.style.display = 'none';
+        const bomList = activeBoms
+          .filter(b => b.fail > 0)
+          .sort((a, b) => sortMode === 'qty'
+            ? (b.fail - a.fail || b.rate - a.rate)
+            : (b.rate - a.rate || b.fail - a.fail));
+        const ctx = document.getElementById('ncr-kpi-main-canvas');
+        if (ctx && typeof root.Chart === 'function') {
+          const palette = [
+            'rgba(239, 68, 68, 0.86)',
+            'rgba(245, 158, 11, 0.86)',
+            'rgba(59, 130, 246, 0.86)',
+            'rgba(16, 185, 129, 0.86)',
+            'rgba(139, 92, 246, 0.86)',
+            'rgba(14, 165, 233, 0.86)',
+            'rgba(236, 72, 153, 0.86)',
+            'rgba(100, 116, 139, 0.86)'
+          ];
+          const sortedChildrenPerBom = bomList.map(b =>
+            b.children.filter(ch => ch.fail > 0).sort((a, c) => c.fail - a.fail || c.rate - a.rate)
+          );
+          const maxSlices = Math.max(0, ...sortedChildrenPerBom.map(arr => arr.length));
+          const datasets = [];
+          for (let sIdx = 0; sIdx < maxSlices; sIdx++) {
+            datasets.push({
+              label: `자품목 #${sIdx + 1}`,
+              data: sortedChildrenPerBom.map(arr => (arr[sIdx] ? arr[sIdx].fail : 0)),
+              pbaRefs: sortedChildrenPerBom.map((arr, bIdx) => {
+                const ch = arr[sIdx];
+                if (!ch) return null;
+                const b = bomList[bIdx];
+                return {
+                  ...ch,
+                  bomFail: b.fail,
+                  sharePct: b.fail > 0 ? (ch.fail / b.fail) * 100 : 0
+                };
+              }),
+              backgroundColor: palette[sIdx % palette.length],
+              borderColor: isDark ? '#0f172a' : '#ffffff',
+              borderWidth: 1,
+              borderRadius: 2,
+              maxBarThickness: 28
+            });
+          }
+
+          const horizRatioPlugin = {
+            id: 'ncrPbaHorizRatio',
+            afterDatasetsDraw: (chart) => {
+              const c2d = chart.ctx;
+              c2d.save();
+              c2d.font = '700 10px Pretendard, sans-serif';
+              c2d.textBaseline = 'middle';
+
+              // 각 세그먼트 내부에 비중(%) 표시 (공간이 충분할 때)
+              datasets.forEach((ds, dsIdx) => {
+                const meta = chart.getDatasetMeta(dsIdx);
+                if (!meta || !meta.data) return;
+                meta.data.forEach((barEl, bIdx) => {
+                  const p = ds.pbaRefs[bIdx];
+                  if (!p || !barEl || p.fail <= 0) return;
+                  const segW = Math.abs(barEl.x - barEl.base);
+                  if (segW >= 26) {
+                    const midX = (barEl.x + barEl.base) / 2;
+                    c2d.fillStyle = '#ffffff';
+                    c2d.textAlign = 'center';
+                    const txt = p.sharePct >= 10 ? `${Math.round(p.sharePct)}%` : `${p.sharePct.toFixed(1)}%`;
+                    c2d.fillText(txt, midX, barEl.y);
+                  }
+                });
+              });
+
+              // 막대 우측 끝에 모품목 총 불량수량 표시
+              c2d.fillStyle = isDark ? '#cbd5e1' : '#475569';
+              c2d.textAlign = 'left';
+              bomList.forEach((b, bIdx) => {
+                let maxX = chart.scales.x.left;
+                let barY = null;
+                datasets.forEach((_, dsIdx) => {
+                  const barEl = chart.getDatasetMeta(dsIdx)?.data?.[bIdx];
+                  if (barEl && barEl.x > maxX) {
+                    maxX = barEl.x;
+                    barY = barEl.y;
+                  }
+                });
+                if (barY !== null) {
+                  c2d.fillText(`${b.fail}개`, maxX + 6, barY);
+                }
+              });
+
+              c2d.restore();
+            }
+          };
+
+          kpiChartInstances.main = new root.Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: bomList.map(b => shortBomName(b.name)),
+              datasets
+            },
+            plugins: [horizRatioPlugin],
             options: {
               indexAxis: 'y',
               responsive: true,
@@ -1708,7 +1954,9 @@
               animation: baseAnim,
               onClick: (_, elements) => {
                 if (!elements || elements.length === 0) return;
-                const p = topList[elements[0].index];
+                const el = elements[0];
+                const ds = datasets[el.datasetIndex];
+                const p = ds && ds.pbaRefs ? ds.pbaRefs[el.index] : null;
                 if (!p) return;
                 ncrState.searchQuery = p.pbaCode;
                 const inp = document.getElementById('ncr-search-input');
@@ -1721,81 +1969,38 @@
                 legend: { display: false },
                 tooltip: {
                   callbacks: {
+                    title: (items) => {
+                      if (!items || !items.length) return '';
+                      const b = bomList[items[0].dataIndex];
+                      return b ? `${b.name} (총 ${b.fail}개 · F/R ${b.rate.toFixed(2)}%)` : '';
+                    },
                     label: (c) => {
-                      const p = topList[c.dataIndex];
-                      return `FAIL ${p.fail}개 / INPUT ${p.inp.toLocaleString()}개 (F/R ${p.rate.toFixed(2)}%)`;
+                      const ds = datasets[c.datasetIndex];
+                      const p = ds && ds.pbaRefs ? ds.pbaRefs[c.dataIndex] : null;
+                      if (!p) return null;
+                      return `${p.pbaCode} ${p.pbaName || ''}: ${p.fail}개 (모품목 내 비중 ${p.sharePct.toFixed(1)}% · F/R ${p.rate.toFixed(2)}%)`;
                     },
                     afterLabel: (c) => {
-                      const p = topList[c.dataIndex];
-                      return [`모품목: ${p.bomName}`, `주요 유형: ${p.topType} · 대표 원인: ${p.topCause}`];
+                      const ds = datasets[c.datasetIndex];
+                      const p = ds && ds.pbaRefs ? ds.pbaRefs[c.dataIndex] : null;
+                      if (!p) return null;
+                      return `투입 ${p.inp.toLocaleString()}개 · 주요 유형: ${p.topType} · 원인: ${p.topCause}`;
                     }
                   }
                 }
               },
               scales: {
-                x: { ticks: { color: txtColor, font: { size: 11 }, callback: v => sortMode === 'qty' ? `${v}개` : `${v}%` }, grid: { color: gridColor } },
-                y: { ticks: { color: txtColor, font: { size: 11 } }, grid: { display: false } }
-              }
-            }
-          });
-        }
-      } else {
-        // 'bubble' -> 투입수량(X) vs 불량률(Y) vs 불량수량(R)
-        if (canvasWrap) canvasWrap.style.display = 'block';
-        if (treemapWrap) treemapWrap.style.display = 'none';
-        const failList = allChildren.filter(c => c.fail > 0);
-        const maxFail = Math.max(1, ...failList.map(c => c.fail));
-        const ctx = document.getElementById('ncr-kpi-main-canvas');
-        if (ctx && typeof root.Chart === 'function') {
-          kpiChartInstances.main = new root.Chart(ctx, {
-            type: 'bubble',
-            data: {
-              datasets: [{
-                label: 'PBA (크기: 불량수량)',
-                data: failList.map(p => ({
-                  x: p.inp,
-                  y: Number(p.rate.toFixed(2)),
-                  r: Math.max(6, Math.min(24, 5 + Math.sqrt(p.fail / maxFail) * 19)),
-                  _pba: p
-                })),
-                backgroundColor: failList.map(p => (targetPba > 0 && p.rate > targetPba ? 'rgba(239,68,68,0.72)' : 'rgba(14,165,233,0.72)')),
-                borderColor: failList.map(p => (targetPba > 0 && p.rate > targetPba ? '#dc2626' : '#0284c7')),
-                borderWidth: 1.5
-              }]
-            },
-            options: {
-              responsive: true,
-              maintainAspectRatio: false,
-              animation: baseAnim,
-              onClick: (_, elements) => {
-                if (!elements || elements.length === 0) return;
-                const p = failList[elements[0].index];
-                if (!p) return;
-                ncrState.searchQuery = p.pbaCode;
-                const inp = document.getElementById('ncr-search-input');
-                if (inp) inp.value = p.pbaCode;
-                ncrState.subtab = 'ledger';
-                try { localStorage.setItem(LS_KEYS.SUBTAB, 'ledger'); } catch (err) { /* ignore */ }
-                renderAll();
-              },
-              plugins: {
-                legend: { display: false },
-                tooltip: {
-                  callbacks: {
-                    label: (c) => {
-                      const p = c.raw._pba;
-                      return `[${p.bomName}] ${p.pbaCode} ${p.pbaName || ''}`;
-                    },
-                    afterLabel: (c) => {
-                      const p = c.raw._pba;
-                      return [`INPUT ${p.inp.toLocaleString()} / FAIL ${p.fail}개 (F/R ${p.rate.toFixed(2)}%)`, `주요 유형: ${p.topType} · 대표 원인: ${p.topCause}`];
-                    }
-                  }
+                x: {
+                  stacked: true,
+                  grace: '10%',
+                  ticks: { color: txtColor, font: { size: 11 }, callback: v => `${v}개` },
+                  grid: { color: gridColor }
+                },
+                y: {
+                  stacked: true,
+                  ticks: { color: txtColor, font: { size: 11, weight: '600' } },
+                  grid: { display: false }
                 }
-              },
-              scales: {
-                x: { title: { display: true, text: '투입수량 (INPUT)', color: txtColor, font: { size: 11 } }, ticks: { color: txtColor, font: { size: 11 } }, grid: { color: gridColor } },
-                y: { title: { display: true, text: '불량률 F/R (%)', color: txtColor, font: { size: 11 } }, ticks: { color: txtColor, font: { size: 11 }, callback: v => `${v}%` }, grid: { color: gridColor } }
               }
             }
           });
