@@ -32767,13 +32767,10 @@
       state.currentUser = user;
       document.getElementById('auth-login-pw').value = '';
       setAuthOverlayVisible(false);
-      const syncedPrefs = await loadAndSyncUserPrefsForCurrentUser({ fetchRemote: true, reRender: false });
+      await loadAndSyncUserPrefsForCurrentUser({ fetchRemote: true, reRender: false });
       applyAuthPermissions();
       updateSessionTimerUI();
-      const targetTab = (syncedPrefs?.global?.lastActiveTab && document.getElementById(syncedPrefs.global.lastActiveTab))
-        ? syncedPrefs.global.lastActiveTab
-        : 'tab-dashboard';
-      await activateTab(targetTab, { skipPrefSave: true });
+      await activateTab('tab-dashboard');
       showToast(`${user.name}님 환영합니다.`);
 
       if (user.mustChangePassword) {
@@ -35942,6 +35939,19 @@
       });
     };
 
+    let adminCertPage = 1;
+    const ADMIN_CERT_LIMIT_KEY = 'pms_admin_cert_row_limit_v1';
+    const adminCertLimitEl = document.getElementById('admin-cert-row-limit');
+    if (adminCertLimitEl) {
+      try {
+        const savedLimit = localStorage.getItem(ADMIN_CERT_LIMIT_KEY);
+        if (savedLimit && ['10', '20', '50'].includes(savedLimit)) {
+          adminCertLimitEl.value = savedLimit;
+          if (typeof syncCustomSelect === 'function') syncCustomSelect('admin-cert-row-limit');
+        }
+      } catch (e) { /* ignore */ }
+    }
+
     const renderAdminCertTable = () => {
       const tbody = document.getElementById('admin-cert-tbody');
       if (!tbody) return;
@@ -35949,12 +35959,24 @@
       const chkAll = document.getElementById('chk-admin-cert-all');
       if (chkAll) chkAll.checked = false;
 
-      if (rows.length === 0) {
+      const rawLimit = Number(document.getElementById('admin-cert-row-limit')?.value || 10);
+      const pageSize = [10, 20, 50].includes(rawLimit) ? rawLimit : 10;
+      const { curPage, startIdx } = renderGridPaginationBar(
+        'admin-cert-page-range-info',
+        'admin-cert-page-btns',
+        rows.length,
+        pageSize,
+        adminCertPage
+      );
+      adminCertPage = curPage;
+      const pagedRows = rows.slice(startIdx, startIdx + pageSize);
+
+      if (pagedRows.length === 0) {
         tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:24px; color:var(--text-secondary);">조건에 해당하는 검정현황 데이터가 없습니다.</td></tr>';
         return;
       }
 
-      tbody.innerHTML = rows.map(r => {
+      tbody.innerHTML = pagedRows.map(r => {
         const rawSt = r.status || '등록완료';
         const st = rawSt === '품검요청' ? '검정신청' : rawSt;
         const isLocked = st === '일정완료' || st === '검정신청';
@@ -36808,15 +36830,37 @@
     document.getElementById('btn-admin-delete-range')?.addEventListener('click', deleteAdminRangeData);
 
     ['admin-cert-status-filter', 'admin-cert-date-start', 'admin-cert-date-end'].forEach(id => {
-      document.getElementById(id)?.addEventListener('change', renderAdminCertTable);
+      document.getElementById(id)?.addEventListener('change', () => {
+        adminCertPage = 1;
+        renderAdminCertTable();
+      });
     });
-    document.getElementById('admin-cert-search')?.addEventListener('input', renderAdminCertTable);
+    document.getElementById('admin-cert-search')?.addEventListener('input', () => {
+      adminCertPage = 1;
+      renderAdminCertTable();
+    });
     document.getElementById('btn-admin-cert-reset-filter')?.addEventListener('click', () => {
       const s = document.getElementById('admin-cert-status-filter'); if (s) s.value = 'ALL';
       const ds = document.getElementById('admin-cert-date-start'); if (ds) ds.value = '';
       const de = document.getElementById('admin-cert-date-end'); if (de) de.value = '';
       const q = document.getElementById('admin-cert-search'); if (q) q.value = '';
+      adminCertPage = 1;
       renderAdminCertTable();
+    });
+    document.getElementById('admin-cert-row-limit')?.addEventListener('change', (e) => {
+      const val = String(e.target.value || '10');
+      try { localStorage.setItem(ADMIN_CERT_LIMIT_KEY, val); } catch (err) { /* ignore */ }
+      adminCertPage = 1;
+      renderAdminCertTable();
+    });
+    document.getElementById('admin-cert-page-btns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.quality-page-btn');
+      if (!btn || btn.disabled) return;
+      const nextP = Number(btn.dataset.page);
+      if (Number.isFinite(nextP) && nextP >= 1) {
+        adminCertPage = nextP;
+        renderAdminCertTable();
+      }
     });
 
     document.getElementById('chk-admin-cert-all')?.addEventListener('change', (e) => {
@@ -37198,53 +37242,55 @@
     `;
   }
 
+  function parseDashBizDate(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const cleaned = s.replace(/[./]/g, '-');
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(cleaned)) {
+      const [y, m, d] = cleaned.split('-');
+      return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    }
+    if (/^\d{2}-\d{1,2}-\d{1,2}$/.test(cleaned)) {
+      const [y, m, d] = cleaned.split('-');
+      return `20${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    }
+    if (/^\d{1,2}-\d{1,2}$/.test(cleaned)) {
+      const yr = getTodayDateString().slice(0, 4);
+      const [m, d] = cleaned.split('-');
+      return `${yr}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  function calcDashBusinessDaysDiff(fromStr, toStr) {
+    if (!fromStr || !toStr) return null;
+    const f = new Date(`${fromStr}T00:00:00`);
+    const t = new Date(`${toStr}T00:00:00`);
+    if (Number.isNaN(f.getTime()) || Number.isNaN(t.getTime())) return null;
+    if (f.getTime() === t.getTime()) return 0;
+    const step = t > f ? 1 : -1;
+    let count = 0;
+    const cur = new Date(f);
+    let guard = 0;
+    while (cur.getTime() !== t.getTime() && guard < 400) {
+      cur.setDate(cur.getDate() + step);
+      const day = cur.getDay();
+      if (day !== 0 && day !== 6) count += step;
+      guard++;
+    }
+    return count;
+  }
+
   function renderDashboardIssues() {
     const host = document.getElementById('dash-view-issues');
     if (!host) return;
     const perms = getDashUserPermissions();
     const lineFilter = state.dashboardIssueLine || 'ALL';
     const todayStr = getTodayDateString();
+    const fmtCnt = (n) => Number(n || 0).toLocaleString('ko-KR');
     const matchLine = (ln) => lineFilter === 'ALL' || String(ln || '').trim() === lineFilter;
 
-    // 1) 일정계획 미배정 로트 & 오늘의 작업 일정
-    const getInspItem = getInspV2ItemsForDash();
-    const activeCertRows = (state.certSavedRows || []).filter(r => r && r.status !== '일정완료' && matchLine(r.line));
-    const unplannedRows = [];
-    const todayInspRows = [];
-    activeCertRows.forEach(r => {
-      const itState = getInspItem(r);
-      const excl = (itState && itState.excludedProcs) || {};
-      const dp = (itState && itState.dailyPlans) || {};
-      const hasAnyPlan = Object.values(dp).some(pObj =>
-        pObj && ['assembly', 'inspect', 'pack'].some(p => !excl[p] && parseSafeInt(pObj[p]) > 0)
-      );
-      if (!hasAnyPlan) unplannedRows.push(r);
-      const todayPlan = dp[todayStr];
-      if (todayPlan && ['assembly', 'inspect', 'pack'].some(p => !excl[p] && parseSafeInt(todayPlan[p]) > 0)) {
-        todayInspRows.push({ row: r, todayPlan });
-      }
-    });
-
-    // 2) 품질검사 대기
-    const qualityRows = (state.qualityRows || []).filter(r => r && matchLine(r.line));
-
-    // 3) 수신기 납기임박 & 미신청
-    const rpRows = lineFilter === 'ALL' || lineFilter === '수신기반' ? (state.receiverPlanRows || []) : [];
-    const certIdx = typeof buildReceiverCertIndex === 'function' ? buildReceiverCertIndex() : null;
-    const rpUrgentList = [];
-    let rpPendingCount = 0;
-    rpRows.forEach(r => {
-      const st = typeof getReceiverPlanCertStatus === 'function' ? getReceiverPlanCertStatus(r, certIdx) : { isSent: false, label: '미신청' };
-      if (!st.isSent) rpPendingCount++;
-      const dueCls = typeof getRpDueClass === 'function' ? getRpDueClass(r.dueDate, st.isSent) : '';
-      if (dueCls) {
-        const diffDays = r.dueDate ? Math.ceil((new Date(`${r.dueDate}T00:00:00`) - new Date(`${todayStr}T00:00:00`)) / 86400000) : 99;
-        rpUrgentList.push({ row: r, status: st, diffDays });
-      }
-    });
-    rpUrgentList.sort((a, b) => a.diffDays - b.diffDays);
-
-    // 4) 오늘 생산일보 작성 여부 (반별)
+    // 1) 오늘 생산일보 작성 여부 (반별)
     const targetProdDate = state.productionDate || todayStr;
     let prodEntries = [];
     if (state.dailyV2Data && Array.isArray(state.dailyV2Data.entries)) {
@@ -37275,18 +37321,219 @@
       });
       return { line: ln, done, totalQty, totalHours };
     });
+    const prodDoneMap = new Map(prodStatusList.map(x => [x.line, x.done]));
     const prodDoneCnt = prodStatusList.filter(x => x.done).length;
+    const prodMissingLines = prodStatusList.filter(x => !x.done).map(x => x.line);
 
-    // 5) 검정 진행 파이프라인
-    const allCert = (state.certSavedRows || []).filter(r => r && matchLine(r.line));
-    const pipeCounts = {
-      등록완료: allCert.filter(r => !r.status || r.status === '등록완료').length,
-      검정신청: allCert.filter(r => r.status === '검정신청').length,
-      품검요청: allCert.filter(r => r.status === '품검요청').length,
-      일정완료: allCert.filter(r => r.status === '일정완료').length
+    // 2) 품질검사 대기 맵
+    const qualityRows = (state.qualityRows || []).filter(r => r && matchLine(r.line));
+    const qualityIdSet = new Set(qualityRows.map(q => String(q.certId || q.id || '')).filter(Boolean));
+    const qualityLotSet = new Set(qualityRows.map(q => `${q.code || ''}__${q.lotNo || ''}`));
+
+    // 3) 이상/긴급 항목 수집 (진행중이면서 이상이 감지된 건만)
+    const getInspItem = getInspV2ItemsForDash();
+    const anomalyRows = [];
+
+    // 3-A) 계획 대비 검정 미등록 (생산계획 -> 검정현황 단계 병목)
+    const unreg = computeDashUnregisteredPlanCert(lineFilter);
+    (unreg.items || []).forEach(u => {
+      if (u.line === '수신기반') return; // 수신기는 아래 수신기계획 흐름에서 추적
+      anomalyRows.push({
+        id: `unreg_${u.code}`,
+        flow: 'normal', // 생산계획 흐름
+        line: u.line || '-',
+        name: u.name || u.code || '-',
+        lotNo: '',
+        qty: u.planQty || 0,
+        dateLabel: `${unreg.curMonth}월 계획`,
+        bizDays: null,
+        category: 'cert',
+        severity: 4,
+        badgeText: '검정 미등록',
+        badgeCls: 'is-amber',
+        reason: `계획 ${fmtCnt(u.planQty)}개 중 ${fmtCnt(u.unregQty)}개 미등록`,
+        steps: [
+          { label: '생산계획', cls: 'is-done' },
+          { label: '검정현황', cls: 'is-warn' },
+          { label: '생산실적', cls: '' },
+          { label: '생산일보', cls: '' }
+        ],
+        gotoTab: 'tab-certification',
+        gotoLabel: '검정등록'
+      });
+    });
+
+    // 3-B) 진행 중 검정현황 로트 (감지기반 · 유도등반 · 수신기반)
+    const activeCertRows = (state.certSavedRows || []).filter(r => r && r.status !== '일정완료' && matchLine(r.line));
+    activeCertRows.forEach(r => {
+      const itState = getInspItem(r);
+      const excl = (itState && itState.excludedProcs) || {};
+      const dp = (itState && itState.dailyPlans) || {};
+      const hasAnyPlan = Object.values(dp).some(pObj =>
+        pObj && ['assembly', 'inspect', 'pack'].some(p => !excl[p] && parseSafeInt(pObj[p]) > 0)
+      );
+      const isQualityPending = r.status === '품검요청' || qualityIdSet.has(String(r.id || '')) || qualityLotSet.has(`${r.code || ''}__${r.lotNo || ''}`);
+      const isRejected = r.status === '불합격';
+      const inspDateStr = parseDashBizDate(r.inspectDate);
+      const bizDays = calcDashBusinessDaysDiff(todayStr, inspDateStr);
+      const isOverdue = bizDays !== null && bizDays < 0;
+      const isUrgent = bizDays !== null && bizDays >= 0 && bizDays <= 5; // 수검일자 -5영업일 이내 (토/일 제외)
+      const isNormalFlow = String(r.line || '').trim() !== '수신기반';
+
+      // 정상 진행 건(이상 없음)은 제외
+      if (!isOverdue && !isUrgent && !isRejected && !isQualityPending && hasAnyPlan) return;
+
+      const reasons = [];
+      let badgeText = '확인필요';
+      let badgeCls = 'is-amber';
+      let severity = 5;
+      let category = 'plan';
+
+      if (isOverdue) {
+        badgeText = `수검 지연 (D+${Math.abs(bizDays)})`;
+        badgeCls = 'is-red';
+        severity = 1;
+        category = 'urgent';
+        reasons.push(`수검일 ${Math.abs(bizDays)}영업일 경과`);
+      } else if (isUrgent) {
+        badgeText = bizDays === 0 ? '수검 D-Day' : `수검 임박 (D-${bizDays})`;
+        badgeCls = bizDays <= 2 ? 'is-red' : 'is-amber';
+        severity = 2;
+        category = 'urgent';
+        reasons.push(bizDays === 0 ? '오늘 수검 예정' : `수검 ${bizDays}영업일 전`);
+      }
+
+      if (isRejected) {
+        if (severity > 1) { badgeText = '불합격'; badgeCls = 'is-red'; severity = 1; }
+        reasons.push('품질 불합격');
+      } else if (isQualityPending) {
+        if (severity > 3) { badgeText = '품검 대기'; badgeCls = 'is-amber'; severity = 3; }
+        reasons.push('품질검사 대기');
+      }
+      if (!hasAnyPlan) {
+        if (severity > 4) { badgeText = '일정 미배정'; badgeCls = 'is-amber'; severity = 4; }
+        reasons.push('생산일정 미배정');
+      }
+
+      const certDone = r.status === '검정신청' || r.status === '품검요청';
+      const step3Cls = isRejected ? 'is-danger' : (isQualityPending || !hasAnyPlan ? 'is-warn' : 'is-active');
+      const step4Cls = prodDoneMap.get(r.line) ? 'is-done' : '';
+
+      anomalyRows.push({
+        id: `cert_${r.id || r.lotNo}`,
+        flow: isNormalFlow ? 'normal' : 'receiver',
+        line: r.line || '-',
+        name: r.name || r.code || '-',
+        lotNo: r.lotNo || '',
+        qty: r.qty || 0,
+        dateLabel: inspDateStr ? `수검 ${inspDateStr}` : '수검일 미정',
+        bizDays,
+        category,
+        severity,
+        badgeText,
+        badgeCls,
+        reason: reasons.join(' · '),
+        steps: [
+          { label: isNormalFlow ? '생산계획' : '수신기계획', cls: 'is-done' },
+          { label: '검정현황', cls: certDone ? 'is-done' : 'is-warn' },
+          { label: '생산실적', cls: step3Cls },
+          { label: '생산일보', cls: step4Cls }
+        ],
+        gotoTab: isQualityPending ? 'tab-quality' : 'tab-inspection',
+        gotoLabel: isQualityPending ? '품질검사' : (!hasAnyPlan ? '일정배정' : '일정확인')
+      });
+    });
+
+    // 3-C) 수신기계획 흐름 (납기일자 -5영업일 이내, 토/일 제외 + 검정 미신청)
+    const rpRows = (lineFilter === 'ALL' || lineFilter === '수신기반') ? (state.receiverPlanRows || []) : [];
+    const certIdx = typeof buildReceiverCertIndex === 'function' ? buildReceiverCertIndex() : null;
+    rpRows.forEach(r => {
+      const st = typeof getReceiverPlanCertStatus === 'function' ? getReceiverPlanCertStatus(r, certIdx) : { isSent: false, label: '미신청' };
+      const dueStr = parseDashBizDate(r.dueDate);
+      const bizDays = calcDashBusinessDaysDiff(todayStr, dueStr);
+      const isOverdue = bizDays !== null && bizDays < 0 && !st.isSent;
+      const isUrgent = bizDays !== null && bizDays >= 0 && bizDays <= 5; // 납기일자 -5영업일 이내 (토/일 제외)
+      const isCertMissing = !st.isSent;
+
+      // 정상 진행 건 제외
+      if (!isOverdue && !isUrgent && !isCertMissing) return;
+
+      const reasons = [];
+      let badgeText = '검정 미신청';
+      let badgeCls = 'is-amber';
+      let severity = 4;
+      let category = 'cert';
+
+      if (isOverdue) {
+        badgeText = `납기 지연 (D+${Math.abs(bizDays)})`;
+        badgeCls = 'is-red';
+        severity = 1;
+        category = 'urgent';
+        reasons.push(`납기 ${Math.abs(bizDays)}영업일 경과`);
+      } else if (isUrgent) {
+        badgeText = bizDays === 0 ? '납기 D-Day' : `납기 임박 (D-${bizDays})`;
+        badgeCls = bizDays <= 2 ? 'is-red' : 'is-amber';
+        severity = 2;
+        category = 'urgent';
+        reasons.push(bizDays === 0 ? '오늘 납기' : `납기 ${bizDays}영업일 전`);
+      }
+      if (isCertMissing) reasons.push(st.label || '검정 미신청');
+
+      anomalyRows.push({
+        id: `rp_${r.id || r.code}`,
+        flow: 'receiver',
+        line: '수신기반',
+        name: r.siteName ? `${r.siteName} · ${r.name || r.code || ''}` : (r.name || r.code || '-'),
+        lotNo: r.lotNo || '',
+        qty: r.qty || 0,
+        dateLabel: dueStr ? `납기 ${dueStr}` : '납기 미정',
+        bizDays,
+        category,
+        severity,
+        badgeText,
+        badgeCls,
+        reason: reasons.join(' · '),
+        steps: [
+          { label: '수신기계획', cls: 'is-done' },
+          { label: '검정현황', cls: st.isSent ? 'is-done' : (isOverdue ? 'is-danger' : 'is-warn') },
+          { label: '생산실적', cls: st.isSent ? 'is-active' : '' },
+          { label: '생산일보', cls: prodDoneMap.get('수신기반') ? 'is-done' : '' }
+        ],
+        gotoTab: 'tab-receiver-plan',
+        gotoLabel: '수신기확인'
+      });
+    });
+
+    // 긴급도 순 정렬
+    anomalyRows.sort((a, b) => {
+      if (a.severity !== b.severity) return a.severity - b.severity;
+      const ad = a.bizDays !== null ? a.bizDays : 999;
+      const bd = b.bizDays !== null ? b.bizDays : 999;
+      return ad - bd;
+    });
+
+    // 집계 카운트
+    const urgentCount = anomalyRows.filter(x => x.category === 'urgent' || x.severity <= 2).length;
+    const certIssueCount = anomalyRows.filter(x => x.category === 'cert').length;
+    const planIssueCount = anomalyRows.filter(x => x.category === 'plan').length;
+
+    // 2개 흐름별 단계 이상 건수 계산
+    const normalRows = anomalyRows.filter(x => x.flow === 'normal');
+    const receiverRows = anomalyRows.filter(x => x.flow === 'receiver');
+    const normalStepCounts = {
+      plan: (unreg.items || []).filter(u => u.line !== '수신기반').length,
+      cert: normalRows.filter(x => x.steps[1].cls === 'is-warn' || x.steps[1].cls === 'is-danger').length,
+      insp: normalRows.filter(x => x.steps[2].cls === 'is-warn' || x.steps[2].cls === 'is-danger').length,
+      daily: ['감지기반', '유도등반'].filter(ln => matchLine(ln) && !prodDoneMap.get(ln)).length
+    };
+    const receiverStepCounts = {
+      plan: receiverRows.filter(x => x.severity <= 2).length,
+      cert: receiverRows.filter(x => x.steps[1].cls === 'is-warn' || x.steps[1].cls === 'is-danger').length,
+      insp: receiverRows.filter(x => x.steps[2].cls === 'is-warn' || x.steps[2].cls === 'is-danger').length,
+      daily: (matchLine('수신기반') && !prodDoneMap.get('수신기반')) ? 1 : 0
     };
 
-    // 6) 오늘 근태 변동
+    // 근태 & 관리자 알림
     const typeMap = new Map((state.attendanceTypes || []).map(t => [t.id, t]));
     const workerMap = new Map((state.workers || []).map(w => [w.id, w]));
     const todayAtt = (state.attendanceRecords || []).filter(rec => {
@@ -37298,125 +37545,43 @@
       const grp = w ? (w.group || '') : '';
       return lineFilter === 'ALL' || grp === lineFilter;
     });
-
-    // 7) 관리자 가입/비번초기화 요청
     const pendingAuthCnt = perms.canApprove
       ? (state.authUsers || []).filter(u => u && (u.status === 'pending' || u.resetRequested)).length
       : 0;
 
-    // KPI 카드 HTML
-    const kpiCards = [];
-    if (perms.inspection !== 'none') {
-      kpiCards.push(`
-        <div class="dash-kpi-card tone-blue is-clickable" data-dash-goto="tab-inspection">
-          <div class="dash-kpi-top"><span class="dash-kpi-label">일정계획 미배정</span><span class="dash-kpi-link">이동 →</span></div>
-          <div class="dash-kpi-value">${formatNumberDisplay(unplannedRows.length)}건</div>
-          <div class="dash-kpi-sub">오늘 예정 일정 ${formatNumberDisplay(todayInspRows.length)}건</div>
-        </div>
-      `);
-    }
-    if (perms.quality !== 'none') {
-      kpiCards.push(`
-        <div class="dash-kpi-card tone-amber is-clickable" data-dash-goto="tab-quality">
-          <div class="dash-kpi-top"><span class="dash-kpi-label">품질검사 대기</span><span class="dash-kpi-link">이동 →</span></div>
-          <div class="dash-kpi-value">${formatNumberDisplay(qualityRows.length)}건</div>
-          <div class="dash-kpi-sub">${qualityRows.length > 0 ? '즉시 품검 확인 필요' : '대기 항목 없음'}</div>
-        </div>
-      `);
-    }
-    if (perms.receiverPlan !== 'none') {
-      kpiCards.push(`
-        <div class="dash-kpi-card tone-red is-clickable" data-dash-goto="tab-receiver-plan">
-          <div class="dash-kpi-top"><span class="dash-kpi-label">수신기 납기임박 / 미신청</span><span class="dash-kpi-link">이동 →</span></div>
-          <div class="dash-kpi-value">${formatNumberDisplay(rpUrgentList.length)}건 <span style="font-size:14px;color:var(--text-sub);font-weight:600;">/ ${formatNumberDisplay(rpPendingCount)}건</span></div>
-          <div class="dash-kpi-sub">${rpUrgentList[0] ? `최단 D${rpUrgentList[0].diffDays <= 0 ? (rpUrgentList[0].diffDays === 0 ? '-Day' : '+' + Math.abs(rpUrgentList[0].diffDays)) : '-' + rpUrgentList[0].diffDays} (${escapeHtmlPlan(rpUrgentList[0].row.siteName || rpUrgentList[0].row.name || '')})` : '납기 임박 건 없음'}</div>
-        </div>
-      `);
-    }
-    if (perms.production !== 'none') {
-      kpiCards.push(`
-        <div class="dash-kpi-card tone-emerald is-clickable" data-dash-goto="tab-production" data-dash-sub="daily">
-          <div class="dash-kpi-top"><span class="dash-kpi-label">생산일보 (${escapeHtmlPlan(targetProdDate)})</span><span class="dash-kpi-link">작성 →</span></div>
-          <div class="dash-kpi-value">${prodDoneCnt} / ${prodStatusList.length}반 완료</div>
-          <div class="dash-kpi-sub">${prodDoneCnt < prodStatusList.length ? `${prodStatusList.filter(x => !x.done).map(x => x.line).join(', ')} 대기` : '전체 작업반 작성 완료'}</div>
-        </div>
-      `);
-    }
-    if (perms.attendance !== 'none') {
-      kpiCards.push(`
-        <div class="dash-kpi-card tone-purple is-clickable" data-dash-goto="tab-attendance" data-dash-sub="attendance">
-          <div class="dash-kpi-top"><span class="dash-kpi-label">금일 근태 · 승인 알림</span><span class="dash-kpi-link">이동 →</span></div>
-          <div class="dash-kpi-value">부재 ${formatNumberDisplay(todayAtt.length)}명</div>
-          <div class="dash-kpi-sub">${perms.canApprove ? `가입·초기화 대기 ${pendingAuthCnt}건` : '오늘 근태 변동 인원'}</div>
-        </div>
-      `);
-    }
+    // 필터 적용
+    const curFilter = state.dashboardIssueFilter || 'ALL';
+    const curSearch = (state.dashboardIssueSearch || '').trim().toLowerCase();
+    const filteredAnomalies = anomalyRows.filter(r => {
+      if (curFilter === 'URGENT' && r.category !== 'urgent' && r.severity > 2) return false;
+      if (curFilter === 'CERT' && r.category !== 'cert') return false;
+      if (curFilter === 'PLAN' && r.category !== 'plan') return false;
+      if (curFilter === 'FLOW_NORMAL' && r.flow !== 'normal') return false;
+      if (curFilter === 'FLOW_RECEIVER' && r.flow !== 'receiver') return false;
+      if (curSearch) {
+        const hay = `${r.name} ${r.lotNo} ${r.line} ${r.badgeText} ${r.reason}`.toLowerCase();
+        if (!hay.includes(curSearch)) return false;
+      }
+      return true;
+    });
 
-    // 좌측: 긴급 처리 필요 (납기임박 + 미배정)
-    const urgentItemsHtml = [
-      ...rpUrgentList.slice(0, 4).map(({ row, status, diffDays }) => {
-        const dBadge = diffDays < 0 ? `D+${Math.abs(diffDays)}` : (diffDays === 0 ? 'D-Day' : `D-${diffDays}`);
-        return `
-          <div class="dash-list-row">
-            <div class="dash-list-main">
-              <span class="dash-badge is-red">${dBadge}</span>
-              <span class="dash-badge is-purple">수신기</span>
-              <span class="dash-list-text">${escapeHtmlPlan(row.siteName || row.name || row.code || '-')}</span>
-            </div>
-            <span class="dash-list-meta">${escapeHtmlPlan(status.label || '미신청')}</span>
-            <button type="button" class="btn btn-xs btn-outline" data-dash-goto="tab-receiver-plan">확인</button>
-          </div>
-        `;
-      }),
-      ...unplannedRows.slice(0, 4).map(r => `
-        <div class="dash-list-row">
-          <div class="dash-list-main">
-            <span class="dash-badge is-amber">미배정</span>
-            <span class="dash-badge is-blue">${escapeHtmlPlan(r.line || '-')}</span>
-            <span class="dash-list-text">${escapeHtmlPlan(r.name || '-')} <small style="color:var(--text-muted);">(LOT ${escapeHtmlPlan(r.lotNo || '-')})</small></span>
-          </div>
-          <span class="dash-list-meta">${formatNumberDisplay(r.qty || 0)}개</span>
-          <button type="button" class="btn btn-xs btn-outline" data-dash-goto="tab-inspection">배정</button>
-        </div>
-      `)
-    ].join('');
+    const renderStepperHtml = (steps) => {
+      return `<div class="dash-stepper">${steps.map((s, idx) =>
+        `<span class="dash-step-pill ${s.cls}">${escapeHtmlPlan(s.label)}</span>${idx < steps.length - 1 ? '<span class="dash-step-arrow">→</span>' : ''}`
+      ).join('')}</div>`;
+    };
 
-    // 우측: 품질검사 대기 & 오늘 작업 일정
-    const qualityListHtml = qualityRows.slice(0, 4).map(r => `
-      <div class="dash-list-row">
-        <div class="dash-list-main">
-          <span class="dash-badge is-amber">대기</span>
-          <span class="dash-list-text">${escapeHtmlPlan(r.name || '-')} <small style="color:var(--text-muted);">(LOT ${escapeHtmlPlan(r.lotNo || '-')})</small></span>
-        </div>
-        <span class="dash-list-meta">${formatNumberDisplay(r.qty || 0)}개</span>
-      </div>
-    `).join('');
-
-    const todayInspHtml = todayInspRows.slice(0, 4).map(({ row, todayPlan }) => {
-      const sumToday = parseSafeInt(todayPlan.assembly) + parseSafeInt(todayPlan.inspect) + parseSafeInt(todayPlan.pack);
-      return `
-        <div class="dash-list-row">
-          <div class="dash-list-main">
-            <span class="dash-badge is-blue">${escapeHtmlPlan(row.line || '-')}</span>
-            <span class="dash-list-text">${escapeHtmlPlan(row.name || '-')} <small style="color:var(--text-muted);">(LOT ${escapeHtmlPlan(row.lotNo || '-')})</small></span>
-          </div>
-          <span class="dash-list-meta">금일 ${formatNumberDisplay(sumToday)}개</span>
-        </div>
-      `;
-    }).join('');
-
-    // 하단 3열: 검정 파이프라인 / 생산일보 / 근태+관리자알림
     const prodRowsHtml = prodStatusList.map(item => `
       <div class="dash-list-row">
         <div class="dash-list-main">
           <span class="dash-badge ${item.done ? 'is-green' : 'is-amber'}">${item.done ? '작성완료' : '미작성'}</span>
           <span class="dash-list-text">${escapeHtmlPlan(item.line)}</span>
         </div>
-        <span class="dash-list-meta">${item.done ? `실적 ${formatNumberDisplay(item.totalQty)} · ${item.totalHours.toFixed(1)}H` : '입력 대기'}</span>
+        <span class="dash-list-meta">${item.done ? `실적 ${fmtCnt(item.totalQty)} · ${item.totalHours.toFixed(1)}H` : '입력 대기'}</span>
       </div>
     `).join('');
 
-    const attListHtml = todayAtt.slice(0, 5).map(rec => {
+    const attListHtml = todayAtt.slice(0, 4).map(rec => {
       const w = workerMap.get(rec.workerId);
       const t = typeMap.get(rec.typeId);
       const wName = w ? w.name : (rec.workerName || '-');
@@ -37434,85 +37599,164 @@
     }).join('');
 
     host.innerHTML = `
-      <div class="dash-kpi-grid">${kpiCards.join('')}</div>
+      <!-- 1단: 최상단 긴급·이상 경보 배너 -->
+      <div class="dash-urgent-banner ${anomalyRows.length === 0 && prodMissingLines.length === 0 ? 'is-clear' : ''}">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span class="dash-badge ${urgentCount > 0 ? 'is-red' : 'is-green'}" style="font-size:12px; padding:4px 10px;">
+            ${urgentCount > 0 ? `긴급·지연 ${fmtCnt(urgentCount)}건` : '긴급 지연 없음'}
+          </span>
+          <span style="font-size:13px; font-weight:700; color:var(--text-main);">
+            ${anomalyRows.length > 0
+              ? `이상 감지 총 <b>${fmtCnt(anomalyRows.length)}건</b> (감지기·유도등 수검 -5영업일 / 수신기 납기 -5영업일 기준 · 주말 제외)`
+              : '현재 진행 중인 품목에 이상/긴급 이슈가 없습니다.'}
+          </span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          ${prodMissingLines.length > 0 ? `<span class="dash-badge is-amber">일보 미작성: ${escapeHtmlPlan(prodMissingLines.join(', '))}</span>` : ''}
+          ${pendingAuthCnt > 0 ? `<button type="button" class="btn btn-xs btn-outline" data-dash-goto="tab-settings" data-dash-sub="auth">관리자 승인대기 ${fmtCnt(pendingAuthCnt)}건</button>` : ''}
+        </div>
+      </div>
 
-      <div class="dash-grid-2">
-        <div class="dash-card">
-          <div class="dash-card-head">
-            <div class="dash-card-title">
-              <span>긴급 처리 필요 (납기임박 · 일정 미배정)</span>
-              <span class="dash-count-pill ${rpUrgentList.length + unplannedRows.length > 0 ? 'is-danger' : ''}">${rpUrgentList.length + unplannedRows.length}건</span>
-            </div>
-            <button type="button" class="dash-head-action" data-dash-goto="tab-inspection">일정계획 →</button>
+      <!-- 2단: 4대 핵심 이상 카운터 -->
+      <div class="dash-kpi-grid cols-4">
+        <div class="dash-kpi-card tone-red is-clickable" data-dash-issue-filter="URGENT">
+          <div class="dash-kpi-top"><span class="dash-kpi-label">긴급 · 지연 (-5영업일 이내)</span><span class="dash-kpi-link">필터 →</span></div>
+          <div class="dash-kpi-value">${fmtCnt(urgentCount)}건</div>
+          <div class="dash-kpi-sub">수검일 / 납기일 임박·경과</div>
+        </div>
+        <div class="dash-kpi-card tone-amber is-clickable" data-dash-issue-filter="CERT">
+          <div class="dash-kpi-top"><span class="dash-kpi-label">검정 미등록 · 미신청</span><span class="dash-kpi-link">필터 →</span></div>
+          <div class="dash-kpi-value">${fmtCnt(certIssueCount)}건</div>
+          <div class="dash-kpi-sub">계획·수신기 대비 검정 누락</div>
+        </div>
+        <div class="dash-kpi-card tone-blue is-clickable" data-dash-issue-filter="PLAN">
+          <div class="dash-kpi-top"><span class="dash-kpi-label">일정 미배정 · 품검 대기</span><span class="dash-kpi-link">필터 →</span></div>
+          <div class="dash-kpi-value">${fmtCnt(planIssueCount)}건</div>
+          <div class="dash-kpi-sub">생산일정·품질검사 진행 필요</div>
+        </div>
+        <div class="dash-kpi-card tone-emerald is-clickable" data-dash-goto="tab-production" data-dash-sub="daily">
+          <div class="dash-kpi-top"><span class="dash-kpi-label">생산일보 (${escapeHtmlPlan(targetProdDate)})</span><span class="dash-kpi-link">작성 →</span></div>
+          <div class="dash-kpi-value">${fmtCnt(prodDoneCnt)} / ${fmtCnt(prodStatusList.length)}반</div>
+          <div class="dash-kpi-sub">${prodMissingLines.length > 0 ? `${escapeHtmlPlan(prodMissingLines.join(', '))} 미작성` : '전체 작업반 작성 완료'}</div>
+        </div>
+      </div>
+
+      <!-- 3단: 2개 업무 흐름 파이프라인 (생산계획 흐름 / 수신기계획 흐름) -->
+      <div class="dash-flow-grid">
+        <div class="dash-flow-card">
+          <div class="dash-flow-head">
+            <span class="dash-flow-title">일반 라인 흐름 <small style="font-weight:600; color:var(--text-sub);">(감지기반 · 유도등반)</small></span>
+            <button type="button" class="dash-head-action" data-dash-issue-filter="FLOW_NORMAL">이상 ${fmtCnt(normalRows.length)}건 보기 →</button>
           </div>
-          <div class="dash-list">
-            ${urgentItemsHtml || '<div class="dash-empty">현재 납기임박 또는 일정 미배정 이슈가 없습니다.</div>'}
+          <div class="dash-flow-steps">
+            <div class="dash-flow-step ${normalStepCounts.plan > 0 ? 'has-issue' : ''}" data-dash-goto="tab-plan">
+              <span class="dash-flow-step-lbl">1. 생산계획</span>
+              <span class="dash-flow-step-val">${normalStepCounts.plan > 0 ? `미등록 ${fmtCnt(normalStepCounts.plan)}` : '정상'}</span>
+            </div>
+            <div class="dash-flow-step ${normalStepCounts.cert > 0 ? 'has-issue' : ''}" data-dash-goto="tab-certification">
+              <span class="dash-flow-step-lbl">2. 검정현황</span>
+              <span class="dash-flow-step-val">${normalStepCounts.cert > 0 ? `대기 ${fmtCnt(normalStepCounts.cert)}` : '정상'}</span>
+            </div>
+            <div class="dash-flow-step ${normalStepCounts.insp > 0 ? 'has-issue' : ''}" data-dash-goto="tab-inspection">
+              <span class="dash-flow-step-lbl">3. 생산실적</span>
+              <span class="dash-flow-step-val">${normalStepCounts.insp > 0 ? `이슈 ${fmtCnt(normalStepCounts.insp)}` : '정상'}</span>
+            </div>
+            <div class="dash-flow-step ${normalStepCounts.daily > 0 ? 'has-issue' : ''}" data-dash-goto="tab-production" data-dash-sub="daily">
+              <span class="dash-flow-step-lbl">4. 생산일보</span>
+              <span class="dash-flow-step-val">${normalStepCounts.daily > 0 ? `미작성 ${fmtCnt(normalStepCounts.daily)}반` : '완료'}</span>
+            </div>
           </div>
         </div>
 
-        <div class="dash-card">
-          <div class="dash-card-head">
-            <div class="dash-card-title">
-              <span>품질검사 대기 &amp; 오늘의 작업 일정</span>
-              <span class="dash-count-pill ${qualityRows.length > 0 ? 'is-amber' : ''}">품검 ${qualityRows.length}건</span>
-            </div>
-            <button type="button" class="dash-head-action" data-dash-goto="tab-quality">품질검사 →</button>
+        <div class="dash-flow-card">
+          <div class="dash-flow-head">
+            <span class="dash-flow-title">수신기 라인 흐름 <small style="font-weight:600; color:var(--text-sub);">(수신기반)</small></span>
+            <button type="button" class="dash-head-action" data-dash-issue-filter="FLOW_RECEIVER">이상 ${fmtCnt(receiverRows.length)}건 보기 →</button>
           </div>
-          <div class="dash-list">
-            ${qualityListHtml || '<div class="dash-empty">품질검사 대기 항목이 없습니다.</div>'}
-            ${todayInspHtml ? `<div style="margin-top:4px;font-size:11px;font-weight:700;color:var(--text-sub);">오늘(${escapeHtmlPlan(todayStr)}) 예정 작업</div>${todayInspHtml}` : ''}
+          <div class="dash-flow-steps">
+            <div class="dash-flow-step ${receiverStepCounts.plan > 0 ? 'has-issue' : ''}" data-dash-goto="tab-receiver-plan">
+              <span class="dash-flow-step-lbl">1. 수신기계획</span>
+              <span class="dash-flow-step-val">${receiverStepCounts.plan > 0 ? `임박 ${fmtCnt(receiverStepCounts.plan)}` : '정상'}</span>
+            </div>
+            <div class="dash-flow-step ${receiverStepCounts.cert > 0 ? 'has-issue' : ''}" data-dash-goto="tab-certification">
+              <span class="dash-flow-step-lbl">2. 검정현황</span>
+              <span class="dash-flow-step-val">${receiverStepCounts.cert > 0 ? `미신청 ${fmtCnt(receiverStepCounts.cert)}` : '정상'}</span>
+            </div>
+            <div class="dash-flow-step ${receiverStepCounts.insp > 0 ? 'has-issue' : ''}" data-dash-goto="tab-inspection">
+              <span class="dash-flow-step-lbl">3. 생산실적</span>
+              <span class="dash-flow-step-val">${receiverStepCounts.insp > 0 ? `이슈 ${fmtCnt(receiverStepCounts.insp)}` : '정상'}</span>
+            </div>
+            <div class="dash-flow-step ${receiverStepCounts.daily > 0 ? 'has-issue' : ''}" data-dash-goto="tab-production" data-dash-sub="daily">
+              <span class="dash-flow-step-lbl">4. 생산일보</span>
+              <span class="dash-flow-step-val">${receiverStepCounts.daily > 0 ? '미작성 1반' : '완료'}</span>
+            </div>
           </div>
         </div>
       </div>
 
+      <!-- 4단 (메인): 품목별 이상·긴급 진행상태 추적 그리드 -->
+      <div class="dash-card">
+        <div class="dash-issue-toolbar">
+          <div class="dash-issue-filter-chips">
+            <button type="button" class="dash-filter-chip ${curFilter === 'ALL' ? 'active' : ''}" data-dash-issue-filter="ALL">전체 이상 (${fmtCnt(anomalyRows.length)})</button>
+            <button type="button" class="dash-filter-chip is-danger ${curFilter === 'URGENT' ? 'active' : ''}" data-dash-issue-filter="URGENT">긴급·지연 (${fmtCnt(urgentCount)})</button>
+            <button type="button" class="dash-filter-chip ${curFilter === 'CERT' ? 'active' : ''}" data-dash-issue-filter="CERT">검정 미등록·미신청 (${fmtCnt(certIssueCount)})</button>
+            <button type="button" class="dash-filter-chip ${curFilter === 'PLAN' ? 'active' : ''}" data-dash-issue-filter="PLAN">일정 미배정·품검대기 (${fmtCnt(planIssueCount)})</button>
+          </div>
+          <input type="text" id="dash-issue-search-input" class="form-input form-input-sm" value="${escapeHtmlPlan(state.dashboardIssueSearch || '')}" placeholder="품명, 로트, 현장명 검색..." style="width:220px;">
+        </div>
+
+        <div class="dash-issue-table-wrap">
+          <table class="dash-issue-table">
+            <thead>
+              <tr>
+                <th style="width:120px;">이상상태</th>
+                <th style="width:110px;">흐름 · 반</th>
+                <th style="min-width:190px;">품명 / 현장</th>
+                <th style="width:105px;">로트번호</th>
+                <th style="width:72px; text-align:right;">수량</th>
+                <th style="width:125px;">기준일(수검/납기)</th>
+                <th style="width:290px;">진행 단계</th>
+                <th style="width:180px;">감지 사유</th>
+                <th style="width:82px; text-align:center;">처리</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filteredAnomalies.length === 0
+                ? '<tr><td colspan="9" style="text-align:center; padding:28px; color:var(--text-sub); font-weight:600;">해당 조건에 해당하는 이상·긴급 항목이 없습니다.</td></tr>'
+                : filteredAnomalies.map(r => `
+                  <tr class="${r.severity <= 1 ? 'is-critical' : ''}">
+                    <td><span class="dash-badge ${r.badgeCls}">${escapeHtmlPlan(r.badgeText)}</span></td>
+                    <td><span class="dash-badge ${r.flow === 'receiver' ? 'is-purple' : 'is-blue'}">${escapeHtmlPlan(r.line)}</span></td>
+                    <td style="font-weight:700;">${escapeHtmlPlan(r.name)}</td>
+                    <td style="color:var(--text-sub);">${escapeHtmlPlan(r.lotNo || '-')}</td>
+                    <td style="text-align:right; font-weight:600;">${fmtCnt(r.qty)}</td>
+                    <td style="color:var(--text-sub);">${escapeHtmlPlan(r.dateLabel)}</td>
+                    <td>${renderStepperHtml(r.steps)}</td>
+                    <td style="color:var(--text-sub); font-size:11.5px;">${escapeHtmlPlan(r.reason)}</td>
+                    <td style="text-align:center;">
+                      <button type="button" class="btn btn-xs btn-outline" data-dash-goto="${escapeHtmlPlan(r.gotoTab)}">${escapeHtmlPlan(r.gotoLabel)}</button>
+                    </td>
+                  </tr>
+                `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 5단 (하단 보조 위젯): 반별 일보 · 근태 / 공수·수수료 / DB 사용량 -->
       <div class="dash-grid-3">
         <div class="dash-card">
           <div class="dash-card-head">
-            <div class="dash-card-title"><span>검정 진행 현황</span></div>
-            <button type="button" class="dash-head-action" data-dash-goto="tab-certification">검정현황 →</button>
-          </div>
-          <div class="dash-pipeline" style="grid-template-columns: repeat(4, minmax(0, 1fr));">
-            <div class="dash-pipe-step"><span class="dash-pipe-label">등록완료</span><span class="dash-pipe-val" style="color:var(--primary);">${pipeCounts.등록완료}</span></div>
-            <div class="dash-pipe-step"><span class="dash-pipe-label">검정신청</span><span class="dash-pipe-val" style="color:var(--purple);">${pipeCounts.검정신청}</span></div>
-            <div class="dash-pipe-step"><span class="dash-pipe-label">품검요청</span><span class="dash-pipe-val" style="color:#d97706;">${pipeCounts.품검요청}</span></div>
-            <div class="dash-pipe-step"><span class="dash-pipe-label">일정완료</span><span class="dash-pipe-val" style="color:var(--success);">${pipeCounts.일정완료}</span></div>
-          </div>
-          ${(() => {
-            const unreg = computeDashUnregisteredPlanCert(lineFilter);
-            return unreg.unregCount > 0
-              ? `<div class="dash-alert-strip"><span>${unreg.curMonth}월 계획 대비 검정 미등록 <b>${unreg.unregCount}건</b> (${formatNumberDisplay(unreg.unregQty)}개)</span><button type="button" class="btn btn-xs btn-outline" data-dash-goto="tab-certification">등록하기</button></div>`
-              : `<div style="font-size:11.5px;color:var(--success);font-weight:700;padding-top:4px;">✓ ${unreg.curMonth}월 생산계획 항목 검정 등록 완료</div>`;
-          })()}
-        </div>
-
-        <div class="dash-card">
-          <div class="dash-card-head">
-            <div class="dash-card-title"><span>반별 생산일보 현황</span></div>
+            <div class="dash-card-title"><span>반별 생산일보 · 금일 근태 (${fmtCnt(todayAtt.length)}명)</span></div>
             <button type="button" class="dash-head-action" data-dash-goto="tab-production" data-dash-sub="daily">일보작성 →</button>
           </div>
-          <div class="dash-list">${prodRowsHtml}</div>
-        </div>
-
-        <div class="dash-card">
-          <div class="dash-card-head">
-            <div class="dash-card-title"><span>금일 근태 변동</span><span class="dash-count-pill">${todayAtt.length}명</span></div>
-            <button type="button" class="dash-head-action" data-dash-goto="tab-attendance" data-dash-sub="attendance">캘린더 →</button>
-          </div>
           <div class="dash-list">
-            ${attListHtml || '<div class="dash-empty">오늘 등록된 근태 변동 인원이 없습니다.</div>'}
+            ${prodRowsHtml}
+            ${attListHtml ? `<div style="margin-top:4px;font-size:11px;font-weight:700;color:var(--text-sub);">금일 근태 변동</div>${attListHtml}` : ''}
           </div>
-          ${pendingAuthCnt > 0 ? `
-            <div class="dash-alert-strip">
-              <span>관리자 알림: 가입승인 / 비번초기화 ${pendingAuthCnt}건</span>
-              <button type="button" class="btn btn-xs btn-outline" data-dash-goto="tab-settings" data-dash-sub="auth">처리하기</button>
-            </div>
-          ` : ''}
         </div>
-      </div>
-
-      <div class="dash-grid-3">
-        ${perms.workhours !== 'none' ? buildDashWorkhoursCardHtml(todayStr.slice(0, 7), lineFilter) : ''}
-        ${perms.cert !== 'none' ? buildDashCertFeeCardHtml(todayStr.slice(0, 4), parseInt(todayStr.slice(5, 7), 10) || 1) : ''}
+        ${perms.workhours !== 'none' ? buildDashWorkhoursCardHtml(todayStr.slice(0, 7), lineFilter) : (perms.cert !== 'none' ? buildDashCertFeeCardHtml(todayStr.slice(0, 4), parseInt(todayStr.slice(5, 7), 10) || 1) : '')}
         ${buildDashFirestoreUsageCardHtml()}
       </div>
     `;
@@ -38481,6 +38725,14 @@
         return;
       }
 
+      const issueFilterTarget = e.target.closest('[data-dash-issue-filter]');
+      if (issueFilterTarget) {
+        const nextF = issueFilterTarget.dataset.dashIssueFilter || 'ALL';
+        state.dashboardIssueFilter = (state.dashboardIssueFilter === nextF && nextF !== 'ALL') ? 'ALL' : nextF;
+        renderDashboardIssues();
+        return;
+      }
+
       const target = e.target.closest('[data-dash-goto]');
       if (!target) return;
       const tabId = target.dataset.dashGoto;
@@ -38492,6 +38744,15 @@
       if (e.target && e.target.id === 'dash-kpi-item-search') {
         state.dashboardKpiItemSearch = e.target.value || '';
         renderDashboardKpi(true);
+      } else if (e.target && e.target.id === 'dash-issue-search-input') {
+        const pos = e.target.selectionStart;
+        state.dashboardIssueSearch = e.target.value || '';
+        renderDashboardIssues();
+        const reEl = document.getElementById('dash-issue-search-input');
+        if (reEl) {
+          reEl.focus();
+          try { if (pos !== null) reEl.setSelectionRange(pos, pos); } catch (err) { /* ignore */ }
+        }
       }
     });
   }
@@ -43053,6 +43314,53 @@
 
     delegateModalEvents(document.getElementById('ureq-modal-body'));
     delegateModalEvents(document.getElementById('cert-change-alerts-body'));
+  }
+
+  // 파일 수정 시각(Last-Modified) 기반 자동 빌드번호 표시
+  async function initAutoBuildBadge() {
+    const badge = document.getElementById('app-build-badge');
+    if (!badge) return;
+    const formatBuild = (d) => {
+      if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
+      const yy = String(d.getFullYear()).slice(-2);
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      return `b${yy}${mm}${dd}.${hh}${mi}`;
+    };
+
+    let latest = document.lastModified ? new Date(document.lastModified) : new Date();
+    const initialTxt = formatBuild(latest);
+    if (initialTxt) badge.textContent = initialTxt;
+
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      try {
+        const files = ['index.html', 'app.js', 'style.css', 'biz-plan-reports.js'];
+        const dates = await Promise.all(files.map(async f => {
+          try {
+            const res = await fetch(f, { method: 'HEAD', cache: 'no-cache' });
+            const lm = res.headers.get('Last-Modified');
+            return lm ? new Date(lm) : null;
+          } catch (e) {
+            return null;
+          }
+        }));
+        dates.forEach(d => {
+          if (d && !Number.isNaN(d.getTime()) && d > latest) latest = d;
+        });
+        const txt = formatBuild(latest);
+        if (txt) {
+          badge.textContent = txt;
+          badge.title = `자동 빌드번호 (${latest.toLocaleString('ko-KR')} 수정 기준)`;
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAutoBuildBadge);
+  } else {
+    initAutoBuildBadge();
   }
 
 })();

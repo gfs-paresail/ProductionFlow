@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="gfsMesBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="55%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1e40af"/>
+    </linearGradient>
+    <linearGradient id="gfsMesAccent" x1="20" y1="44" x2="52" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#bae6fd"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#gfsMesBg)"/>
+  <!-- 큐브 상단면 (은은한 하이라이트) -->
+  <path d="M31 13L47 22L31 31L15 22L31 13Z" fill="rgba(255,255,255,0.2)" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/>
+  <!-- 큐브 좌측면 -->
+  <path d="M15 22V40L31 49V31" fill="rgba(255,255,255,0.08)" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/>
+  <!-- 큐브 우측면 (하단선) -->
+  <path d="M47 22V28M31 49L44 41.7" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 상승 실적 화살표 -->
+  <path d="M23 41L32 33L38 37L50 24" stroke="url(#gfsMesAccent)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M42.5 24H50V31.5" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -16,10 +16,12 @@
     focusMonth1: Math.max(1, new Date().getMonth()),
     focusMonth2: new Date().getMonth() + 1,
     focusQuarter: Math.floor(new Date().getMonth() / 3) + 1,
+    focusShareQuarter: Math.floor(new Date().getMonth() / 3) + 1,
     varMonth: new Date().getMonth() + 1,
     varSnap1: '',
     varSnap2: '__CURRENT__',
     summaryNotes: {},
+    customGroups: [], // [{ id, name, entries: [{ type: 'item'|'itemGroup', code?, name? }] }]
     initialized: false
   };
 
@@ -74,8 +76,11 @@
       if (p.focusMonth1) repState.focusMonth1 = Number(p.focusMonth1);
       if (p.focusMonth2) repState.focusMonth2 = Number(p.focusMonth2);
       if (p.focusQuarter) repState.focusQuarter = Number(p.focusQuarter);
+      if (p.focusShareQuarter) repState.focusShareQuarter = Number(p.focusShareQuarter);
+      else if (p.focusQuarter) repState.focusShareQuarter = Number(p.focusQuarter);
       if (p.varMonth) repState.varMonth = Number(p.varMonth);
       if (p.summaryNotes && typeof p.summaryNotes === 'object') repState.summaryNotes = p.summaryNotes;
+      if (Array.isArray(p.customGroups)) repState.customGroups = p.customGroups;
     } catch (e) { /* ignore */ }
   }
 
@@ -87,8 +92,10 @@
         focusMonth1: repState.focusMonth1,
         focusMonth2: repState.focusMonth2,
         focusQuarter: repState.focusQuarter,
+        focusShareQuarter: repState.focusShareQuarter,
         varMonth: repState.varMonth,
-        summaryNotes: repState.summaryNotes
+        summaryNotes: repState.summaryNotes,
+        customGroups: repState.customGroups
       }));
     } catch (e) { /* ignore */ }
   }
@@ -842,6 +849,7 @@
         <span>단위: 수량(개) · 금액(백만원)</span>
         <span>${d.y1}년(1차 상반기 · 2차 하반기 · 운영실적&계획) 및 ${d.y2}년 비교 총괄표</span>
       </div>
+      <div class="bp-rep-table-scroll">
       <table class="grid-table bp-rep-table">
         <thead>
           <tr>
@@ -866,6 +874,7 @@
         </thead>
         <tbody>${buildRowsHtml()}</tbody>
       </table>
+      </div>
     `;
   }
 
@@ -880,48 +889,174 @@
     const bizUse = bizH2.totQty > 0 ? bizH2 : biz;
     const op = getPlanMonthlyTotals(year);
 
+    // 품목정보의 '사용' 상태 품목만 대상으로 함
+    const masterList = (ctx.certMasterItems || []).filter(it => it && it.useYn !== '미사용');
+    const masterMap = new Map(masterList.map(it => [String(it.code || '').trim(), it]));
+    const masterOrderMap = new Map(masterList.map((it, idx) => [String(it.code || '').trim(), idx]));
+
+    // 품목코드별 사업계획 / 운영실적 집계 맵 구성
+    const bizByCode = new Map();
+    const bizAmtByCode = new Map();
+    bizUse.rows.forEach(r => {
+      const code = String(r.code || '').trim();
+      if (!code) return;
+      if (!bizByCode.has(code)) bizByCode.set(code, new Array(12).fill(0));
+      if (!bizAmtByCode.has(code)) bizAmtByCode.set(code, new Array(12).fill(0));
+      const arr = bizByCode.get(code);
+      const amtArr = bizAmtByCode.get(code);
+      r.byMonth.forEach((m, idx) => {
+        arr[idx] += isAmt ? m.amt : m.qty;
+        amtArr[idx] += m.amt;
+      });
+    });
+
+    const opByCode = new Map();
+    const opSrc = isAmt ? op.analyticsAmt : op.analyticsQty;
+    if (opSrc && Array.isArray(opSrc.itemSummaries)) {
+      opSrc.itemSummaries.forEach(st => {
+        const code = String(st.item?.code || '').trim();
+        if (!code) return;
+        if (!opByCode.has(code)) opByCode.set(code, new Array(12).fill(0));
+        const arr = opByCode.get(code);
+        st.byMonth.forEach((m, idx) => { arr[idx] += (m.prod || 0); });
+      });
+    }
+
+    const opAmtByCode = new Map();
+    if (op.analyticsAmt && Array.isArray(op.analyticsAmt.itemSummaries)) {
+      op.analyticsAmt.itemSummaries.forEach(st => {
+        const code = String(st.item?.code || '').trim();
+        if (!code) return;
+        if (!opAmtByCode.has(code)) opAmtByCode.set(code, new Array(12).fill(0));
+        const arr = opAmtByCode.get(code);
+        st.byMonth.forEach((m, idx) => { arr[idx] += (m.prod || 0); });
+      });
+    }
+
+    const addArr = (dst, src) => {
+      if (!src) return;
+      for (let i = 0; i < 12; i++) dst[i] += (src[i] || 0);
+    };
+
+    // 사용자 정의 그룹이 설정된 경우: 배정된 그룹과 항목만 표시
+    if (Array.isArray(repState.customGroups) && repState.customGroups.length > 0) {
+      return repState.customGroups.map(grp => {
+        const bucket = {
+          name: grp.name || '그룹',
+          bizM: new Array(12).fill(0),
+          opM: new Array(12).fill(0),
+          bizAmtM: new Array(12).fill(0),
+          opAmtM: new Array(12).fill(0),
+          itemList: []
+        };
+        (grp.entries || []).forEach(entry => {
+          if (entry.type === 'item') {
+            const code = String(entry.code || '').trim();
+            const mItem = masterMap.get(code);
+            if (!mItem) return; // 미사용 또는 삭제된 품목 제외
+            const bizM = (bizByCode.get(code) || new Array(12).fill(0)).slice();
+            const opM = (opByCode.get(code) || new Array(12).fill(0)).slice();
+            addArr(bucket.bizM, bizM);
+            addArr(bucket.opM, opM);
+            addArr(bucket.bizAmtM, bizAmtByCode.get(code));
+            addArr(bucket.opAmtM, opAmtByCode.get(code));
+            bucket.itemList.push({
+              code,
+              name: String(mItem.altName || mItem.name || code).trim(),
+              bizM,
+              opM
+            });
+          } else if (entry.type === 'itemGroup') {
+            const gName = String(entry.name || '').trim();
+            const matched = masterList.filter(it => String(it.itemGroup || '').trim() === gName);
+            const bizM = new Array(12).fill(0);
+            const opM = new Array(12).fill(0);
+            matched.forEach(it => {
+              const c = String(it.code || '').trim();
+              addArr(bizM, bizByCode.get(c));
+              addArr(opM, opByCode.get(c));
+              addArr(bucket.bizAmtM, bizAmtByCode.get(c));
+              addArr(bucket.opAmtM, opAmtByCode.get(c));
+            });
+            addArr(bucket.bizM, bizM);
+            addArr(bucket.opM, opM);
+            bucket.itemList.push({
+              code: '',
+              name: `${gName} (그룹·${matched.length})`,
+              isGroupBundle: true,
+              bizM,
+              opM
+            });
+          } else if (entry.type === 'bundle') {
+            const igSet = new Set((entry.itemGroups || []).map(x => String(x || '').trim()).filter(Boolean));
+            const codeSet = new Set((entry.codes || []).map(x => String(x || '').trim()).filter(Boolean));
+            const seen = new Set();
+            const bizM = new Array(12).fill(0);
+            const opM = new Array(12).fill(0);
+            masterList.forEach(it => {
+              const c = String(it.code || '').trim();
+              const ig = String(it.itemGroup || '').trim();
+              if (!c || seen.has(c)) return;
+              if (codeSet.has(c) || (ig && igSet.has(ig))) {
+                seen.add(c);
+                addArr(bizM, bizByCode.get(c));
+                addArr(opM, opByCode.get(c));
+                addArr(bucket.bizAmtM, bizAmtByCode.get(c));
+                addArr(bucket.opAmtM, opAmtByCode.get(c));
+              }
+            });
+            addArr(bucket.bizM, bizM);
+            addArr(bucket.opM, opM);
+            bucket.itemList.push({
+              code: '',
+              name: `${String(entry.name || '묶음').trim()} (${seen.size})`,
+              isGroupBundle: true,
+              bizM,
+              opM
+            });
+          }
+        });
+        return bucket;
+      });
+    }
+
+    // 기본(그룹 미설정 시): 품목정보의 모든 '사용' 품목을 기본 품목군별로 전체 표시
     const catOrder = ['감지기', '중계기', '유도등', '수신기', 'PBL류', '기타'];
     const catMap = new Map(catOrder.map(c => [c, {
       name: c,
       bizM: new Array(12).fill(0),
       opM: new Array(12).fill(0),
       bizAmtM: new Array(12).fill(0),
-      opAmtM: new Array(12).fill(0)
+      opAmtM: new Array(12).fill(0),
+      items: new Map()
     }]));
 
-    const masterMap = new Map((ctx.certMasterItems || []).map(it => [String(it.code || '').trim(), it]));
-
-    bizUse.rows.forEach(r => {
-      const mItem = masterMap.get(r.code) || { name: r.name, group: r.line, itemGroup: r.group };
+    masterList.forEach((mItem, idx) => {
+      const code = String(mItem.code || '').trim();
       const cat = getItemCategoryBucket(mItem);
       const bucket = catMap.get(cat);
-      r.byMonth.forEach((m, idx) => {
-        bucket.bizM[idx] += isAmt ? m.amt : m.qty;
-        bucket.bizAmtM[idx] += m.amt;
+      const itemName = String(mItem.altName || mItem.name || code).trim();
+      const bizM = (bizByCode.get(code) || new Array(12).fill(0)).slice();
+      const opM = (opByCode.get(code) || new Array(12).fill(0)).slice();
+      addArr(bucket.bizM, bizM);
+      addArr(bucket.opM, opM);
+      addArr(bucket.bizAmtM, bizAmtByCode.get(code));
+      addArr(bucket.opAmtM, opAmtByCode.get(code));
+      bucket.items.set(code || itemName, {
+        code,
+        name: itemName,
+        order: masterOrderMap.has(code) ? masterOrderMap.get(code) : idx,
+        bizM,
+        opM
       });
     });
 
-    const opSrc = isAmt ? op.analyticsAmt : op.analyticsQty;
-    if (opSrc && Array.isArray(opSrc.itemSummaries)) {
-      opSrc.itemSummaries.forEach(st => {
-        const cat = getItemCategoryBucket(st.item);
-        const bucket = catMap.get(cat);
-        st.byMonth.forEach((m, idx) => {
-          bucket.opM[idx] += (m.prod || 0);
-        });
-      });
-    }
-    if (op.analyticsAmt && Array.isArray(op.analyticsAmt.itemSummaries)) {
-      op.analyticsAmt.itemSummaries.forEach(st => {
-        const cat = getItemCategoryBucket(st.item);
-        const bucket = catMap.get(cat);
-        st.byMonth.forEach((m, idx) => {
-          bucket.opAmtM[idx] += (m.prod || 0);
-        });
-      });
-    }
-
-    return catOrder.map(c => catMap.get(c));
+    return catOrder.map(c => {
+      const b = catMap.get(c);
+      const itemList = Array.from(b.items.values())
+        .sort((a, b2) => (a.order - b2.order) || a.name.localeCompare(b2.name, 'ko'));
+      return { ...b, itemList };
+    });
   }
 
   function renderMonthlyReport(host) {
@@ -943,6 +1078,8 @@
     const m1 = Math.min(12, Math.max(1, repState.focusMonth1)) - 1;
     const m2 = Math.min(12, Math.max(1, repState.focusMonth2)) - 1;
     const fq = Math.min(4, Math.max(1, repState.focusQuarter)) - 1;
+    const fqShare = Math.min(4, Math.max(1, repState.focusShareQuarter || repState.focusQuarter)) - 1;
+    const qMonths = [fq * 3, fq * 3 + 1, fq * 3 + 2];
     const qSum = (arr, q) => (arr[q * 3] || 0) + (arr[q * 3 + 1] || 0) + (arr[q * 3 + 2] || 0);
 
     const totBizM = new Array(12).fill(0);
@@ -950,38 +1087,57 @@
     const totBizAmtM = new Array(12).fill(0);
     const totOpAmtM = new Array(12).fill(0);
 
-    let tbodyHtml = '';
-    cats.forEach(c => {
+    const buildRowCells = (rowObj) => {
       let rowBizTot = 0;
       let rowOpTot = 0;
+      for (let m = 0; m < 12; m++) {
+        rowBizTot += rowObj.bizM[m];
+        rowOpTot += rowObj.opM[m];
+      }
       let cells = '';
+      qMonths.forEach(m => {
+        cells += `<td class="text-right">${fmtCell(rowObj.bizM[m])}</td><td class="text-right">${fmtCell(rowObj.opM[m])}</td>`;
+      });
+      for (let q = 0; q < 4; q++) {
+        cells += `<td class="text-right bp-rep-q-cell">${fmtCell(qSum(rowObj.bizM, q))}</td><td class="text-right bp-rep-q-cell">${fmtCell(qSum(rowObj.opM, q))}</td>`;
+      }
+      const qBizFocus = qSum(rowObj.bizM, fqShare);
+      const qOpFocus = qSum(rowObj.opM, fqShare);
+      return `
+        ${cells}
+        <td class="text-right font-bold">${fmtCell(rowBizTot)}</td>
+        <td class="text-right font-bold">${fmtCell(rowOpTot)}</td>
+        <td class="text-center font-bold">${rateHtml(rowOpTot, rowBizTot)}</td>
+        <td class="bp-rep-year-divider text-center">${rateHtml(rowObj.opM[m1], rowObj.bizM[m1])}</td>
+        <td class="text-right">${fmtDiff(rowObj.opM[m1], rowObj.bizM[m1])}</td>
+        <td class="text-center">${rateHtml(rowObj.opM[m2], rowObj.bizM[m2])}</td>
+        <td class="text-right">${fmtDiff(rowObj.opM[m2], rowObj.bizM[m2])}</td>
+        <td class="text-center">${rateHtml(qOpFocus, qBizFocus)}</td>
+        <td class="text-right">${fmtDiff(qOpFocus, qBizFocus)}</td>
+      `;
+    };
+
+    let tbodyHtml = '';
+    cats.forEach(c => {
       for (let m = 0; m < 12; m++) {
         totBizM[m] += c.bizM[m];
         totOpM[m] += c.opM[m];
         totBizAmtM[m] += c.bizAmtM[m];
         totOpAmtM[m] += c.opAmtM[m];
-        rowBizTot += c.bizM[m];
-        rowOpTot += c.opM[m];
-        cells += `<td class="text-right">${fmtCell(c.bizM[m])}</td><td class="text-right">${fmtCell(c.opM[m])}</td>`;
       }
-      for (let q = 0; q < 4; q++) {
-        cells += `<td class="text-right bp-rep-q-cell">${fmtCell(qSum(c.bizM, q))}</td><td class="text-right bp-rep-q-cell">${fmtCell(qSum(c.opM, q))}</td>`;
-      }
-      const qBizFocus = qSum(c.bizM, fq);
-      const qOpFocus = qSum(c.opM, fq);
+      c.itemList.forEach(it => {
+        const titleAttr = it.code ? `${it.name} (${it.code})` : it.name;
+        tbodyHtml += `
+          <tr class="bp-rep-item-row">
+            <td class="bp-rep-sticky-col" title="${esc(titleAttr)}" style="padding-left:16px; max-width:185px; overflow:hidden; text-overflow:ellipsis;">${esc(it.name)}</td>
+            ${buildRowCells(it)}
+          </tr>
+        `;
+      });
       tbodyHtml += `
-        <tr>
+        <tr class="bp-rep-q-row">
           <td class="bp-rep-sticky-col font-bold">${esc(c.name)} 소계</td>
-          ${cells}
-          <td class="text-right font-bold">${fmtCell(rowBizTot)}</td>
-          <td class="text-right font-bold">${fmtCell(rowOpTot)}</td>
-          <td class="text-center font-bold">${rateHtml(rowOpTot, rowBizTot)}</td>
-          <td class="bp-rep-year-divider text-center">${rateHtml(c.opM[m1], c.bizM[m1])}</td>
-          <td class="text-right">${fmtDiff(c.opM[m1], c.bizM[m1])}</td>
-          <td class="text-center">${rateHtml(c.opM[m2], c.bizM[m2])}</td>
-          <td class="text-right">${fmtDiff(c.opM[m2], c.bizM[m2])}</td>
-          <td class="text-center">${rateHtml(qOpFocus, qBizFocus)}</td>
-          <td class="text-right">${fmtDiff(qOpFocus, qBizFocus)}</td>
+          ${buildRowCells(c)}
         </tr>
       `;
     });
@@ -992,29 +1148,38 @@
     const grandOpAmt = totOpAmtM.reduce((a, b) => a + b, 0);
 
     let totCells = '';
-    for (let m = 0; m < 12; m++) {
+    qMonths.forEach(m => {
       totCells += `<td class="text-right">${fmtCell(totBizM[m])}</td><td class="text-right">${fmtCell(totOpM[m])}</td>`;
-    }
+    });
     for (let q = 0; q < 4; q++) {
       totCells += `<td class="text-right">${fmtCell(qSum(totBizM, q))}</td><td class="text-right">${fmtCell(qSum(totOpM, q))}</td>`;
     }
 
     let monthThs = '';
-    for (let m = 1; m <= 12; m++) monthThs += `<th colspan="2">${m}월</th>`;
+    qMonths.forEach(m => { monthThs += `<th colspan="2">${m + 1}월</th>`; });
     for (let q = 1; q <= 4; q++) monthThs += `<th colspan="2">${q}분기</th>`;
     let subThs = '';
-    for (let i = 0; i < 16; i++) subThs += `<th>사업계획</th><th>운영실적</th>`;
+    for (let i = 0; i < 7; i++) subThs += `<th>사업계획</th><th>운영실적</th>`;
 
-    let monthlyCols = '<col style="width:118px;">';
-    for (let i = 0; i < 32; i++) monthlyCols += '<col style="width:74px;">';
+    let monthlyCols = '<col style="width:170px;">';
+    for (let i = 0; i < 14; i++) monthlyCols += '<col style="width:74px;">';
     monthlyCols += '<col style="width:78px;"><col style="width:78px;"><col style="width:68px;">';
     monthlyCols += '<col style="width:68px;"><col style="width:74px;"><col style="width:68px;"><col style="width:74px;"><col style="width:68px;"><col style="width:74px;">';
 
+    const summaryVal = repState.summaryNotes[`${repState.year}_${repState.metric}`] || '';
     host.innerHTML = `
-      <div class="bp-rep-note-strip">
-        <span>기준: <strong>${isAmt ? '금액 집계표 (백만원)' : '수량 집계표 (개)'}</strong></span>
+      <div class="bp-rep-note-strip bp-rep-note-strip-monthly">
+        <span class="bp-rep-note-basis">기준: <strong>${isAmt ? '금액 집계표 (백만원)' : '수량 집계표 (개)'}</strong></span>
+        <div class="bp-rep-inline-summary">
+          <label class="bp-rep-summary-lbl" for="bp-rep-summary-note">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+            Summary
+          </label>
+          <input type="text" id="bp-rep-summary-note" class="form-input form-input-sm" value="${esc(summaryVal)}" placeholder="주요 특이사항 및 보고 써머리를 입력하세요 (자동 저장)">
+        </div>
         <span>총 사업계획 금액: <strong>${fmtMillion(grandBizAmt)}백만원</strong> · 총 운영실적 금액: <strong>${fmtMillion(grandOpAmt)}백만원</strong></span>
       </div>
+      <div class="bp-rep-table-scroll">
       <table class="grid-table bp-rep-table bp-rep-monthly-table">
         <colgroup>${monthlyCols}</colgroup>
         <thead>
@@ -1023,9 +1188,24 @@
             ${monthThs}
             <th colspan="2">${repState.year}년 총계</th>
             <th rowspan="2">진도율</th>
-            <th colspan="2" class="bp-rep-year-divider">${m1 + 1}월 점유율</th>
-            <th colspan="2">${m2 + 1}월 점유율</th>
-            <th colspan="2">${fq + 1}분기 점유율</th>
+            <th colspan="2" class="bp-rep-year-divider bp-rep-hdr-select-th">
+              <button type="button" class="bp-rep-hdr-select-btn" data-bp-share-target="month1" title="클릭하여 월 선택">
+                <span>${m1 + 1}월 점유율</span>
+                <svg class="bp-rep-hdr-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+            </th>
+            <th colspan="2" class="bp-rep-hdr-select-th">
+              <button type="button" class="bp-rep-hdr-select-btn" data-bp-share-target="month2" title="클릭하여 월 선택">
+                <span>${m2 + 1}월 점유율</span>
+                <svg class="bp-rep-hdr-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+            </th>
+            <th colspan="2" class="bp-rep-hdr-select-th">
+              <button type="button" class="bp-rep-hdr-select-btn" data-bp-share-target="quarter" title="클릭하여 분기 선택">
+                <span>${fqShare + 1}분기 점유율</span>
+                <svg class="bp-rep-hdr-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+            </th>
           </tr>
           <tr>
             ${subThs}
@@ -1047,59 +1227,183 @@
             <td class="text-right">${fmtDiff(totOpM[m1], totBizM[m1])}</td>
             <td class="text-center">${rateHtml(totOpM[m2], totBizM[m2])}</td>
             <td class="text-right">${fmtDiff(totOpM[m2], totBizM[m2])}</td>
-            <td class="text-center">${rateHtml(qSum(totOpM, fq), qSum(totBizM, fq))}</td>
-            <td class="text-right">${fmtDiff(qSum(totOpM, fq), qSum(totBizM, fq))}</td>
+            <td class="text-center">${rateHtml(qSum(totOpM, fqShare), qSum(totBizM, fqShare))}</td>
+            <td class="text-right">${fmtDiff(qSum(totOpM, fqShare), qSum(totBizM, fqShare))}</td>
           </tr>
         </tfoot>
       </table>
+      </div>
     `;
   }
 
   // =========================================================================
   // 3. 경영보고자료 - 물량 변동표 (3번 사진)
   // =========================================================================
-  function getPlanSnapshotTotalsByCat(year, month1to12, metric, snapId) {
+  function getPlanSnapshotTotalsByCat(year, month1to12, metric, weekSpec) {
     const ctx = getCtx();
     const isAmt = metric === 'amount';
+    const mNum = Math.min(12, Math.max(1, Number(month1to12) || 1));
+    let resolvedWNum = weekSpec === 'last' ? 4 : Math.max(1, Number(weekSpec) || 1);
+
+    const masterList = (ctx.certMasterItems || []).filter(it => it && it.useYn !== '미사용');
+    const masterMap = new Map(masterList.map(it => [String(it.code || '').trim(), it]));
+    const masterOrderMap = new Map(masterList.map((it, idx) => [String(it.code || '').trim(), idx]));
+
+    const targetPd = ctx.planData;
+    const srcByCode = new Map();
+    const amtByCode = new Map();
+
+    if (targetPd && typeof root.computeDashPlanAnalytics === 'function') {
+      const mIdx = mNum - 1;
+      const nextIdx = mIdx < 11 ? mIdx + 1 : mIdx;
+      const aQty = root.computeDashPlanAnalytics(targetPd, String(year), mNum, 'qty', 'ALL');
+      const aAmt = root.computeDashPlanAnalytics(targetPd, String(year), mNum, 'amount', 'ALL');
+      const src = isAmt ? aAmt : aQty;
+
+      const monthWeeks = (src?.curWeeks || []).filter(w => Number(w.month) === mNum);
+      if (weekSpec === 'last' && monthWeeks.length > 0) {
+        resolvedWNum = monthWeeks.length;
+      }
+      const targetWeek = monthWeeks[resolvedWNum - 1] || null;
+
+      (src?.itemSummaries || []).forEach(st => {
+        const code = String(st.item?.code || '').trim();
+        if (!code || !targetWeek) return;
+        const wk = (st.byWeek && st.byWeek[targetWeek.id]) || {};
+        const prev = srcByCode.get(code) || { out: 0, prod: 0, stock: 0 };
+        prev.out += (wk.forecast || 0);
+        prev.prod += (wk.prod || 0);
+        prev.stock += (wk.stock || 0);
+        srcByCode.set(code, prev);
+      });
+      (aAmt?.itemSummaries || []).forEach(st => {
+        const code = String(st.item?.code || '').trim();
+        if (!code) return;
+        const cur = st.byMonth[mIdx] || {};
+        const nxt = st.byMonth[nextIdx] || {};
+        const wk = (targetWeek && st.byWeek && st.byWeek[targetWeek.id]) || {};
+        const prev = amtByCode.get(code) || { outAmt: 0, nextOutAmt: 0, stockAmt: 0 };
+        prev.outAmt += (cur.forecast || 0);
+        prev.nextOutAmt += (mIdx < 11 ? (nxt.forecast || 0) : (cur.forecast || 0));
+        prev.stockAmt += (wk.stock || 0);
+        amtByCode.set(code, prev);
+      });
+    }
+
+    const label = `${mNum}월 ${resolvedWNum}주차`;
+
+    const getCodeMetrics = (code) => {
+      const s = srcByCode.get(code) || { out: 0, prod: 0, stock: 0 };
+      const a = amtByCode.get(code) || { outAmt: 0, nextOutAmt: 0, stockAmt: 0 };
+      return {
+        out: s.out,
+        prod: s.prod,
+        stock: s.stock,
+        outAmt: a.outAmt,
+        nextOutAmt: a.nextOutAmt,
+        stockAmt: a.stockAmt
+      };
+    };
+
+    const addVarMetrics = (dst, m) => {
+      dst.out += m.out;
+      dst.prod += m.prod;
+      dst.stock += m.stock;
+      dst.outAmt += m.outAmt;
+      dst.nextOutAmt += m.nextOutAmt;
+      dst.stockAmt += m.stockAmt;
+    };
+
+    if (Array.isArray(repState.customGroups) && repState.customGroups.length > 0) {
+      const cats = repState.customGroups.map(grp => {
+        const bucket = {
+          name: grp.name || '그룹',
+          out: 0, prod: 0, stock: 0, outAmt: 0, nextOutAmt: 0, stockAmt: 0,
+          itemList: []
+        };
+        (grp.entries || []).forEach(entry => {
+          if (entry.type === 'item') {
+            const code = String(entry.code || '').trim();
+            const mItem = masterMap.get(code);
+            if (!mItem) return;
+            const m = getCodeMetrics(code);
+            addVarMetrics(bucket, m);
+            bucket.itemList.push({
+              code,
+              name: String(mItem.altName || mItem.name || code).trim(),
+              ...m
+            });
+          } else if (entry.type === 'itemGroup') {
+            const gName = String(entry.name || '').trim();
+            const matched = masterList.filter(it => String(it.itemGroup || '').trim() === gName);
+            const row = {
+              code: '',
+              name: `${gName} (그룹·${matched.length})`,
+              isGroupBundle: true,
+              out: 0, prod: 0, stock: 0, outAmt: 0, nextOutAmt: 0, stockAmt: 0
+            };
+            matched.forEach(it => addVarMetrics(row, getCodeMetrics(String(it.code || '').trim())));
+            addVarMetrics(bucket, row);
+            bucket.itemList.push(row);
+          } else if (entry.type === 'bundle') {
+            const igSet = new Set((entry.itemGroups || []).map(x => String(x || '').trim()).filter(Boolean));
+            const codeSet = new Set((entry.codes || []).map(x => String(x || '').trim()).filter(Boolean));
+            const seen = new Set();
+            const row = {
+              code: '',
+              name: '',
+              isGroupBundle: true,
+              out: 0, prod: 0, stock: 0, outAmt: 0, nextOutAmt: 0, stockAmt: 0
+            };
+            masterList.forEach(it => {
+              const c = String(it.code || '').trim();
+              const ig = String(it.itemGroup || '').trim();
+              if (!c || seen.has(c)) return;
+              if (codeSet.has(c) || (ig && igSet.has(ig))) {
+                seen.add(c);
+                addVarMetrics(row, getCodeMetrics(c));
+              }
+            });
+            row.name = `${String(entry.name || '묶음').trim()} (${seen.size})`;
+            addVarMetrics(bucket, row);
+            bucket.itemList.push(row);
+          }
+        });
+        return bucket;
+      });
+      return { cats, label };
+    }
+
     const catOrder = ['감지기', '중계기', '유도등', '수신기', 'PBL류', '기타'];
-    const map = new Map(catOrder.map(c => [c, { name: c, out: 0, prod: 0, stock: 0, outAmt: 0, nextOutAmt: 0, stockAmt: 0 }]));
+    const map = new Map(catOrder.map(c => [c, {
+      name: c,
+      out: 0, prod: 0, stock: 0, outAmt: 0, nextOutAmt: 0, stockAmt: 0,
+      items: new Map()
+    }]));
 
-    let targetPd = ctx.planData;
-    if (snapId && snapId !== '__CURRENT__') {
-      const found = (ctx.planHistory || []).find(h => String(h.id) === String(snapId));
-      if (found && found.snapshot) targetPd = found.snapshot;
-    }
-    if (!targetPd || typeof root.computeDashPlanAnalytics !== 'function') {
-      return { cats: catOrder.map(c => map.get(c)), label: snapId === '__CURRENT__' ? '현재 계획' : '스냅샷' };
-    }
-
-    const mIdx = Math.min(12, Math.max(1, Number(month1to12) || 1)) - 1;
-    const nextIdx = mIdx < 11 ? mIdx + 1 : mIdx;
-    const aQty = root.computeDashPlanAnalytics(targetPd, String(year), mIdx + 1, 'qty', 'ALL');
-    const aAmt = root.computeDashPlanAnalytics(targetPd, String(year), mIdx + 1, 'amount', 'ALL');
-
-    const src = isAmt ? aAmt : aQty;
-    (src.itemSummaries || []).forEach(st => {
-      const cat = getItemCategoryBucket(st.item);
-      const b = map.get(cat);
-      const cur = st.byMonth[mIdx] || {};
-      b.out += (cur.forecast || 0);
-      b.prod += (cur.prod || 0);
-      b.stock += (cur.stock || 0);
-    });
-    (aAmt.itemSummaries || []).forEach(st => {
-      const cat = getItemCategoryBucket(st.item);
-      const b = map.get(cat);
-      const cur = st.byMonth[mIdx] || {};
-      const nxt = st.byMonth[nextIdx] || {};
-      b.outAmt += (cur.forecast || 0);
-      b.nextOutAmt += (mIdx < 11 ? (nxt.forecast || 0) : (cur.forecast || 0));
-      b.stockAmt += (cur.stock || 0);
+    masterList.forEach((mItem, idx) => {
+      const code = String(mItem.code || '').trim();
+      const cat = getItemCategoryBucket(mItem);
+      const bucket = map.get(cat);
+      const itemName = String(mItem.altName || mItem.name || code).trim();
+      const m = getCodeMetrics(code);
+      addVarMetrics(bucket, m);
+      bucket.items.set(code || itemName, {
+        code,
+        name: itemName,
+        order: masterOrderMap.has(code) ? masterOrderMap.get(code) : idx,
+        ...m
+      });
     });
 
-    const histEntry = snapId !== '__CURRENT__' ? (ctx.planHistory || []).find(h => String(h.id) === String(snapId)) : null;
-    const label = histEntry ? (histEntry.label || histEntry.savedAt?.slice(5, 10) || '이전 저장') : '현재 계획';
-    return { cats: catOrder.map(c => map.get(c)), label };
+    const cats = catOrder.map(c => {
+      const b = map.get(c);
+      const itemList = Array.from(b.items.values())
+        .sort((a, b2) => (a.order - b2.order) || a.name.localeCompare(b2.name, 'ko'));
+      return { ...b, itemList };
+    });
+
+    return { cats, label };
   }
 
   function getStockDaysBadgeInfo(days) {
@@ -1114,8 +1418,8 @@
   function renderVarianceReport(host) {
     const isAmt = repState.metric === 'amount';
     const fmtCell = (v) => isAmt ? fmtMillion(v) : fmtInt(v);
-    const s1 = getPlanSnapshotTotalsByCat(repState.year, repState.varMonth, repState.metric, repState.varSnap1 || '__CURRENT__');
-    const s2 = getPlanSnapshotTotalsByCat(repState.year, repState.varMonth, repState.metric, repState.varSnap2 || '__CURRENT__');
+    const s1 = getPlanSnapshotTotalsByCat(repState.year, repState.varMonth, repState.metric, 2);
+    const s2 = getPlanSnapshotTotalsByCat(repState.year, repState.varMonth, repState.metric, 'last');
 
     const ratioHtml = (cur, prev) => {
       if (!(prev > 0)) return '-';
@@ -1123,32 +1427,48 @@
       return `<span class="${p > 110 ? 'bp-diff-pos' : (p < 90 ? 'bp-diff-neg' : '')}">${p.toFixed(0)}%</span>`;
     };
 
+    const buildVarCells = (r1, r2) => {
+      const denom = r2.outAmt + r2.nextOutAmt;
+      const stockDays = denom > 0 ? (r2.stockAmt / denom) * 60 : NaN;
+      const sdBadge = getStockDaysBadgeInfo(stockDays);
+      return `
+        <td class="text-right">${fmtCell(r1.out)}</td>
+        <td class="text-right">${fmtCell(r1.prod)}</td>
+        <td class="text-right">${fmtCell(r1.stock)}</td>
+        <td class="bp-rep-year-divider text-right">${fmtCell(r2.out)}</td>
+        <td class="text-center">${ratioHtml(r2.out, r1.out)}</td>
+        <td class="text-right">${fmtCell(r2.prod)}</td>
+        <td class="text-center">${ratioHtml(r2.prod, r1.prod)}</td>
+        <td class="text-right">${fmtCell(r2.stock)}</td>
+        <td class="text-center font-bold ${sdBadge.cls}">${sdBadge.text}</td>
+      `;
+    };
+
     let tbodyHtml = '';
     const sum1 = { out: 0, prod: 0, stock: 0 };
     const sum2 = { out: 0, prod: 0, stock: 0, outAmt: 0, nextOutAmt: 0, stockAmt: 0 };
 
     s2.cats.forEach((c2, idx) => {
-      const c1 = s1.cats[idx];
+      const c1 = s1.cats[idx] || { out: 0, prod: 0, stock: 0, itemList: [] };
       sum1.out += c1.out; sum1.prod += c1.prod; sum1.stock += c1.stock;
       sum2.out += c2.out; sum2.prod += c2.prod; sum2.stock += c2.stock;
       sum2.outAmt += c2.outAmt; sum2.nextOutAmt += c2.nextOutAmt; sum2.stockAmt += c2.stockAmt;
 
-      const denom = c2.outAmt + c2.nextOutAmt;
-      const stockDays = denom > 0 ? (c2.stockAmt / denom) * 60 : NaN;
-      const sdBadge = getStockDaysBadgeInfo(stockDays);
+      (c2.itemList || []).forEach((it2, itemIdx) => {
+        const it1 = (c1.itemList || [])[itemIdx] || { out: 0, prod: 0, stock: 0 };
+        const titleAttr = it2.code ? `${it2.name} (${it2.code})` : it2.name;
+        tbodyHtml += `
+          <tr class="bp-rep-item-row">
+            <td class="bp-rep-sticky-col" title="${esc(titleAttr)}" style="padding-left:16px; max-width:200px; overflow:hidden; text-overflow:ellipsis;">${esc(it2.name)}</td>
+            ${buildVarCells(it1, it2)}
+          </tr>
+        `;
+      });
 
       tbodyHtml += `
-        <tr>
+        <tr class="bp-rep-q-row">
           <td class="bp-rep-sticky-col font-bold">${esc(c2.name)} 소계</td>
-          <td class="text-right">${fmtCell(c1.out)}</td>
-          <td class="text-right">${fmtCell(c1.prod)}</td>
-          <td class="text-right">${fmtCell(c1.stock)}</td>
-          <td class="bp-rep-year-divider text-right">${fmtCell(c2.out)}</td>
-          <td class="text-center">${ratioHtml(c2.out, c1.out)}</td>
-          <td class="text-right">${fmtCell(c2.prod)}</td>
-          <td class="text-center">${ratioHtml(c2.prod, c1.prod)}</td>
-          <td class="text-right">${fmtCell(c2.stock)}</td>
-          <td class="text-center font-bold ${sdBadge.cls}">${sdBadge.text}</td>
+          ${buildVarCells(c1, c2)}
         </tr>
       `;
     });
@@ -1159,7 +1479,7 @@
 
     host.innerHTML = `
       <div class="bp-rep-note-strip">
-        <span>대상: <strong>${repState.year}년 ${repState.varMonth}월</strong> (${isAmt ? '금액: 백만원' : '수량: 개'})</span>
+        <span>대상: <strong>${repState.year}년 ${repState.varMonth}월</strong> (${isAmt ? '금액: 백만원' : '수량: 개'}) · 비교: <strong>${esc(s1.label)} vs ${esc(s2.label)}</strong></span>
         <span class="bp-stock-legend">
           <span class="bp-legend-chip bp-stock-danger">≤7일 부족</span>
           <span class="bp-legend-chip bp-stock-warn">≤14일 주의</span>
@@ -1167,9 +1487,10 @@
           <span class="bp-legend-chip bp-stock-over">≥31일 과재고</span>
         </span>
       </div>
+      <div class="bp-rep-table-scroll">
       <table class="grid-table bp-rep-table bp-rep-table-fixed">
         <colgroup>
-          <col style="width:14%;">
+          <col style="width:18%;">
           <col style="width:9%;">
           <col style="width:9%;">
           <col style="width:9%;">
@@ -1178,7 +1499,7 @@
           <col style="width:10%;">
           <col style="width:8%;">
           <col style="width:10%;">
-          <col style="width:13%;">
+          <col style="width:9%;">
         </colgroup>
         <thead>
           <tr>
@@ -1210,6 +1531,7 @@
           </tr>
         </tfoot>
       </table>
+      </div>
     `;
   }
 
@@ -1225,31 +1547,23 @@
     });
 
     const metricEl = document.getElementById('bp-rep-metric-toggle');
-    const monthlyFocusEl = document.getElementById('bp-rep-monthly-focus-wrap');
+    const quarterWrapEl = document.getElementById('bp-rep-quarter-wrap');
     const varCtrlEl = document.getElementById('bp-rep-var-controls');
-    const summaryBar = document.getElementById('bp-rep-summary-bar');
+    const grpBtn = document.getElementById('btn-bp-rep-group-config');
     const pptxBtn = document.getElementById('btn-bp-rep-export-pptx');
     const xlsxBtn = document.getElementById('btn-bp-rep-export-xlsx');
 
     if (metricEl) metricEl.style.display = (repState.tab === 'monthly' || repState.tab === 'variance' || repState.tab === 'kpi') ? 'inline-flex' : 'none';
-    if (monthlyFocusEl) monthlyFocusEl.style.display = repState.tab === 'monthly' ? 'inline-flex' : 'none';
+    if (quarterWrapEl) quarterWrapEl.style.display = repState.tab === 'monthly' ? 'inline-flex' : 'none';
     if (varCtrlEl) varCtrlEl.style.display = repState.tab === 'variance' ? 'inline-flex' : 'none';
-    if (summaryBar) summaryBar.style.display = repState.tab === 'monthly' ? 'flex' : 'none';
+    if (grpBtn) grpBtn.style.display = (repState.tab === 'monthly' || repState.tab === 'variance') ? 'inline-flex' : 'none';
     if (pptxBtn) pptxBtn.style.display = repState.tab === 'kpi' ? 'inline-flex' : 'none';
     if (xlsxBtn) xlsxBtn.style.display = repState.tab === 'kpi' ? 'none' : 'inline-flex';
 
-    const m1Sel = document.getElementById('bp-rep-focus-month1');
-    const m2Sel = document.getElementById('bp-rep-focus-month2');
     const qSel = document.getElementById('bp-rep-focus-quarter');
-    if (m1Sel && m1Sel.options.length === 0) {
-      for (let m = 1; m <= 12; m++) {
-        m1Sel.add(new Option(`${m}월`, String(m)));
-        m2Sel?.add(new Option(`${m}월`, String(m)));
-      }
-      for (let q = 1; q <= 4; q++) qSel?.add(new Option(`${q}분기`, String(q)));
+    if (qSel && qSel.options.length === 0) {
+      for (let q = 1; q <= 4; q++) qSel.add(new Option(`${q}분기`, String(q)));
     }
-    if (m1Sel) m1Sel.value = String(repState.focusMonth1);
-    if (m2Sel) m2Sel.value = String(repState.focusMonth2);
     if (qSel) qSel.value = String(repState.focusQuarter);
 
     const varMSel = document.getElementById('bp-rep-var-month');
@@ -1257,26 +1571,6 @@
       for (let m = 1; m <= 12; m++) varMSel.add(new Option(`${m}월`, String(m)));
     }
     if (varMSel) varMSel.value = String(repState.varMonth);
-
-    const snap1 = document.getElementById('bp-rep-var-snap1');
-    const snap2 = document.getElementById('bp-rep-var-snap2');
-    if (snap1 && snap2) {
-      const hist = (getCtx().planHistory || []).filter(h => h && h.snapshot);
-      const opts = [
-        `<option value="__CURRENT__">현재 계획</option>`,
-        ...hist.slice(0, 20).map(h => `<option value="${esc(h.id)}">${esc(h.label || h.savedAt?.slice(0, 10) || h.id)}</option>`)
-      ].join('');
-      snap1.innerHTML = opts;
-      snap2.innerHTML = opts;
-      if (!repState.varSnap1 && hist.length > 0) repState.varSnap1 = String(hist[0].id);
-      snap1.value = repState.varSnap1 || '__CURRENT__';
-      snap2.value = repState.varSnap2 || '__CURRENT__';
-    }
-
-    const noteInp = document.getElementById('bp-rep-summary-note');
-    if (noteInp) {
-      noteInp.value = repState.summaryNotes[`${repState.year}_${repState.metric}`] || '';
-    }
   }
 
   async function renderReport() {
@@ -1670,20 +1964,67 @@
       });
     });
 
-    document.getElementById('bp-rep-focus-month1')?.addEventListener('change', (e) => {
-      repState.focusMonth1 = Number(e.target.value) || 1;
-      saveRepPrefs();
-      renderReport();
-    });
-    document.getElementById('bp-rep-focus-month2')?.addEventListener('change', (e) => {
-      repState.focusMonth2 = Number(e.target.value) || 1;
-      saveRepPrefs();
-      renderReport();
-    });
     document.getElementById('bp-rep-focus-quarter')?.addEventListener('change', (e) => {
       repState.focusQuarter = Number(e.target.value) || 1;
       saveRepPrefs();
       renderReport();
+    });
+
+    const closeHdrDropdown = () => {
+      document.getElementById('bp-rep-hdr-dropdown-menu')?.remove();
+    };
+    document.getElementById('bp-rep-content')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.bp-rep-hdr-select-btn');
+      if (!btn) return;
+      e.stopPropagation();
+      const target = btn.dataset.bpShareTarget;
+      const existing = document.getElementById('bp-rep-hdr-dropdown-menu');
+      if (existing && existing.dataset.target === target) {
+        existing.remove();
+        return;
+      }
+      closeHdrDropdown();
+
+      const menu = document.createElement('div');
+      menu.id = 'bp-rep-hdr-dropdown-menu';
+      menu.className = 'bp-rep-hdr-dropdown-menu';
+      menu.dataset.target = target;
+
+      const isQ = target === 'quarter';
+      const curVal = target === 'month1'
+        ? repState.focusMonth1
+        : (target === 'month2' ? repState.focusMonth2 : (repState.focusShareQuarter || repState.focusQuarter));
+      const maxN = isQ ? 4 : 12;
+      for (let i = 1; i <= maxN; i++) {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = `bp-rep-hdr-dropdown-opt${i === Number(curVal) ? ' active' : ''}`;
+        opt.textContent = isQ ? `${i}분기` : `${i}월`;
+        opt.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (target === 'month1') repState.focusMonth1 = i;
+          else if (target === 'month2') repState.focusMonth2 = i;
+          else repState.focusShareQuarter = i;
+          saveRepPrefs();
+          closeHdrDropdown();
+          renderReport();
+        });
+        menu.appendChild(opt);
+      }
+
+      document.body.appendChild(menu);
+      const rect = btn.getBoundingClientRect();
+      const menuW = Math.max(rect.width, 104);
+      const left = Math.min(window.innerWidth - menuW - 8, Math.max(8, rect.left));
+      menu.style.left = `${left}px`;
+      menu.style.top = `${rect.bottom + 4}px`;
+      menu.style.minWidth = `${menuW}px`;
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#bp-rep-hdr-dropdown-menu, .bp-rep-hdr-select-btn')) closeHdrDropdown();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeHdrDropdown();
     });
 
     document.getElementById('bp-rep-var-month')?.addEventListener('change', (e) => {
@@ -1691,18 +2032,596 @@
       saveRepPrefs();
       renderReport();
     });
-    document.getElementById('bp-rep-var-snap1')?.addEventListener('change', (e) => {
-      repState.varSnap1 = e.target.value;
-      renderReport();
-    });
-    document.getElementById('bp-rep-var-snap2')?.addEventListener('change', (e) => {
-      repState.varSnap2 = e.target.value;
-      renderReport();
+
+    document.getElementById('bp-rep-content')?.addEventListener('input', (e) => {
+      if (e.target && e.target.id === 'bp-rep-summary-note') {
+        repState.summaryNotes[`${repState.year}_${repState.metric}`] = e.target.value;
+        saveRepPrefs();
+      }
     });
 
-    document.getElementById('bp-rep-summary-note')?.addEventListener('input', (e) => {
-      repState.summaryNotes[`${repState.year}_${repState.metric}`] = e.target.value;
+    // 월별 집계 그룹 설정 모달 컨트롤러 (폴더 트리 + 다중 선택 + 드래그앤드롭 + 그룹/묶음 병합)
+    let grpDraft = [];
+    let grpActiveId = '';
+    let grpExpandedFolders = new Set();
+    let grpSelectedCodes = new Set();
+    let grpSelectedFolders = new Set();
+    let grpSelectedEntries = new Map(); // key: `${gIdx}:${eIdx}` -> true
+    let currentDragPayload = null;
+
+    const SVG_CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+    const SVG_FOLDER = '<svg class="bp-grp-folder-svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>';
+
+    const getActiveMasterItems = () => (getCtx().certMasterItems || []).filter(it => it && it.useYn !== '미사용');
+
+    const getAssignedSets = () => {
+      const assignedItemCodes = new Set();
+      const assignedItemGroups = new Set();
+      grpDraft.forEach(g => {
+        (g.entries || []).forEach(en => {
+          if (en.type === 'item' && en.code) assignedItemCodes.add(String(en.code).trim());
+          else if (en.type === 'itemGroup' && en.name) assignedItemGroups.add(String(en.name).trim());
+          else if (en.type === 'bundle') {
+            (en.codes || []).forEach(c => assignedItemCodes.add(String(c).trim()));
+            (en.itemGroups || []).forEach(ig => assignedItemGroups.add(String(ig).trim()));
+          }
+        });
+      });
+      return { assignedItemCodes, assignedItemGroups };
+    };
+
+    const renderGroupModal = () => {
+      const unassignedEl = document.getElementById('bp-grp-unassigned-list');
+      const cardsEl = document.getElementById('bp-grp-cards-list');
+      if (!unassignedEl || !cardsEl) return;
+
+      const masterList = getActiveMasterItems();
+      const masterMap = new Map(masterList.map(it => [String(it.code || '').trim(), it]));
+      const { assignedItemCodes, assignedItemGroups } = getAssignedSets();
+
+      // 이미 배정된 코드는 선택 목록에서 정리
+      Array.from(grpSelectedCodes).forEach(c => {
+        const it = masterMap.get(c);
+        const ig = String(it?.itemGroup || '').trim();
+        if (!it || assignedItemCodes.has(c) || (ig && assignedItemGroups.has(ig))) {
+          grpSelectedCodes.delete(c);
+        }
+      });
+
+      const q = (document.getElementById('bp-grp-search')?.value || '').trim().toLowerCase();
+
+      // 폴더별(itemGroup) 미배정 품목 묶기
+      const folderMap = new Map();
+      masterList.forEach(it => {
+        const code = String(it.code || '').trim();
+        const ig = String(it.itemGroup || '').trim() || '(미지정)';
+        if (assignedItemCodes.has(code)) return;
+        if (ig !== '(미지정)' && assignedItemGroups.has(ig)) return;
+        const nm = String(it.altName || it.name || code).trim();
+        if (q) {
+          const hay = `${code} ${nm} ${ig} ${it.group || ''}`.toLowerCase();
+          if (!hay.includes(q)) return;
+        }
+        if (!folderMap.has(ig)) folderMap.set(ig, []);
+        folderMap.get(ig).push(it);
+      });
+
+      const folders = Array.from(folderMap.entries()).sort((a, b) => {
+        if (a[0] === '(미지정)') return 1;
+        if (b[0] === '(미지정)') return -1;
+        return a[0].localeCompare(b[0], 'ko');
+      });
+
+      const availFolderNames = new Set(folders.map(([fn]) => fn));
+      Array.from(grpSelectedFolders).forEach(fn => {
+        if (!availFolderNames.has(fn)) grpSelectedFolders.delete(fn);
+      });
+
+      unassignedEl.innerHTML = folders.length === 0
+        ? '<div style="padding:24px; text-align:center; font-size:12px; color:var(--text-secondary);">추가 가능한 미배정 품목이 없습니다.</div>'
+        : folders.map(([folderName, items]) => {
+            const isExpanded = q ? true : grpExpandedFolders.has(folderName);
+            const isFolderChecked = grpSelectedFolders.has(folderName);
+            const canQuickGroup = folderName !== '(미지정)';
+            const itemsHtml = isExpanded
+              ? `<div class="bp-grp-folder-body">${items.map(it => {
+                  const code = String(it.code || '').trim();
+                  const nm = String(it.altName || it.name || code).trim();
+                  const chk = grpSelectedCodes.has(code);
+                  return `
+                    <label class="bp-grp-folder-item" draggable="true" data-code="${esc(code)}">
+                      <input type="checkbox" class="bp-grp-item-chk" data-code="${esc(code)}" ${chk ? 'checked' : ''}>
+                      <span style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:500;">${esc(nm)}</span>
+                      <span style="font-size:11px; color:var(--text-secondary); flex-shrink:0;">${esc(code)}</span>
+                    </label>
+                  `;
+                }).join('')}</div>`
+              : '';
+            return `
+              <div class="bp-grp-folder" data-folder="${esc(folderName)}">
+                <div class="bp-grp-folder-head" draggable="true" data-folder="${esc(folderName)}">
+                  <div class="bp-grp-folder-left">
+                    <span class="bp-grp-folder-arrow${isExpanded ? ' is-open' : ''}">${SVG_CHEVRON}</span>
+                    <input type="checkbox" class="bp-grp-folder-chk" data-folder="${esc(folderName)}" ${isFolderChecked ? 'checked' : ''} title="그룹 선택 (체크 후 드래그하여 1행으로 묶기)">
+                    ${SVG_FOLDER}
+                    <span style="font-weight:700; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(folderName)}</span>
+                    <span style="font-size:11px; color:var(--text-secondary); flex-shrink:0;">(${items.length})</span>
+                  </div>
+                  ${canQuickGroup ? `<button type="button" class="btn btn-xs btn-outline bp-grp-quick-folder-add" data-folder="${esc(folderName)}" title="이 품목그룹을 1행으로 바로 추가">+ 1행</button>` : ''}
+                </div>
+                ${itemsHtml}
+              </div>
+            `;
+          }).join('');
+
+      const selCodeCnt = grpSelectedCodes.size;
+      const selFolderCnt = grpSelectedFolders.size;
+      const cntEl = document.getElementById('bp-grp-sel-count');
+      const btnAddItems = document.getElementById('btn-bp-grp-add-selected-items');
+      const btnAddBundle = document.getElementById('btn-bp-grp-add-selected-bundle');
+      if (cntEl) {
+        const parts = [];
+        if (selFolderCnt > 0) parts.push(`그룹 ${selFolderCnt}`);
+        if (selCodeCnt > 0) parts.push(`품목 ${selCodeCnt}`);
+        cntEl.textContent = parts.length > 0 ? `선택: ${parts.join(' · ')} (드래그 가능)` : '선택: 0건';
+      }
+      if (btnAddItems) btnAddItems.disabled = selCodeCnt === 0;
+      if (btnAddBundle) btnAddBundle.disabled = (selCodeCnt === 0 && selFolderCnt === 0);
+
+      const toggleAllBtn = document.getElementById('btn-bp-grp-toggle-all');
+      if (toggleAllBtn) {
+        const allOpen = folders.length > 0 && folders.every(([fn]) => grpExpandedFolders.has(fn));
+        toggleAllBtn.textContent = allOpen ? '모두 접기' : '모두 펼치기';
+      }
+
+      if (!grpActiveId && grpDraft.length > 0) grpActiveId = grpDraft[0].id;
+      cardsEl.innerHTML = grpDraft.length === 0
+        ? '<div style="padding:36px 16px; text-align:center; font-size:12.5px; color:var(--text-secondary);">생성된 그룹 카드가 없습니다.<br>상단에서 그룹명을 입력하고 [+ 그룹 추가]를 눌러 주세요.</div>'
+        : grpDraft.map((g, gIdx) => {
+            const isActive = g.id === grpActiveId;
+            const checkedInCard = (g.entries || []).filter((_, eIdx) => grpSelectedEntries.has(`${gIdx}:${eIdx}`)).length;
+            const entriesHtml = (g.entries || []).length === 0
+              ? '<div style="padding:10px; text-align:center; font-size:11.5px; color:var(--text-secondary);">이 카드를 선택한 뒤 좌측 폴더에서 품목이나 그룹을 추가하세요.</div>'
+              : g.entries.map((en, eIdx) => {
+                  const isGrp = en.type === 'itemGroup';
+                  const isBundle = en.type === 'bundle';
+                  const mItem = (!isGrp && !isBundle) ? masterMap.get(String(en.code || '').trim()) : null;
+                  const entryChk = grpSelectedEntries.has(`${gIdx}:${eIdx}`);
+                  const badgeCls = isBundle ? 'is-bundle' : (isGrp ? 'is-group' : 'is-item');
+                  const badgeTxt = isBundle ? '묶음(1행)' : (isGrp ? '그룹(1행)' : '개별');
+                  let labelHtml = '';
+                  if (isBundle) {
+                    const igCnt = (en.itemGroups || []).length;
+                    const cCnt = (en.codes || []).length;
+                    const subDesc = [igCnt ? `그룹 ${igCnt}` : '', cCnt ? `품목 ${cCnt}` : ''].filter(Boolean).join('+');
+                    labelHtml = `<input type="text" class="form-input form-input-sm bp-grp-bundle-name-input" data-gidx="${gIdx}" data-eidx="${eIdx}" value="${esc(en.name || '')}" style="width:170px; height:24px; font-size:12px; font-weight:600;"> <span style="font-size:11px; color:var(--text-secondary);">(${subDesc})</span>`;
+                  } else if (isGrp) {
+                    labelHtml = `<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(en.name)}</span>`;
+                  } else {
+                    const txt = `${mItem ? String(mItem.altName || mItem.name || en.code).trim() : en.code} (${en.code})`;
+                    labelHtml = `<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(txt)}</span>`;
+                  }
+                  return `
+                    <div class="bp-grp-entry-row">
+                      <div style="display:flex; align-items:center; gap:6px; min-width:0; flex:1;">
+                        <input type="checkbox" class="bp-grp-entry-chk" data-gidx="${gIdx}" data-eidx="${eIdx}" ${entryChk ? 'checked' : ''} title="여러 항목을 선택해 1행으로 묶을 수 있습니다">
+                        <span class="bp-grp-badge ${badgeCls}">${badgeTxt}</span>
+                        ${labelHtml}
+                      </div>
+                      <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
+                        <button type="button" class="btn btn-xs btn-outline" data-entry-act="up" data-gidx="${gIdx}" data-eidx="${eIdx}" title="위로" ${eIdx === 0 ? 'disabled' : ''}>▲</button>
+                        <button type="button" class="btn btn-xs btn-outline" data-entry-act="down" data-gidx="${gIdx}" data-eidx="${eIdx}" title="아래로" ${eIdx === g.entries.length - 1 ? 'disabled' : ''}>▼</button>
+                        <button type="button" class="btn btn-xs btn-outline text-danger" data-entry-act="del" data-gidx="${gIdx}" data-eidx="${eIdx}" title="제거">×</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('');
+            return `
+              <div class="bp-grp-card${isActive ? ' is-active' : ''}" data-gid="${esc(g.id)}">
+                <div class="bp-grp-card-head">
+                  <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:0;">
+                    <input type="text" class="form-input form-input-sm bp-grp-name-input" data-gidx="${gIdx}" value="${esc(g.name)}" style="width:170px; font-weight:700;">
+                    <span style="font-size:11px; color:var(--text-secondary);">${(g.entries || []).length}건</span>
+                    ${isActive ? '<span class="badge" style="background:#2563eb; color:#fff; font-size:10px;">대상</span>' : ''}
+                  </div>
+                  <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                    ${checkedInCard >= 2 ? `<button type="button" class="btn btn-xs btn-primary" data-grp-act="merge" data-gidx="${gIdx}" title="선택한 항목/그룹을 1행으로 묶기">선택 ${checkedInCard}건 1행 묶기</button>` : ''}
+                    <button type="button" class="btn btn-xs btn-outline text-danger" data-grp-act="del" data-gidx="${gIdx}" title="그룹 삭제">삭제</button>
+                  </div>
+                </div>
+                <div class="bp-grp-card-entries">${entriesHtml}</div>
+              </div>
+            `;
+          }).join('');
+    };
+
+    const grpModal = document.getElementById('modal-bp-rep-groups');
+    const closeGrpModal = () => { if (grpModal) grpModal.style.display = 'none'; };
+
+    document.getElementById('btn-bp-rep-group-config')?.addEventListener('click', () => {
+      grpDraft = JSON.parse(JSON.stringify(Array.isArray(repState.customGroups) ? repState.customGroups : []));
+      grpActiveId = grpDraft[0]?.id || '';
+      grpSelectedCodes.clear();
+      grpSelectedFolders.clear();
+      grpSelectedEntries.clear();
+      const sEl = document.getElementById('bp-grp-search');
+      if (sEl) sEl.value = '';
+      renderGroupModal();
+      if (grpModal) grpModal.style.display = 'flex';
+    });
+
+    document.getElementById('btn-close-bp-grp-modal')?.addEventListener('click', closeGrpModal);
+    document.getElementById('btn-bp-grp-cancel')?.addEventListener('click', closeGrpModal);
+    document.getElementById('bp-grp-search')?.addEventListener('input', renderGroupModal);
+
+    document.getElementById('btn-bp-grp-toggle-all')?.addEventListener('click', () => {
+      const folderEls = Array.from(document.querySelectorAll('#bp-grp-unassigned-list .bp-grp-folder'));
+      const names = folderEls.map(el => el.dataset.folder).filter(Boolean);
+      const allOpen = names.length > 0 && names.every(n => grpExpandedFolders.has(n));
+      if (allOpen) grpExpandedFolders.clear();
+      else names.forEach(n => grpExpandedFolders.add(n));
+      renderGroupModal();
+    });
+
+    document.getElementById('btn-bp-grp-clear-sel')?.addEventListener('click', () => {
+      grpSelectedCodes.clear();
+      grpSelectedFolders.clear();
+      renderGroupModal();
+    });
+
+    const addNewGroupCard = () => {
+      const inp = document.getElementById('bp-grp-new-name');
+      const name = (inp?.value || '').trim() || `그룹 ${grpDraft.length + 1}`;
+      const newId = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      grpDraft.push({ id: newId, name, entries: [] });
+      grpActiveId = newId;
+      if (inp) inp.value = '';
+      renderGroupModal();
+    };
+    document.getElementById('btn-bp-grp-add')?.addEventListener('click', addNewGroupCard);
+    document.getElementById('bp-grp-new-name')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addNewGroupCard(); }
+    });
+
+    const ensureTargetGroup = () => {
+      if (grpDraft.length === 0) {
+        alert('먼저 우측에서 보고서 그룹 카드를 추가해 주세요.');
+        return null;
+      }
+      const targetGrp = grpDraft.find(g => g.id === grpActiveId) || grpDraft[0];
+      grpActiveId = targetGrp.id;
+      return targetGrp;
+    };
+
+    const addItemsToGroup = (targetGrp, codes) => {
+      if (!targetGrp || !Array.isArray(codes) || codes.length === 0) return;
+      const existing = new Set((targetGrp.entries || []).filter(en => en.type === 'item').map(en => String(en.code || '').trim()));
+      codes.forEach(code => {
+        const c = String(code || '').trim();
+        if (c && !existing.has(c)) {
+          targetGrp.entries.push({ type: 'item', code: c });
+          existing.add(c);
+        }
+        grpSelectedCodes.delete(c);
+      });
+    };
+
+    const addFoldersToGroup = (targetGrp, folders) => {
+      if (!targetGrp || !Array.isArray(folders) || folders.length === 0) return;
+      const masterList = getActiveMasterItems();
+      const { assignedItemCodes } = getAssignedSets();
+      const namedFolders = folders.filter(f => f && f !== '(미지정)');
+      const hasUnassigned = folders.includes('(미지정)');
+
+      const looseUnassignedCodes = hasUnassigned
+        ? masterList
+            .filter(it => !(String(it.itemGroup || '').trim()) && !assignedItemCodes.has(String(it.code || '').trim()))
+            .map(it => String(it.code || '').trim())
+        : [];
+
+      const removeCoveredLooseItems = (igNames) => {
+        const igSet = new Set(igNames);
+        const codesInGrps = new Set(
+          masterList
+            .filter(it => igSet.has(String(it.itemGroup || '').trim()))
+            .map(it => String(it.code || '').trim())
+        );
+        grpDraft.forEach(g => {
+          g.entries = (g.entries || []).filter(en => !(en.type === 'item' && codesInGrps.has(String(en.code || '').trim())));
+        });
+        codesInGrps.forEach(c => grpSelectedCodes.delete(c));
+      };
+
+      if (namedFolders.length === 1 && !hasUnassigned) {
+        removeCoveredLooseItems(namedFolders);
+        targetGrp.entries.push({ type: 'itemGroup', name: namedFolders[0] });
+      } else if (namedFolders.length === 0 && hasUnassigned) {
+        addItemsToGroup(targetGrp, looseUnassignedCodes);
+      } else {
+        const defaultName = namedFolders.length > 0
+          ? (namedFolders.length === 1 ? `${namedFolders[0]} 묶음` : `${namedFolders[0]} 외 ${namedFolders.length - 1}개 그룹`)
+          : '미지정 묶음';
+        const bundleName = prompt('선택한 그룹들을 묶을 새로운 그룹명을 입력하세요:', defaultName);
+        if (bundleName === null) return false;
+        removeCoveredLooseItems(namedFolders);
+        looseUnassignedCodes.forEach(c => grpSelectedCodes.delete(c));
+        targetGrp.entries.push({
+          type: 'bundle',
+          name: bundleName.trim() || defaultName,
+          itemGroups: namedFolders,
+          codes: looseUnassignedCodes
+        });
+      }
+      folders.forEach(f => grpSelectedFolders.delete(f));
+      return true;
+    };
+
+    const unassignedListEl = document.getElementById('bp-grp-unassigned-list');
+    unassignedListEl?.addEventListener('click', (e) => {
+      const quickBtn = e.target.closest('.bp-grp-quick-folder-add');
+      if (quickBtn) {
+        e.stopPropagation();
+        const targetGrp = ensureTargetGroup();
+        if (!targetGrp) return;
+        addFoldersToGroup(targetGrp, [quickBtn.dataset.folder]);
+        renderGroupModal();
+        return;
+      }
+      if (e.target.closest('.bp-grp-folder-chk, .bp-grp-item-chk, .bp-grp-folder-item')) return;
+      const head = e.target.closest('.bp-grp-folder-head');
+      if (head) {
+        const folderName = head.closest('.bp-grp-folder')?.dataset.folder;
+        if (!folderName) return;
+        if (grpExpandedFolders.has(folderName)) grpExpandedFolders.delete(folderName);
+        else grpExpandedFolders.add(folderName);
+        renderGroupModal();
+      }
+    });
+
+    unassignedListEl?.addEventListener('change', (e) => {
+      const fChk = e.target.closest('.bp-grp-folder-chk');
+      if (fChk) {
+        const folderName = fChk.dataset.folder;
+        if (fChk.checked) grpSelectedFolders.add(folderName);
+        else grpSelectedFolders.delete(folderName);
+        renderGroupModal();
+        return;
+      }
+      const iChk = e.target.closest('.bp-grp-item-chk');
+      if (iChk) {
+        const code = iChk.dataset.code;
+        if (iChk.checked) grpSelectedCodes.add(code);
+        else grpSelectedCodes.delete(code);
+        renderGroupModal();
+      }
+    });
+
+    unassignedListEl?.addEventListener('dragstart', (e) => {
+      const itemEl = e.target.closest('.bp-grp-folder-item');
+      if (itemEl) {
+        const code = itemEl.dataset.code;
+        const codes = grpSelectedCodes.has(code) ? Array.from(grpSelectedCodes) : [code];
+        currentDragPayload = { kind: 'items', codes };
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', `items:${codes.length}`);
+        }
+        return;
+      }
+      const headEl = e.target.closest('.bp-grp-folder-head');
+      if (headEl && !e.target.closest('.bp-grp-quick-folder-add')) {
+        const folder = headEl.dataset.folder;
+        const folders = grpSelectedFolders.has(folder) ? Array.from(grpSelectedFolders) : [folder];
+        currentDragPayload = { kind: 'folders', folders };
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', `folders:${folders.length}`);
+        }
+      }
+    });
+
+    unassignedListEl?.addEventListener('dragend', () => {
+      currentDragPayload = null;
+      document.querySelectorAll('#bp-grp-cards-list .bp-grp-card.is-drag-over').forEach(el => el.classList.remove('is-drag-over'));
+    });
+
+    const cardsListEl = document.getElementById('bp-grp-cards-list');
+    cardsListEl?.addEventListener('dragover', (e) => {
+      if (!currentDragPayload) return;
+      const card = e.target.closest('.bp-grp-card');
+      if (!card) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      document.querySelectorAll('#bp-grp-cards-list .bp-grp-card.is-drag-over').forEach(el => {
+        if (el !== card) el.classList.remove('is-drag-over');
+      });
+      card.classList.add('is-drag-over');
+    });
+
+    cardsListEl?.addEventListener('dragleave', (e) => {
+      const card = e.target.closest('.bp-grp-card');
+      if (card && !card.contains(e.relatedTarget)) {
+        card.classList.remove('is-drag-over');
+      }
+    });
+
+    cardsListEl?.addEventListener('drop', (e) => {
+      const card = e.target.closest('.bp-grp-card');
+      if (!card || !currentDragPayload) return;
+      e.preventDefault();
+      card.classList.remove('is-drag-over');
+      const targetGrp = grpDraft.find(g => g.id === card.dataset.gid);
+      if (!targetGrp) return;
+      grpActiveId = targetGrp.id;
+      const payload = currentDragPayload;
+      currentDragPayload = null;
+
+      if (payload.kind === 'items') {
+        addItemsToGroup(targetGrp, payload.codes);
+      } else if (payload.kind === 'folders') {
+        addFoldersToGroup(targetGrp, payload.folders);
+      }
+      renderGroupModal();
+    });
+
+    document.getElementById('btn-bp-grp-add-selected-items')?.addEventListener('click', () => {
+      const targetGrp = ensureTargetGroup();
+      if (!targetGrp || grpSelectedCodes.size === 0) return;
+      addItemsToGroup(targetGrp, Array.from(grpSelectedCodes));
+      renderGroupModal();
+    });
+
+    document.getElementById('btn-bp-grp-add-selected-bundle')?.addEventListener('click', () => {
+      const targetGrp = ensureTargetGroup();
+      if (!targetGrp || (grpSelectedCodes.size === 0 && grpSelectedFolders.size === 0)) return;
+      if (grpSelectedFolders.size > 0 && grpSelectedCodes.size === 0) {
+        addFoldersToGroup(targetGrp, Array.from(grpSelectedFolders));
+        renderGroupModal();
+        return;
+      }
+      const folders = Array.from(grpSelectedFolders).filter(f => f !== '(미지정)');
+      const codes = Array.from(grpSelectedCodes);
+      const defaultName = folders.length > 0
+        ? `${folders[0]} 외 묶음`
+        : `선택 품목 묶음 (${codes.length})`;
+      const bundleName = prompt('1행으로 합산 표시할 묶음 이름을 입력하세요:', defaultName);
+      if (bundleName === null) return;
+      const masterList = getActiveMasterItems();
+      const igSet = new Set(folders);
+      const codesInGrps = new Set(masterList.filter(it => igSet.has(String(it.itemGroup || '').trim())).map(it => String(it.code || '').trim()));
+      grpDraft.forEach(g => {
+        g.entries = (g.entries || []).filter(en => !(en.type === 'item' && (codesInGrps.has(String(en.code || '').trim()) || codes.includes(String(en.code || '').trim()))));
+      });
+      targetGrp.entries.push({
+        type: 'bundle',
+        name: bundleName.trim() || defaultName,
+        itemGroups: folders,
+        codes: codes.filter(c => !codesInGrps.has(c))
+      });
+      grpSelectedCodes.clear();
+      grpSelectedFolders.clear();
+      renderGroupModal();
+    });
+
+    document.getElementById('bp-grp-cards-list')?.addEventListener('change', (e) => {
+      const eChk = e.target.closest('.bp-grp-entry-chk');
+      if (eChk) {
+        const key = `${eChk.dataset.gidx}:${eChk.dataset.eidx}`;
+        if (eChk.checked) grpSelectedEntries.set(key, true);
+        else grpSelectedEntries.delete(key);
+        renderGroupModal();
+      }
+    });
+
+    document.getElementById('bp-grp-cards-list')?.addEventListener('click', (e) => {
+      const eBtn = e.target.closest('[data-entry-act]');
+      if (eBtn) {
+        const gIdx = Number(eBtn.dataset.gidx);
+        const eIdx = Number(eBtn.dataset.eidx);
+        const act = eBtn.dataset.entryAct;
+        const arr = grpDraft[gIdx]?.entries;
+        if (!arr) return;
+        grpSelectedEntries.clear();
+        if (act === 'del') arr.splice(eIdx, 1);
+        else if (act === 'up' && eIdx > 0) [arr[eIdx - 1], arr[eIdx]] = [arr[eIdx], arr[eIdx - 1]];
+        else if (act === 'down' && eIdx < arr.length - 1) [arr[eIdx + 1], arr[eIdx]] = [arr[eIdx], arr[eIdx + 1]];
+        renderGroupModal();
+        return;
+      }
+      const gBtn = e.target.closest('[data-grp-act]');
+      if (gBtn) {
+        const gIdx = Number(gBtn.dataset.gidx);
+        const act = gBtn.dataset.grpAct;
+        if (act === 'merge') {
+          const grp = grpDraft[gIdx];
+          if (!grp) return;
+          const pickedIdxs = [];
+          (grp.entries || []).forEach((_, eIdx) => {
+            if (grpSelectedEntries.has(`${gIdx}:${eIdx}`)) pickedIdxs.push(eIdx);
+          });
+          if (pickedIdxs.length < 2) return;
+          const mergedIgs = [];
+          const mergedCodes = [];
+          const namesForDefault = [];
+          pickedIdxs.forEach(idx => {
+            const en = grp.entries[idx];
+            if (en.type === 'itemGroup') {
+              mergedIgs.push(en.name);
+              namesForDefault.push(en.name);
+            } else if (en.type === 'item') {
+              mergedCodes.push(en.code);
+            } else if (en.type === 'bundle') {
+              (en.itemGroups || []).forEach(x => mergedIgs.push(x));
+              (en.codes || []).forEach(x => mergedCodes.push(x));
+              namesForDefault.push(en.name);
+            }
+          });
+          const defaultName = namesForDefault.length > 0 ? `${namesForDefault[0]} 통합` : `통합 묶음 (${pickedIdxs.length}건)`;
+          const bundleName = prompt('선택한 그룹/항목을 1행으로 합산할 이름을 입력하세요:', defaultName);
+          if (bundleName === null) return;
+          const firstPos = pickedIdxs[0];
+          const pickedSet = new Set(pickedIdxs);
+          const remaining = grp.entries.filter((_, idx) => !pickedSet.has(idx));
+          remaining.splice(firstPos, 0, {
+            type: 'bundle',
+            name: bundleName.trim() || defaultName,
+            itemGroups: Array.from(new Set(mergedIgs)),
+            codes: Array.from(new Set(mergedCodes))
+          });
+          grp.entries = remaining;
+          grpSelectedEntries.clear();
+          renderGroupModal();
+          return;
+        }
+        grpSelectedEntries.clear();
+        if (act === 'del') {
+          grpDraft.splice(gIdx, 1);
+          if (!grpDraft.some(g => g.id === grpActiveId)) grpActiveId = grpDraft[0]?.id || '';
+        } else if (act === 'up' && gIdx > 0) {
+          [grpDraft[gIdx - 1], grpDraft[gIdx]] = [grpDraft[gIdx], grpDraft[gIdx - 1]];
+        } else if (act === 'down' && gIdx < grpDraft.length - 1) {
+          [grpDraft[gIdx + 1], grpDraft[gIdx]] = [grpDraft[gIdx], grpDraft[gIdx + 1]];
+        }
+        renderGroupModal();
+        return;
+      }
+      const card = e.target.closest('.bp-grp-card');
+      if (card && !e.target.closest('.bp-grp-name-input, .bp-grp-bundle-name-input, .bp-grp-entry-chk')) {
+        grpActiveId = card.dataset.gid;
+        renderGroupModal();
+      }
+    });
+
+    document.getElementById('bp-grp-cards-list')?.addEventListener('input', (e) => {
+      if (e.target && e.target.classList.contains('bp-grp-name-input')) {
+        const gIdx = Number(e.target.dataset.gidx);
+        if (grpDraft[gIdx]) grpDraft[gIdx].name = e.target.value;
+      } else if (e.target && e.target.classList.contains('bp-grp-bundle-name-input')) {
+        const gIdx = Number(e.target.dataset.gidx);
+        const eIdx = Number(e.target.dataset.eidx);
+        if (grpDraft[gIdx]?.entries?.[eIdx]) grpDraft[gIdx].entries[eIdx].name = e.target.value;
+      }
+    });
+
+    document.getElementById('btn-bp-grp-reset')?.addEventListener('click', () => {
+      if (!confirm('사용자 정의 그룹 설정을 모두 초기화하시겠습니까?')) return;
+      grpDraft = [];
+      grpActiveId = '';
+      grpSelectedCodes.clear();
+      grpSelectedEntries.clear();
+      renderGroupModal();
+    });
+
+    document.getElementById('btn-bp-grp-save')?.addEventListener('click', () => {
+      repState.customGroups = grpDraft.map(g => ({
+        id: g.id,
+        name: (g.name || '').trim() || '그룹',
+        entries: Array.isArray(g.entries) ? g.entries : []
+      }));
       saveRepPrefs();
+      closeGrpModal();
+      renderReport();
+      if (typeof root.showToast === 'function') root.showToast('월별 집계표 그룹 설정이 적용되었습니다.');
     });
 
     document.getElementById('btn-bp-rep-export-pptx')?.addEventListener('click', async () => {
