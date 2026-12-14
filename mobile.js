@@ -1358,7 +1358,6 @@
 
     function setStep(step) {
       qrStep = step;
-      lastDecoded = '';
       if (step === 1) {
         matchedLot = null;
         scannedQty = 0;
@@ -1412,7 +1411,8 @@
         setStep(2);
         showQrStatus('success', '입고대기 품목 일치! 이제 렉 번호 QR(예: A-01-1)을 찍어주세요.');
       } else {
-        // 2단계: 렉 번호 QR (예: A-01-1)
+        // 2단계: 품목 QR('/' 포함)이 연속 인식된 경우는 무시하고, 렉 번호 QR(예: A-01-1)만 처리
+        if (raw.indexOf('/') >= 0) return;
         var slotId = raw.toUpperCase();
         window.LogisticsModule.acceptAndPlaceByQr(matchedLot.certId, slotId, scannedQty).then(function (res) {
           if (!res || !res.ok) {
