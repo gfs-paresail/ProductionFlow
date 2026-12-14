@@ -12,9 +12,14 @@
   <script>
     (function () {
       try {
-        if (localStorage.getItem('pms_theme_mode_v4') === 'dark') {
+        var savedTheme = localStorage.getItem('pms_theme_mode_v4');
+        var isDarkInit = savedTheme === 'dark' || (savedTheme !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (isDarkInit) {
           document.documentElement.classList.add('dark-mode');
           document.documentElement.dataset.theme = 'dark';
+        } else {
+          document.documentElement.classList.remove('dark-mode');
+          document.documentElement.dataset.theme = 'light';
         }
         if (localStorage.getItem('pms_nav_layout_v1') === 'sidebar') {
           document.documentElement.classList.add('nav-layout-sidebar');
@@ -22,7 +27,8 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=10.62">
+  <link rel="stylesheet" href="style.css?v=10.64">
+  <link rel="stylesheet" href="mobile.css?v=1.47">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 </head>
@@ -31,6 +37,13 @@
     <!-- 상단 글로벌 네비게이션 헤더 (1단 슬림 + 노트북 해상도 최적화) -->
     <header class="app-header">
       <div class="header-left">
+        <button type="button" class="mobile-nav-toggle-btn" id="btn-mobile-nav-toggle" aria-label="전체 메뉴 열기" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
         <div class="logo-badge" id="btn-logo-dashboard" role="button" tabindex="0" title="대시보드로 이동">
           <svg class="icon-logo" viewBox="0 0 64 64" fill="none" aria-hidden="true">
             <defs>
@@ -58,7 +71,12 @@
       </div>
 
       <!-- 탭 네비게이션 (상단: 아이콘 접힘 -> 마우스오버 전체/하위메뉴 펼침, 좌측: 사이드바 모드) -->
+      <div class="mobile-nav-backdrop" id="mobile-nav-backdrop" aria-hidden="true"></div>
       <div class="nav-top-slot" id="nav-top-slot">
+      <div class="mobile-drawer-header">
+        <span>전체 메뉴</span>
+        <button type="button" class="mobile-drawer-close" id="btn-mobile-drawer-close" aria-label="메뉴 닫기">×</button>
+      </div>
       <nav class="nav-tabs" role="tablist">
         <!-- 메뉴 펼침/접힘 토글 버튼 (상단: 왼쪽, 좌측 사이드바: 위쪽) -->
         <button type="button" class="nav-expand-toggle-btn" id="btn-nav-expand-toggle" title="전체 메뉴 펼치기/접기" aria-label="전체 메뉴 펼치기/접기">
@@ -5920,8 +5938,10 @@
   <script src="biz-plan.js?v=1.0"></script>
   <script src="biz-plan-reports.js?v=1.0"></script>
   <!-- 물류관리 모듈 -->
-  <script src="logistics.js?v=1.0"></script>
-  <script src="app.js?v=13.11"></script>
+  <script src="logistics.js?v=1.2"></script>
+  <script src="app.js?v=13.13"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="mobile.js?v=1.30"></script>
   <!-- 사업계획 고정열 개별 숨김 팝오버 (NO. / 고정열 헤더 클릭·우클릭) -->
   <div class="plan-dropdown-menu" id="bp-fixed-cols-popover" style="position:fixed; display:none; z-index:2600; right:auto; width:195px; min-width:195px;">
     <label class="plan-opt-item" style="font-weight:700; border-bottom:1px solid var(--border-light); padding-bottom:6px; margin-bottom:4px;">

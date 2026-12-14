@@ -1,0 +1,2638 @@
+/* ==========================================================================
+   모바일 공통 반응형 뼈대 (max-width: 768px 전용)
+   - PC(769px 이상) 화면에는 전혀 영향을 주지 않도록 격리된 스타일입니다.
+   ========================================================================== */
+
+/* PC에서는 모바일 전용 UI 요소 숨김 */
+.mobile-nav-toggle-btn,
+.mobile-home-btn,
+.mobile-header-crumb,
+.mobile-nav-backdrop,
+.mobile-drawer-header,
+.m-view-switch-bar,
+.m-card-list,
+.m-week-filter-group,
+.m-week-filter-select,
+.m-insp-schedule-wrap,
+.m-insp-schedule-select,
+.m-insp-controls-row,
+.m-insp-summary-slot,
+.m-cal-week-view,
+.m-lg-qr-bar,
+.m-qr-modal-overlay,
+.m-lg-rackmap-mobile,
+.m-prod-line-select,
+.m-prod-summary-slot,
+.m-prod-bottom-save,
+.m-quick-home {
+  display: none;
+}
+
+@media (max-width: 768px), (hover: none) and (pointer: coarse) and (max-width: 1024px) {
+  /* ------------------------------------------------------------------------
+     1. 전체 뷰포트 & 사이드바 모드 강제 해제
+     ------------------------------------------------------------------------ */
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
+  /* PC에서 좌측 사이드바 모드를 켜둔 상태여도 모바일에서는 일반 레이아웃으로 전환 */
+  html.nav-layout-sidebar .app-container,
+  .app-container {
+    display: flex;
+    flex-direction: column;
+    height: auto !important;
+    min-height: 100dvh !important;
+    overflow: visible !important;
+    padding-left: 0 !important;
+    padding-bottom: 24px !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     2. 모바일 상단 헤더
+     ------------------------------------------------------------------------ */
+  .app-header {
+    height: 52px;
+    padding: 0 10px;
+    gap: 6px;
+    z-index: 120;
+  }
+
+  .header-left {
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .mobile-nav-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 8px;
+    background: var(--bg-card, #ffffff);
+    color: var(--text-main, #0f172a);
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .mobile-nav-toggle-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .logo-badge {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .logo-badge .icon-logo {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+
+  .logo-title {
+    font-size: 14px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-header-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--primary, #2563eb);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-header-crumb::before {
+    content: '>';
+    color: var(--text-sub, #94a3b8);
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  html.dark-mode .mobile-header-crumb {
+    color: #60a5fa;
+  }
+
+  .system-tag {
+    display: none !important;
+  }
+
+  .global-save-wrap {
+    display: none !important;
+  }
+
+  .app-header > .btn-header-notif,
+  .app-header > .btn-theme-toggle {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 8px !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* PC 전용 화면 조절 버튼 및 모바일 불필요 유틸리티(업로드·설정) 숨김 */
+  .btn-view-mode-toggle,
+  .btn-nav-layout-toggle,
+  .header-session-timer,
+  #btn-header-erp-upload,
+  #btn-header-settings {
+    display: none !important;
+  }
+
+  /* 사이드 메뉴 하단으로 이동한 유틸리티(계정 + 로그아웃 1줄) */
+  html body .nav-top-slot .header-right {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+    margin: 0 !important;
+    border-top: 1px solid var(--border-light, #e2e8f0) !important;
+    background: var(--bg-app, #f8fafc) !important;
+    flex-shrink: 0 !important;
+  }
+
+  html.dark-mode body .nav-top-slot .header-right {
+    border-top-color: #334155 !important;
+    background: #1e293b !important;
+  }
+
+  html body .nav-top-slot .mobile-drawer-header > span {
+    margin-right: auto !important;
+  }
+
+  html body .nav-top-slot .mobile-drawer-header .btn-header-notif,
+  html body .nav-top-slot .mobile-drawer-header .btn-theme-toggle {
+    width: 32px !important;
+    height: 32px !important;
+    border-radius: 8px !important;
+    flex-shrink: 0 !important;
+  }
+
+  html body .nav-top-slot .header-right .header-logout-btn {
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 10px !important;
+    flex-shrink: 0 !important;
+  }
+
+  html body .nav-top-slot .header-right .header-user-badge {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    order: 0 !important;
+    justify-content: flex-start !important;
+    padding: 7px 10px !important;
+    gap: 8px !important;
+    border-radius: 10px !important;
+  }
+
+  html body .nav-top-slot .header-right .header-user-badge .user-name-text {
+    display: inline-block !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     3. 모바일 슬라이드 햄버거 메뉴 (기존 .nav-top-slot 재사용)
+     ------------------------------------------------------------------------ */
+  .mobile-nav-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.5);
+    backdrop-filter: blur(2px);
+    z-index: 9400;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+
+  body.mobile-nav-open .mobile-nav-backdrop {
+    display: block;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  html body .nav-top-slot,
+  html.nav-layout-sidebar body .nav-top-slot {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 285px !important;
+    max-width: 84vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: var(--bg-card, #ffffff) !important;
+    border-right: 1px solid var(--border-light, #e2e8f0) !important;
+    box-shadow: 6px 0 24px rgba(15, 23, 42, 0.2) !important;
+    z-index: 9500 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    overflow: hidden !important;
+    transform: translateX(-105%);
+    transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html.dark-mode body .nav-top-slot {
+    background: #0f172a !important;
+    border-right-color: #334155 !important;
+  }
+
+  body.mobile-nav-open .nav-top-slot {
+    transform: translateX(0);
+  }
+
+  html body .nav-top-slot .mobile-drawer-header {
+    display: flex !important;
+    position: relative;
+    z-index: 10;
+    background: #ffffff;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border-light, #e2e8f0);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-main, #0f172a);
+    flex-shrink: 0;
+  }
+
+  html.dark-mode body .nav-top-slot .mobile-drawer-header {
+    background: #0f172a;
+    border-bottom-color: #334155;
+    color: #f8fafc;
+  }
+
+  .mobile-drawer-close {
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  html body .nav-top-slot .nav-tabs,
+  html body .nav-top-slot:hover .nav-tabs,
+  html body .nav-top-slot.is-click-open .nav-tabs,
+  html.nav-layout-sidebar body .nav-top-slot .nav-tabs {
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    transform: none !important;
+    z-index: 1 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    gap: 4px !important;
+    padding: 10px 10px 24px !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* PC용 상단 메뉴 접기/펼치기 버튼은 드로어에서 숨김 */
+  html body .nav-top-slot .nav-expand-toggle-btn {
+    display: none !important;
+  }
+
+  html body .nav-top-slot .nav-dropdown-wrap,
+  html body .nav-top-slot:hover .nav-dropdown-wrap,
+  html body .nav-top-slot.is-click-open .nav-dropdown-wrap {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+  }
+
+  html body .nav-top-slot .nav-tab,
+  html body .nav-top-slot:hover .nav-tab,
+  html body .nav-top-slot.is-click-open .nav-tab,
+  html body .nav-top-slot:hover .nav-tabs > .nav-tab,
+  html body .nav-top-slot.is-click-open .nav-tabs > .nav-tab,
+  html body .nav-top-slot:hover .nav-dropdown-wrap > .nav-tab,
+  html body .nav-top-slot.is-click-open .nav-dropdown-wrap > .nav-tab {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 44px !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    padding: 10px 12px !important;
+    border-radius: 10px !important;
+    font-size: 14px !important;
+    gap: 10px !important;
+  }
+
+  /* 드로어에서는 탭 글자가 절대 잘리지 않고 항상 보이도록 강제 */
+  html body .nav-top-slot .nav-tab > span:not(.badge):not(.nav-sub-chip),
+  html body .nav-top-slot:hover .nav-tab > span:not(.badge):not(.nav-sub-chip),
+  html body .nav-top-slot.is-click-open .nav-tab > span:not(.badge):not(.nav-sub-chip),
+  html.nav-layout-sidebar body .nav-top-slot .nav-tab > span:not(.badge) {
+    display: inline-block !important;
+    opacity: 1 !important;
+    transform: none !important;
+    max-width: none !important;
+    width: auto !important;
+    overflow: visible !important;
+    white-space: nowrap !important;
+    flex: 0 0 auto !important;
+  }
+
+  html body .nav-top-slot .nav-tab .nav-sub-chip {
+    display: none !important;
+  }
+
+  html body .nav-top-slot .nav-tab .badge:not(:empty) {
+    display: inline-flex !important;
+    opacity: 1 !important;
+    transform: none !important;
+    position: static !important;
+    margin-left: auto !important;
+    flex-shrink: 0 !important;
+  }
+
+  html body .nav-top-slot .nav-tab .dropdown-arrow-icon {
+    display: inline-block !important;
+    opacity: 0.7 !important;
+    width: 16px !important;
+    height: 16px !important;
+    margin-left: auto !important;
+    flex-shrink: 0 !important;
+    transform: rotate(0deg);
+    transition: transform 0.2s ease;
+  }
+
+  html body .nav-top-slot .nav-tab .badge:not(:empty) + .dropdown-arrow-icon {
+    margin-left: 6px !important;
+  }
+
+  html body .nav-top-slot .nav-dropdown-wrap.is-mobile-open .dropdown-arrow-icon {
+    transform: rotate(180deg);
+    opacity: 1 !important;
+  }
+
+  /* 하위 메뉴: hover가 아닌 .is-mobile-open일 때만 아코디언으로 펼침 */
+  html body .nav-top-slot .nav-dropdown-menu,
+  html body .nav-top-slot .nav-dropdown-wrap:hover .nav-dropdown-menu,
+  html body .nav-top-slot:hover .nav-dropdown-menu,
+  html body .nav-top-slot.is-click-open .nav-dropdown-menu,
+  html body .nav-top-slot .nav-dropdown-wrap.is-open .nav-dropdown-menu {
+    position: static !important;
+    display: none !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    max-height: none !important;
+    transform: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: rgba(148, 163, 184, 0.09) !important;
+    border-radius: 8px !important;
+    margin: 4px 0 6px 14px !important;
+    padding: 4px !important;
+    min-width: 0 !important;
+    width: auto !important;
+  }
+
+  html body .nav-top-slot .nav-dropdown-wrap.is-mobile-open .nav-dropdown-menu {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 2px !important;
+  }
+
+  html body .nav-top-slot .nav-dropdown-item,
+  html body .nav-top-slot:hover .nav-dropdown-item {
+    display: flex !important;
+    align-items: center !important;
+    min-height: 40px !important;
+    padding: 8px 12px !important;
+    font-size: 13px !important;
+    border-radius: 6px !important;
+    opacity: 1 !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     4. 메인 컨텐츠 & 툴바 / 필터 영역
+     ------------------------------------------------------------------------ */
+  .main-content {
+    padding: 8px 10px 76px !important;
+    scrollbar-gutter: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    flex: 1 0 auto !important;
+  }
+
+  .tab-pane.active,
+  .plan-container,
+  .rp-container,
+  .plan-main-body,
+  .plan-grid-card,
+  .certification-view-layout,
+  .cert-grid-stack,
+  .table-section-card {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    flex: none !important;
+  }
+
+  .plan-toolbar,
+  .rp-toolbar,
+  .dash-header,
+  .panel-header-card,
+  .plan-hint-bar,
+  .rp-hint-bar,
+  .quality-pagination-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    padding: 10px !important;
+  }
+
+  .plan-toolbar-left,
+  .plan-toolbar-right,
+  .dash-header-left,
+  .dash-header-center,
+  .dash-header-right,
+  .rp-inline-filters {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+  }
+
+  /* 인라인 고정 폭(width: 175px, 400px 등)이 화면을 넘지 않도록 제한 */
+  .main-content input:not([type="checkbox"]):not([type="radio"]),
+  .main-content select,
+  .main-content textarea {
+    max-width: 100% !important;
+    min-height: 38px;
+    font-size: 14px;
+  }
+
+  .main-content .card,
+  .main-content [class*="-card"],
+  .main-content [class*="-panel"],
+  .main-content [class*="-toolbar"] {
+    max-width: 100% !important;
+  }
+
+  /* 칩/탭 바 가로 스와이프 */
+  .plan-legend-filters,
+  .dash-view-switcher {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap !important;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .plan-legend-chip,
+  .dash-seg-btn {
+    flex-shrink: 0;
+  }
+
+  /* ------------------------------------------------------------------------
+     5. 그리드 / 엑셀 표 공통 (가로 스와이프 + 과도한 sticky 고정열 해제)
+     ------------------------------------------------------------------------ */
+  .plan-grid-scroll-wrap,
+  .rp-grid-scroll-wrap,
+  .table-responsive,
+  [class*="grid-scroll"],
+  [class*="table-scroll"],
+  [class*="table-wrap"] {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* PC용 다중 sticky 고정열(left: 36px ~ 628px 등)은 모바일에서 화면을 가리므로 해제 */
+  table th[style*="left:"],
+  table td[style*="left:"],
+  .rp-fixed-col,
+  .plan-fixed-col,
+  .bp-fixed-col {
+    position: static !important;
+    left: auto !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     6. 모달 & 팝업 모바일 최적화
+     ------------------------------------------------------------------------ */
+  .modal-content,
+  .att-modal-content,
+  [class*="modal-dialog"],
+  [class*="modal-card"],
+  [class*="modal-box"] {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: 90dvh !important;
+    margin: 8px auto !important;
+    overflow-y: auto !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     7. 3-1: 생산실적 & 작업시간 측정 플로팅 위젯 모바일 최적화
+     ------------------------------------------------------------------------ */
+  /* 생산실적 레이아웃: 사이드바(주차목록 드롭다운) 위 + 카드형 리스트 아래 */
+  #tab-inspection .inspection-layout-wrap {
+    flex-direction: column !important;
+    height: auto !important;
+    overflow: visible !important;
+    gap: 10px !important;
+  }
+
+  #tab-inspection .inspection-sidebar {
+    width: 100% !important;
+    max-height: none !important;
+    flex-shrink: 0 !important;
+    overflow: visible !important;
+  }
+
+  #tab-inspection .inspection-sidebar .sidebar-filter-row,
+  #tab-inspection .inspection-sidebar #insp-schedule-count,
+  #tab-inspection .inspection-schedule-list,
+  #tab-inspection .panel-header-card {
+    display: none !important;
+  }
+
+  #tab-inspection .inspection-sidebar .sidebar-header {
+    padding: 10px 12px 8px !important;
+    border-bottom: none !important;
+  }
+
+  #tab-inspection .inspection-sidebar .sidebar-title-row {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    margin-bottom: 0 !important;
+  }
+
+  #tab-inspection .sidebar-title-row .m-insp-mode-seg {
+    width: auto !important;
+    flex: 0 0 auto !important;
+    margin-left: auto !important;
+  }
+
+  #tab-inspection .sidebar-title-row .m-insp-mode-btn {
+    flex: 0 0 auto !important;
+    height: 30px !important;
+    padding: 0 9px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap !important;
+  }
+
+  #tab-inspection .inspection-sidebar .sidebar-title {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+
+  #tab-inspection .m-insp-controls-row {
+    display: grid !important;
+    grid-template-columns: 108px minmax(0, 1fr) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    align-items: center !important;
+  }
+
+  #tab-inspection .m-insp-controls-row .ui-custom-select-wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #tab-inspection .m-insp-controls-row .ui-custom-select-btn {
+    display: flex !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    border-radius: 8px !important;
+    border: 1px solid var(--border-light, #cbd5e1) !important;
+    background: var(--bg-card, #ffffff) !important;
+    color: var(--text-main, #0f172a) !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    padding: 0 10px !important;
+    justify-content: space-between !important;
+    overflow: hidden !important;
+  }
+
+  html.dark-mode #tab-inspection .m-insp-controls-row .ui-custom-select-btn {
+    background: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+
+  #tab-inspection .m-insp-schedule-wrap {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+    padding: 0 12px 10px !important;
+  }
+
+  #tab-inspection .m-insp-summary-slot {
+    display: block !important;
+    width: 100%;
+  }
+
+  #tab-inspection .m-insp-summary-slot .table-section-header {
+    margin-bottom: 0 !important;
+  }
+
+  #tab-inspection #insp-line-tables-container .table-section-header {
+    display: none !important;
+  }
+
+  .m-insp-mode-seg {
+    display: flex;
+    width: 100%;
+    background: var(--bg-app, #f1f5f9);
+    border: 1px solid var(--border-light, #cbd5e1);
+    border-radius: 9px;
+    padding: 3px;
+    gap: 3px;
+  }
+
+  html.dark-mode .m-insp-mode-seg {
+    background: #1e293b;
+    border-color: #334155;
+  }
+
+  .m-insp-mode-btn {
+    flex: 1 1 0;
+    height: 34px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-sub, #64748b);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .m-insp-mode-btn.active {
+    background: var(--primary, #2563eb);
+    color: #ffffff;
+  }
+
+  #tab-inspection .m-insp-schedule-select {
+    width: 100% !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    border-radius: 10px !important;
+    border: 1px solid var(--border-light, #cbd5e1) !important;
+    background: var(--bg-card, #ffffff) !important;
+    color: var(--text-main, #0f172a) !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    padding: 0 12px !important;
+  }
+
+  html.dark-mode #tab-inspection .m-insp-schedule-select {
+    background: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+
+  #tab-inspection .inspection-main-area {
+    width: 100% !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+  }
+
+  #tab-inspection .table-section-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  #tab-inspection .table-section-header {
+    height: auto !important;
+    min-height: 0 !important;
+    border-radius: 12px !important;
+    margin-bottom: 6px !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+  }
+
+  #tab-inspection .table-section-header .section-title-wrap,
+  #tab-inspection .table-section-header .section-actions-wrap {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  #tab-inspection .table-section-header .summary-pill,
+  #tab-inspection .table-section-header [class*="stat"],
+  #tab-inspection .table-section-header [class*="pill"] {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+
+  #tab-inspection .m-view-switch-bar {
+    background: transparent !important;
+    border-bottom: none !important;
+    padding: 4px 2px 6px !important;
+  }
+
+  #tab-inspection .m-card-list {
+    padding: 0 !important;
+  }
+
+  /* 생산실적 카드 내 큰 '측정' 버튼 */
+  .m-insp-timer-btn {
+    margin-top: 10px;
+    width: 100%;
+    height: 44px;
+    border: none;
+    border-radius: 10px;
+    background: var(--primary, #2563eb);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+  }
+
+  .m-insp-timer-btn.is-running {
+    background: #dc2626;
+    box-shadow: 0 2px 8px rgba(220, 38, 38, 0.3);
+  }
+
+  .m-insp-timer-btn.is-active {
+    background: #059669;
+    box-shadow: 0 2px 8px rgba(5, 150, 105, 0.28);
+  }
+
+  .m-insp-timer-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* 작업시간 측정 카드: 모바일 풀폭 + 터치 버튼 확대 + 조립/검사 1열 배치 */
+  .wt-card,
+  .wt-card.is-multi {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 8px !important;
+    top: auto !important;
+    transform: none !important;
+    max-height: 82dvh !important;
+    overflow-y: auto !important;
+    padding: 14px !important;
+    border-radius: 14px !important;
+    gap: 10px !important;
+  }
+
+  .wt-card-head {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .wt-card-head-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wt-procs-grid {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+
+  .wt-proc-block button,
+  .wt-step-btn,
+  .wt-flush-btn {
+    min-height: 40px !important;
+    font-size: 13.5px !important;
+  }
+
+  .wt-counts-row {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+
+  .wt-count-ctrl {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+
+  .wt-step-btn {
+    flex: 0 0 46px !important;
+    width: 46px !important;
+  }
+
+  .wt-count-input {
+    flex: 1 1 auto !important;
+    min-width: 60px !important;
+    width: 100% !important;
+    text-align: center !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+  }
+
+  /* 축소된 작업시간 측정 바(도크): 모바일에서 숨기지 않고 하단에 터치하기 쉽게 표시 */
+  .wt-dock-rail {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 8px !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+  }
+
+  .wt-dock-pill {
+    width: 100% !important;
+    transform: none !important;
+    opacity: 1 !important;
+    border-radius: 12px !important;
+    border: 1px solid #cbd5e1 !important;
+    padding: 10px 12px !important;
+  }
+
+  /* 하단 상태바 (#app-bottom-bar): DB 연결됨 + 최근 저장 + 맨위로 1줄 컴팩트 정리 */
+  #app-bottom-bar {
+    padding: 0 10px !important;
+    height: 34px !important;
+    font-size: 11px !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+  }
+
+  #app-bottom-bar .bottom-bar-brand,
+  #app-bottom-bar .bottom-bar-sep,
+  #app-bottom-bar #app-build-badge,
+  #app-bottom-bar #footer-current-tab,
+  #app-bottom-bar #clock-display {
+    display: none !important;
+  }
+
+  #app-bottom-bar .bottom-bar-left,
+  #app-bottom-bar .bottom-bar-right {
+    gap: 6px !important;
+    min-width: 0 !important;
+  }
+
+  #app-bottom-bar #footer-last-saved {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #app-bottom-bar #db-status-badge {
+    padding: 2px 8px !important;
+    font-size: 11px !important;
+    white-space: nowrap !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     10. 캘린더 (#tab-attendance) 모바일 주간 뷰 (월~금 행 + 날짜 열)
+     ------------------------------------------------------------------------ */
+  #tab-attendance .att-toolbar-card {
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+  }
+
+  #tab-attendance .att-toolbar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  #tab-attendance .att-nav-group {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+
+  #tab-attendance .att-ym-select-wrap {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+  }
+
+  #tab-attendance .att-ym-select-wrap .ui-custom-select-wrap {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+  }
+
+  #tab-attendance .att-ym-select-wrap .ui-custom-select-btn {
+    width: 100% !important;
+    height: 36px !important;
+    justify-content: space-between !important;
+  }
+
+  /* 모바일 캘린더 불필요 PC 힌트/범례/편집 버튼/월간토글 숨김 */
+  #tab-attendance .att-tip-text,
+  #tab-attendance #att-legend-wrap,
+  #tab-attendance #att-cal-range-group,
+  #tab-attendance #att-mode-actions,
+  #tab-attendance #btn-cal-collapse-week,
+  #tab-attendance #btn-cal-goto-insp,
+  #tab-attendance .att-cal-header,
+  #tab-attendance #att-cal-body,
+  #tab-attendance .att-sidebar-card {
+    display: none !important;
+  }
+
+  #tab-attendance #cal-sched-actions {
+    width: 100% !important;
+  }
+
+  #tab-attendance #cal-sched-week-view-mode-group {
+    display: flex !important;
+    width: 100% !important;
+  }
+
+  #tab-attendance #cal-sched-week-view-mode-group .plan-seg-btn {
+    flex: 1 1 0 !important;
+  }
+
+  #tab-attendance .att-main-grid {
+    display: block !important;
+  }
+
+  #tab-attendance .att-calendar-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  #tab-attendance .m-cal-week-view {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+
+  .m-cal-week-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 12px;
+    padding: 8px 10px;
+  }
+
+  html.dark-mode .m-cal-week-bar {
+    background: #0f172a;
+    border-color: #334155;
+  }
+
+  .m-cal-week-bar .m-cal-week-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-main, #0f172a);
+    white-space: nowrap;
+  }
+
+  html.dark-mode .m-cal-week-bar .m-cal-week-label {
+    color: #f8fafc;
+  }
+
+  .m-cal-week-bar .ui-custom-select-wrap {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  .m-cal-week-bar .ui-custom-select-btn,
+  .m-cal-week-select {
+    width: 100% !important;
+    height: 36px !important;
+    border-radius: 8px !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    justify-content: space-between !important;
+  }
+
+  .m-cal-days-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .m-cal-day-row {
+    display: flex;
+    align-items: stretch;
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+
+  html.dark-mode .m-cal-day-row {
+    background: #0f172a;
+    border-color: #334155;
+  }
+
+  .m-cal-day-row.is-today {
+    border-color: var(--primary, #2563eb);
+    box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.25);
+  }
+
+  .m-cal-day-col {
+    flex: 0 0 74px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 6px;
+    background: var(--bg-app, #f8fafc);
+    border-right: 1px solid var(--border-light, #e2e8f0);
+    text-align: center;
+    gap: 2px;
+  }
+
+  html.dark-mode .m-cal-day-col {
+    background: #1e293b;
+    border-right-color: #334155;
+  }
+
+  .m-cal-day-row.is-today .m-cal-day-col {
+    background: rgba(37, 99, 235, 0.12);
+  }
+
+  .m-cal-dow {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-main, #0f172a);
+  }
+
+  html.dark-mode .m-cal-dow {
+    color: #f8fafc;
+  }
+
+  .m-cal-day-row.is-offday .m-cal-dow {
+    color: #dc2626;
+  }
+
+  .m-cal-date-num {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-sub, #64748b);
+  }
+
+  .m-cal-items-col {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    justify-content: center;
+  }
+
+  .m-cal-empty-day {
+    font-size: 12px;
+    color: var(--text-sub, #94a3b8);
+  }
+
+  .m-cal-items-col .cal-sched-chip,
+  .m-cal-items-col .att-event-chip,
+  .m-cal-items-col .att-event-pill {
+    width: 100% !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+    line-height: 1.35 !important;
+    padding: 5px 8px !important;
+    font-size: 12px !important;
+  }
+
+  .m-cal-add-btn {
+    flex: 0 0 auto;
+    align-self: center;
+    margin-right: 10px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--primary, #2563eb);
+    background: rgba(37, 99, 235, 0.08);
+    color: var(--primary, #2563eb);
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  html.dark-mode .m-cal-add-btn {
+    background: rgba(59, 130, 246, 0.18);
+    border-color: #60a5fa;
+    color: #93c5fd;
+  }
+
+  /* ------------------------------------------------------------------------
+     11. 품질검사 (#tab-quality) 모바일 툴바 & 카드형 뷰
+     ------------------------------------------------------------------------ */
+  #tab-quality .quality-toolbar-card {
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+  }
+
+  #tab-quality .quality-toolbar {
+    display: block !important;
+    padding: 0 !important;
+  }
+
+  #tab-quality .quality-toolbar > .toolbar-group:first-child {
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  /* 불필요 PC 버튼/상태배지/헤더 설명 숨김 */
+  #tab-quality #btn-quality-req-change,
+  #tab-quality #btn-quality-change-requests,
+  #tab-quality #quality-filter-status-pill,
+  #tab-quality .quality-toolbar > .toolbar-group:last-child,
+  #tab-quality .quality-grid-card .table-section-header {
+    display: none !important;
+  }
+
+  /* 1줄: 주차, 작업반, 상태 (각 2칸씩 = 3등분) */
+  #tab-quality .quality-toolbar > .toolbar-group:first-child .ui-custom-select-wrap:nth-of-type(1) {
+    grid-column: span 2;
+    order: 1;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #tab-quality .quality-toolbar > .toolbar-group:first-child .ui-custom-select-wrap:nth-of-type(3) {
+    grid-column: span 2;
+    order: 2;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #tab-quality .quality-toolbar > .toolbar-group:first-child .ui-custom-select-wrap:nth-of-type(2) {
+    grid-column: span 2;
+    order: 3;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #tab-quality .quality-toolbar .ui-custom-select-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    justify-content: space-between !important;
+  }
+
+  /* 2줄: 통합검색 (전체 6칸) */
+  #tab-quality #quality-filter-search {
+    grid-column: 1 / -1;
+    order: 4;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* 3줄: 대기중 / 합격완료 전환 */
+  #tab-quality #quality-view-mode-group {
+    grid-column: 1 / -1;
+    order: 5;
+    display: flex !important;
+    width: 100% !important;
+  }
+
+  #tab-quality #quality-view-mode-group .plan-seg-btn {
+    flex: 1 1 0 !important;
+    height: 38px !important;
+    font-size: 13px !important;
+  }
+
+  /* 4줄: 합격 / 부적합 (각 3칸씩 = 2등분) & 합격취소 */
+  #tab-quality #btn-quality-pass,
+  #tab-quality #btn-quality-fail {
+    grid-column: span 3;
+    order: 6;
+    width: 100% !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    justify-content: center !important;
+    font-size: 14px !important;
+    border-radius: 10px !important;
+  }
+
+  #tab-quality #btn-quality-cancel-pass {
+    grid-column: 1 / -1;
+    order: 7;
+    width: 100% !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    justify-content: center !important;
+    font-size: 14px !important;
+    border-radius: 10px !important;
+  }
+
+  #tab-quality .quality-grid-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .m-card-check-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .m-card-chk {
+    width: 18px !important;
+    height: 18px !important;
+    min-height: 18px !important;
+    accent-color: var(--primary, #2563eb);
+    cursor: pointer;
+    margin: 0;
+  }
+
+  /* ------------------------------------------------------------------------
+     12. 물류관리 (#tab-logistics) 모바일 뷰 & QR 입고·적치 스캐너
+     ------------------------------------------------------------------------ */
+  #tab-logistics .lg-rackmap-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+  }
+
+  #tab-logistics .lg-rackmap-left {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  #tab-logistics .lg-rackmap-left .plan-title,
+  #tab-logistics .lg-rackmap-right,
+  #tab-logistics #lg-kpi-strip,
+  #tab-logistics .lg-main-card .lg-card-head {
+    display: none !important;
+  }
+
+  #tab-logistics .lg-rackmap-left .ui-custom-select-wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #tab-logistics .lg-rackmap-left .ui-custom-select-btn {
+    width: 100% !important;
+    height: 38px !important;
+    justify-content: space-between !important;
+  }
+
+  #tab-logistics .lg-search-wrap {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+  }
+
+  #tab-logistics #lg-search-input {
+    width: 100% !important;
+    height: 40px !important;
+  }
+
+  #tab-logistics .m-lg-qr-bar {
+    display: flex !important;
+    gap: 8px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .m-lg-qr-open-btn {
+    width: 100%;
+    height: 46px;
+    border: none;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+  }
+
+  .m-lg-qr-open-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  #tab-logistics .lg-main-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  #tab-logistics .m-view-switch-bar {
+    background: transparent !important;
+    border-bottom: none !important;
+    padding: 4px 2px 6px !important;
+  }
+
+  #tab-logistics .m-card-list {
+    padding: 0 !important;
+  }
+
+  .m-lg-card-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .m-lg-card-actions button {
+    flex: 1 1 0;
+    height: 38px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  /* QR 스캐너 모달 */
+  .m-qr-modal-overlay.is-open {
+    display: flex !important;
+    position: fixed;
+    inset: 0;
+    z-index: 9800;
+    background: rgba(15, 23, 42, 0.65);
+    backdrop-filter: blur(2px);
+    align-items: center;
+    justify-content: center;
+    padding: 10px;
+  }
+
+  .m-qr-modal-card {
+    width: 100%;
+    max-width: 440px;
+    max-height: 92dvh;
+    overflow-y: auto;
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 16px;
+    box-shadow: 0 20px 44px rgba(15, 23, 42, 0.3);
+    display: flex;
+    flex-direction: column;
+  }
+
+  html.dark-mode .m-qr-modal-card {
+    background: #0f172a;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+
+  .m-qr-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border-light, #e2e8f0);
+  }
+
+  html.dark-mode .m-qr-modal-head {
+    border-bottom-color: #334155;
+  }
+
+  .m-qr-modal-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .m-qr-modal-close {
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font-size: 18px;
+    cursor: pointer;
+  }
+
+  .m-qr-modal-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .m-qr-step-pill {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(37, 99, 235, 0.12);
+    color: #2563eb;
+  }
+
+  html.dark-mode .m-qr-step-pill {
+    background: rgba(59, 130, 246, 0.22);
+    color: #93c5fd;
+  }
+
+  .m-qr-reader-box {
+    width: 100%;
+    min-height: 210px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #0f172a;
+    border: 1px solid #334155;
+  }
+
+  .m-qr-manual-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .m-qr-manual-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 40px;
+    padding: 0 10px;
+    border: 1px solid var(--border-light, #cbd5e1);
+    border-radius: 8px;
+    font-size: 13.5px;
+    background: var(--bg-card, #ffffff);
+    color: var(--text-main, #0f172a);
+  }
+
+  html.dark-mode .m-qr-manual-row input {
+    background: #1e293b;
+    border-color: #475569;
+    color: #f8fafc;
+  }
+
+  .m-qr-manual-row button {
+    height: 40px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 8px;
+    background: #2563eb;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .m-qr-status-msg {
+    font-size: 12.5px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    display: none;
+  }
+
+  .m-qr-status-msg.is-error {
+    display: block;
+    background: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+  }
+
+  .m-qr-status-msg.is-success {
+    display: block;
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+  }
+
+  .m-qr-status-msg.is-info {
+    display: block;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+  }
+
+  .m-qr-matched-box {
+    background: var(--bg-app, #f8fafc);
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  html.dark-mode .m-qr-matched-box {
+    background: #1e293b;
+    border-color: #334155;
+  }
+
+  .m-qr-actions-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .m-qr-actions-row button {
+    flex: 1 1 0;
+    height: 42px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  /* 물류관리 > 물품적치현황 모바일: PC 평면도 숨기고 QR 출고리스트 담기 + 출고대기 카드 스택 */
+  #lg-pane-rackmap .lg-rackmap-bar,
+  #lg-pane-rackmap #lg-rack-edit-bar,
+  #lg-pane-rackmap #lg-rack-search-results,
+  #lg-pane-rackmap #lg-unplaced-bar,
+  #lg-pane-rackmap #lg-rackmap-host,
+  #lg-pane-rackmap #lg-outbound-cart-dock {
+    display: none !important;
+  }
+
+  #lg-pane-rackmap .m-lg-rackmap-mobile {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+  }
+
+  .m-lg-ob-pending-card {
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    cursor: pointer;
+  }
+
+  html.dark-mode .m-lg-ob-pending-card {
+    background: #0f172a;
+    border-color: #334155;
+  }
+
+  .m-lg-ob-pending-detail {
+    display: none;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border-light, #e2e8f0);
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  html.dark-mode .m-lg-ob-pending-detail {
+    border-top-color: #334155;
+  }
+
+  .m-lg-ob-pending-card.is-open .m-lg-ob-pending-detail {
+    display: flex;
+  }
+
+  .m-lg-ob-item-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--bg-app, #f8fafc);
+  }
+
+  html.dark-mode .m-lg-ob-item-row {
+    background: #1e293b;
+  }
+
+  /* 물류관리 > 출고이력관리 모바일: KPI 카드 4개 숨김 + 이력 카드형 */
+  #lg-pane-outbound #lg-outbound-kpi-strip {
+    display: none !important;
+  }
+
+  #lg-pane-outbound .lg-rackmap-left {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* 모바일에서 사업계획 · 문서관리 메뉴 숨김 */
+  html body .nav-top-slot .nav-dropdown-wrap:has(> .nav-tab[data-tab="tab-biz-plan"]),
+  html body .nav-top-slot .nav-dropdown-wrap:has(> .nav-tab[data-tab="tab-doc-manage"]) {
+    display: none !important;
+  }
+
+  /* 생산일보 · 생산실적 드로어: 하위메뉴 및 화살표 숨김 */
+  html body .nav-top-slot .nav-dropdown-wrap:has(> .nav-tab[data-tab="tab-production"]) .dropdown-arrow-icon,
+  html body .nav-top-slot .nav-dropdown-wrap:has(> .nav-tab[data-tab="tab-production"]) .nav-dropdown-menu,
+  html body .nav-top-slot .nav-dropdown-wrap:has(> .nav-tab[data-tab="tab-inspection"]) .dropdown-arrow-icon,
+  html body .nav-top-slot .nav-dropdown-wrap:has(> .nav-tab[data-tab="tab-inspection"]) .nav-dropdown-menu {
+    display: none !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     13. 생산일보 (#tab-production) 모바일: 일보작성 전용 + 반 드롭다운 + 카드형
+     ------------------------------------------------------------------------ */
+  #tab-production #prod-workhours-view,
+  #tab-production #prod-st-view,
+  #tab-production .toolbar-label,
+  #tab-production #btn-prod-today,
+  #tab-production #prod-missing-dropdown-wrap,
+  #tab-production #prod-line-filter-group,
+  #tab-production #btn-prod-load-plan,
+  #tab-production #btn-prod-add-adhoc,
+  #tab-production #btn-prod-export-excel,
+  #tab-production .prod-header-support-wrap {
+    display: none !important;
+  }
+
+  #tab-production .panel-header-card {
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+    margin-bottom: 8px !important;
+  }
+
+  #tab-production .panel-toolbar {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    padding: 0 !important;
+  }
+
+  #tab-production .panel-toolbar > .toolbar-group:first-child {
+    display: grid !important;
+    grid-template-columns: 115px minmax(0, 1fr) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    align-items: center !important;
+  }
+
+  #tab-production .panel-toolbar > .toolbar-group:first-child .ui-custom-select-wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+    order: 1;
+  }
+
+  #tab-production .panel-toolbar > .toolbar-group:first-child .ui-custom-select-btn {
+    width: 100% !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    border: 1px solid var(--border-light, #cbd5e1) !important;
+    background: var(--bg-card, #ffffff) !important;
+    color: var(--text-main, #0f172a) !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    padding: 0 8px !important;
+    justify-content: space-between !important;
+  }
+
+  html.dark-mode #tab-production .panel-toolbar > .toolbar-group:first-child .ui-custom-select-btn {
+    background: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+
+  #tab-production .date-picker-wrap {
+    order: 2;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 40px !important;
+  }
+
+  #tab-production .panel-toolbar > .toolbar-group:last-child {
+    display: none !important;
+  }
+
+  #tab-production .m-prod-summary-slot {
+    display: block !important;
+    margin-bottom: 8px !important;
+  }
+
+  #tab-production .m-prod-summary-slot .table-section-header {
+    height: auto !important;
+    border-radius: 12px !important;
+    padding: 10px 12px !important;
+  }
+
+  #tab-production #prod-line-cards-container .table-section-header {
+    display: none !important;
+  }
+
+  .m-prod-inline-save {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 12px !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    border-radius: 8px !important;
+  }
+
+  .m-prod-inp-item input[readonly] {
+    background: rgba(37, 99, 235, 0.06) !important;
+    color: var(--primary, #2563eb) !important;
+    border-color: rgba(37, 99, 235, 0.25) !important;
+  }
+
+  html.dark-mode .m-prod-inp-item input[readonly] {
+    background: rgba(59, 130, 246, 0.14) !important;
+    color: #93c5fd !important;
+    border-color: rgba(59, 130, 246, 0.35) !important;
+  }
+
+  #tab-production #prod-line-cards-container .table-section-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  #tab-production #prod-line-cards-container .table-section-header {
+    height: auto !important;
+    border-radius: 12px !important;
+    padding: 10px 12px !important;
+    margin-bottom: 4px !important;
+  }
+
+  #tab-production .m-view-switch-bar {
+    background: transparent !important;
+    border-bottom: none !important;
+    padding: 4px 2px 6px !important;
+  }
+
+  #tab-production .m-card-list {
+    padding: 0 !important;
+  }
+
+  .m-prod-inputs-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-light, #e2e8f0);
+  }
+
+  html.dark-mode .m-prod-inputs-grid {
+    border-top-color: #334155;
+  }
+
+  .m-prod-inp-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .m-prod-inp-item label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-sub, #64748b);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .m-prod-inp-item input {
+    width: 100%;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 8px;
+    border: 1px solid var(--border-light, #cbd5e1);
+    border-radius: 8px;
+    font-size: 13.5px !important;
+    font-weight: 700;
+    text-align: right;
+    background: var(--bg-card, #ffffff);
+    color: var(--text-main, #0f172a);
+  }
+
+  html.dark-mode .m-prod-inp-item input {
+    background: #1e293b;
+    border-color: #475569;
+    color: #f8fafc;
+  }
+
+  /* ------------------------------------------------------------------------
+     14. 모바일 대시보드 대체: 현장 퀵 메뉴 (작업시간 측정 · QR 입고 · QR 출고)
+     ------------------------------------------------------------------------ */
+  #tab-dashboard > .dash-container {
+    display: none !important;
+  }
+
+  #tab-dashboard .m-quick-home {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    padding: 4px 0 16px !important;
+  }
+
+  .m-quick-hero {
+    padding: 4px 2px;
+  }
+
+  .m-quick-hero h2 {
+    margin: 0 0 2px;
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--text-main, #0f172a);
+  }
+
+  html.dark-mode .m-quick-hero h2 {
+    color: #f8fafc;
+  }
+
+  .m-quick-hero p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-sub, #64748b);
+  }
+
+  .m-quick-primary-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .m-quick-action-card {
+    width: 100%;
+    border: 1px solid var(--border-light, #e2e8f0);
+    background: var(--bg-card, #ffffff);
+    border-radius: 16px;
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    transition: transform 0.12s ease;
+  }
+
+  .m-quick-action-card:active {
+    transform: scale(0.985);
+  }
+
+  html.dark-mode .m-quick-action-card {
+    background: #0f172a;
+    border-color: #334155;
+  }
+
+  .m-quick-icon-box {
+    flex: 0 0 50px;
+    width: 50px;
+    height: 50px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+  }
+
+  .m-quick-icon-box svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .m-quick-icon-box.is-timer { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
+  .m-quick-icon-box.is-in { background: linear-gradient(135deg, #059669, #047857); }
+  .m-quick-icon-box.is-out { background: linear-gradient(135deg, #d97706, #b45309); }
+
+  .m-quick-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .m-quick-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--text-main, #0f172a);
+    margin-bottom: 3px;
+  }
+
+  html.dark-mode .m-quick-title {
+    color: #f8fafc;
+  }
+
+  .m-quick-desc {
+    font-size: 12.5px;
+    color: var(--text-sub, #64748b);
+  }
+
+  .m-quick-sub-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-sub, #64748b);
+    margin-top: 6px;
+    padding-left: 2px;
+  }
+
+  .m-quick-sub-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .m-quick-mini-btn {
+    height: 42px;
+    border-radius: 10px;
+    border: 1px solid var(--border-light, #e2e8f0);
+    background: var(--bg-card, #ffffff);
+    color: var(--text-main, #0f172a);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  html.dark-mode .m-quick-mini-btn {
+    background: #0f172a;
+    border-color: #334155;
+    color: #e2e8f0;
+  }
+
+  /* 퀵 메뉴 작업반 선택 팝업 */
+  .m-quick-line-card {
+    border-radius: 20px !important;
+    overflow: hidden;
+  }
+
+  .m-quick-line-head-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .m-quick-line-head-ico {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .m-quick-line-head-ico svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .m-quick-line-sub {
+    font-size: 11.5px;
+    color: var(--text-sub, #64748b);
+    margin-top: 1px;
+  }
+
+  .m-quick-line-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .m-quick-line-choice {
+    width: 100%;
+    padding: 13px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--border-light, #e2e8f0);
+    background: var(--bg-app, #f8fafc);
+    color: var(--text-main, #0f172a);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    transition: transform 0.12s ease, border-color 0.15s ease;
+  }
+
+  .m-quick-line-choice:active {
+    transform: scale(0.985);
+  }
+
+  .m-quick-line-choice .m-line-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .m-quick-line-choice.is-detector .m-line-dot { background: #ef4444; box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.14); }
+  .m-quick-line-choice.is-guide .m-line-dot { background: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.14); }
+  .m-quick-line-choice.is-receiver .m-line-dot { background: #3b82f6; box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.14); }
+
+  .m-quick-line-choice .m-line-text {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .m-quick-line-choice .m-line-text strong {
+    font-size: 15px;
+    font-weight: 800;
+  }
+
+  .m-quick-line-choice .m-line-text small {
+    font-size: 11.5px;
+    color: var(--text-sub, #64748b);
+  }
+
+  .m-quick-line-choice .m-line-arrow {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-sub, #94a3b8);
+    line-height: 1;
+  }
+
+  html.dark-mode .m-quick-line-choice {
+    background: #1e293b;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+
+  /* ------------------------------------------------------------------------
+     8. 2단계: 모바일 카드형 뷰 (생산계획 · 수신기계획 · 검정현황)
+     ------------------------------------------------------------------------ */
+  .m-view-switch-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    background: var(--bg-app, #f8fafc);
+    border-bottom: 1px solid var(--border-light, #e2e8f0);
+  }
+
+  html.dark-mode .m-view-switch-bar {
+    background: #1e293b;
+    border-bottom-color: #334155;
+  }
+
+  .m-view-switch-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-sub, #64748b);
+  }
+
+  .m-week-filter-select {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 8px !important;
+    font-size: 12px !important;
+    border-radius: 8px !important;
+    border: 1px solid var(--border-light, #cbd5e1) !important;
+    background: var(--bg-card, #ffffff) !important;
+    color: var(--text-main, #0f172a) !important;
+    width: auto !important;
+  }
+
+  html.dark-mode .m-week-filter-select {
+    background: #0f172a !important;
+    border-color: #475569 !important;
+    color: #f8fafc !important;
+  }
+
+  .m-view-seg {
+    display: inline-flex;
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-light, #cbd5e1);
+    border-radius: 8px;
+    padding: 2px;
+    margin-left: auto;
+  }
+
+  html.dark-mode .m-view-seg {
+    background: #0f172a;
+    border-color: #334155;
+  }
+
+  .m-view-seg-btn {
+    border: none;
+    background: transparent;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 6px;
+    color: var(--text-sub, #64748b);
+    cursor: pointer;
+  }
+
+  .m-view-seg-btn.active {
+    background: var(--primary, #2563eb);
+    color: #ffffff;
+  }
+
+  .m-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .m-card-list.is-hidden {
+    display: none !important;
+  }
+
+  .m-table-hidden-on-mobile {
+    display: none !important;
+  }
+
+  .m-data-card {
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+
+  html.dark-mode .m-data-card {
+    background: #0f172a;
+    border-color: #334155;
+  }
+
+  .m-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .m-card-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--primary, #2563eb);
+    background: rgba(37, 99, 235, 0.1);
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+
+  html.dark-mode .m-card-tag {
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.2);
+  }
+
+  .m-card-status {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
+  }
+
+  .m-card-status.st-pending { background: #fdf2f8; color: #be185d; }
+  .m-card-status.st-reg { background: #eff6ff; color: #1d4ed8; }
+  .m-card-status.st-apply { background: #fffbeb; color: #b45309; }
+  .m-card-status.st-done { background: #ecfdf5; color: #047857; }
+
+  html.dark-mode .m-card-status.st-pending { background: rgba(190, 24, 93, 0.22); color: #fbcfe8; }
+  html.dark-mode .m-card-status.st-reg { background: rgba(29, 78, 216, 0.22); color: #bfdbfe; }
+  html.dark-mode .m-card-status.st-apply { background: rgba(180, 83, 9, 0.22); color: #fde68a; }
+  html.dark-mode .m-card-status.st-done { background: rgba(4, 120, 87, 0.22); color: #a7f3d0; }
+
+  .m-card-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--text-main, #0f172a);
+    margin: 0 0 4px;
+    line-height: 1.35;
+    word-break: keep-all;
+  }
+
+  html.dark-mode .m-card-title {
+    color: #f8fafc;
+  }
+
+  .m-card-sub {
+    font-size: 12.5px;
+    color: var(--text-sub, #475569);
+    margin-bottom: 8px;
+  }
+
+  html.dark-mode .m-card-sub {
+    color: #cbd5e1;
+  }
+
+  .m-card-meta {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-light, #e2e8f0);
+    font-size: 12px;
+  }
+
+  html.dark-mode .m-card-meta {
+    border-top-color: #334155;
+  }
+
+  .m-meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .m-meta-label {
+    font-size: 11px;
+    color: var(--text-sub, #64748b);
+  }
+
+  .m-meta-val {
+    font-weight: 600;
+    color: var(--text-main, #0f172a);
+    word-break: break-word;
+  }
+
+  html.dark-mode .m-meta-val {
+    color: #e2e8f0;
+  }
+
+  .m-week-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-light, #e2e8f0);
+  }
+
+  html.dark-mode .m-week-chips {
+    border-top-color: #334155;
+  }
+
+  .m-week-qty-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-size: 12px;
+    background: var(--bg-app, #f8fafc);
+    border: 1px solid var(--border-light, #e2e8f0);
+    color: var(--text-main, #0f172a);
+  }
+
+  html.dark-mode .m-week-qty-chip {
+    background: #1e293b;
+    border-color: #334155;
+    color: #e2e8f0;
+  }
+
+  .m-week-qty-chip strong {
+    color: var(--primary, #2563eb);
+  }
+
+  html.dark-mode .m-week-qty-chip strong {
+    color: #60a5fa;
+  }
+
+  .m-card-detail {
+    display: none;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px 10px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-light, #e2e8f0);
+    font-size: 12px;
+  }
+
+  html.dark-mode .m-card-detail {
+    border-top-color: #334155;
+  }
+
+  .m-data-card.is-open .m-card-detail {
+    display: grid;
+  }
+
+  .m-detail-btn {
+    margin-top: 10px;
+    width: 100%;
+    height: 34px;
+    border: 1px solid var(--border-light, #e2e8f0);
+    background: var(--bg-app, #f8fafc);
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-sub, #475569);
+    cursor: pointer;
+  }
+
+  html.dark-mode .m-detail-btn {
+    background: #1e293b;
+    border-color: #334155;
+    color: #cbd5e1;
+  }
+
+  .m-empty-box {
+    text-align: center;
+    padding: 28px 14px;
+    font-size: 13px;
+    color: var(--text-sub, #64748b);
+    background: var(--bg-card, #ffffff);
+    border: 1px dashed var(--border-light, #cbd5e1);
+    border-radius: 12px;
+  }
+
+  html.dark-mode .m-empty-box {
+    background: #0f172a;
+    border-color: #334155;
+    color: #94a3b8;
+  }
+
+  /* ------------------------------------------------------------------------
+     9. 2단계 고도화: 샘플과 동일한 모바일 카드·필터 UI (생산계획 · 수신기계획 · 검정현황)
+     ------------------------------------------------------------------------ */
+  /* 생산계획 · 수신기계획: PC용 편집/저장/엑셀/옵션/선택건수/중복제목/상태필터 바 숨김 */
+  #tab-plan .plan-toolbar-right,
+  #tab-plan .plan-hint-bar,
+  #tab-plan .plan-title-group,
+  #tab-plan .plan-inline-label,
+  #tab-plan .plan-months-badge,
+  #tab-receiver-plan .plan-toolbar-right,
+  #tab-receiver-plan .rp-hint-bar,
+  #tab-receiver-plan .plan-title-group {
+    display: none !important;
+  }
+
+  /* 수신기계획 필터 카드: 1줄 [연도] [생산주차] + 2줄 [통합검색] */
+  #tab-receiver-plan .rp-toolbar {
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+    margin-bottom: 4px !important;
+  }
+
+  #tab-receiver-plan .rp-inline-filters {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  /* 품목그룹 드롭다운(3번째)만 숨김, 연도(1번째)와 생산주차(2번째)는 유지 */
+  #tab-receiver-plan #rp-filter-item,
+  #tab-receiver-plan .rp-inline-filters .ui-custom-select-wrap:nth-of-type(3) {
+    display: none !important;
+  }
+
+  #tab-receiver-plan .rp-inline-filters .ui-custom-select-wrap:nth-of-type(1),
+  #tab-receiver-plan .rp-inline-filters .ui-custom-select-wrap:nth-of-type(2) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+
+  #tab-receiver-plan .rp-inline-filters .ui-custom-select-btn,
+  #tab-receiver-plan #rp-filter-year,
+  #tab-receiver-plan #rp-filter-week {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+    justify-content: space-between !important;
+  }
+
+  #tab-receiver-plan .rp-inline-filters > input#rp-search-site {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* 생산계획 필터 카드: 1줄 [연도] [전체 주차] + 2줄 [통합검색] */
+  #tab-plan .plan-toolbar {
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+    margin-bottom: 4px !important;
+  }
+
+  #tab-plan .plan-toolbar-left {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  /* 기간 · 전체 반 필터 그룹 숨김 (연도와 통합검색만 유지) */
+  #tab-plan .plan-filter-group:has(#btn-plan-months),
+  #tab-plan .plan-filter-group:has(#plan-group-filter) {
+    display: none !important;
+  }
+
+  #tab-plan .plan-filter-group:has(#plan-year-select),
+  #tab-plan .m-week-filter-group {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+
+  #tab-plan .plan-filter-group .ui-custom-select-wrap {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+
+  #tab-plan .plan-filter-group:has(#plan-search-input) {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #tab-plan .plan-filter-group .ui-custom-select-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+    justify-content: space-between !important;
+    margin: 0 !important;
+  }
+
+  #tab-plan #plan-search-input {
+    width: 100% !important;
+    max-width: none !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* 그리드 외곽 카드 투명화 -> 모바일 데이터 카드들이 샘플처럼 독립 카드로 떠 보이게 */
+  #tab-plan .plan-main-body {
+    flex-direction: column !important;
+    width: 100% !important;
+  }
+
+  #tab-plan .plan-grid-card,
+  #tab-receiver-plan .plan-grid-card {
+    width: 100% !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  #tab-plan .m-card-list,
+  #tab-receiver-plan .m-card-list,
+  #tab-certification .m-card-list,
+  #tab-quality .m-card-list {
+    padding: 0 !important;
+  }
+
+  #tab-plan .m-view-switch-bar,
+  #tab-receiver-plan .m-view-switch-bar,
+  #tab-certification .m-view-switch-bar,
+  #tab-quality .m-view-switch-bar {
+    background: transparent !important;
+    border-bottom: none !important;
+    padding: 4px 2px 6px !important;
+  }
+
+  .plan-hint-left,
+  .rp-hint-left {
+    width: 100%;
+  }
+
+  #cert-filter-search {
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+
+  /* 검정현황: [표 1] 신규 작성(검정 신청 등록) 숨기고 [표 2] 등록 내역만 표시 */
+  #tab-certification .cert-draft-card {
+    display: none !important;
+  }
+
+  /* 검정현황 등록 내역 내 PC용 펼침/일괄편집/내려받기 버튼 숨김 */
+  #btn-cert-saved-expand,
+  #tab-certification .section-actions-wrap .cert-btn-group {
+    display: none !important;
+  }
+
+  #tab-certification .table-section-header {
+    padding: 10px !important;
+    gap: 8px !important;
+  }
+
+  #tab-certification .cert-saved-filter-bar {
+    width: 100% !important;
+    margin-left: 0 !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  /* 작업반(2번째) · 상태(3번째) · 초기화 버튼 숨김, 연도(1번째)와 생산주차(4번째)는 유지 */
+  #tab-certification #cert-filter-line,
+  #tab-certification #cert-filter-status,
+  #tab-certification #btn-cert-filter-reset,
+  #tab-certification .cert-saved-filter-bar .ui-custom-select-wrap:nth-of-type(2),
+  #tab-certification .cert-saved-filter-bar .ui-custom-select-wrap:nth-of-type(3) {
+    display: none !important;
+  }
+
+  #tab-certification .cert-saved-filter-bar .ui-custom-select-wrap:nth-of-type(1),
+  #tab-certification .cert-saved-filter-bar .ui-custom-select-wrap:nth-of-type(4) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+
+  #tab-certification .cert-saved-filter-bar .ui-custom-select-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    justify-content: space-between !important;
+  }
+
+  #tab-certification #cert-filter-search {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+  }
+}

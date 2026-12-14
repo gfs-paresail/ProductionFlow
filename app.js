@@ -530,6 +530,14 @@
     }
   }
 
+  function getSystemThemeMode() {
+    try {
+      return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    } catch (e) {
+      return 'light';
+    }
+  }
+
   function applyThemeMode(mode) {
     const isDark = mode === 'dark';
     document.documentElement.classList.toggle('dark-mode', isDark);
@@ -789,7 +797,7 @@
 
     isApplyingUserPrefs = true;
     try {
-      applyThemeMode('light');
+      applyThemeMode(getSystemThemeMode());
       applyViewMode('default');
       state.calendarMode = 'attendance';
       if (state.activeLines) state.activeLines.daily = 'daily';
@@ -890,6 +898,8 @@
       if (g.themeMode === 'dark' || g.themeMode === 'light') {
         applyThemeMode(g.themeMode);
         try { localStorage.setItem(STORAGE_KEYS.THEME_MODE, g.themeMode); } catch (e) {}
+      } else {
+        applyThemeMode(getSystemThemeMode());
       }
       if (g.viewMode === 'wide' || g.viewMode === 'default') {
         applyViewMode(g.viewMode);
@@ -5606,9 +5616,9 @@
       });
     }
 
-    // 라이트/다크 모드 전환
-    const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME_MODE) || 'light';
-    applyThemeMode(savedTheme);
+    // 라이트/다크 모드: 기본은 기기(OS) 설정을 따르고, 수동 버튼 전환도 지원
+    const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME_MODE);
+    applyThemeMode((savedTheme === 'dark' || savedTheme === 'light') ? savedTheme : getSystemThemeMode());
 
     const toggleThemeHandler = () => {
       const isCurrentlyDark = document.documentElement.classList.contains('dark-mode');
@@ -5619,6 +5629,23 @@
     };
     document.getElementById('btn-theme-toggle')?.addEventListener('click', toggleThemeHandler);
     document.getElementById('btn-auth-theme-toggle')?.addEventListener('click', toggleThemeHandler);
+
+    try {
+      const themeMedia = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+      if (themeMedia) {
+        const onSystemThemeChange = (e) => {
+          const manual = localStorage.getItem(STORAGE_KEYS.THEME_MODE);
+          if (manual !== 'dark' && manual !== 'light') {
+            applyThemeMode(e.matches ? 'dark' : 'light');
+          }
+        };
+        if (typeof themeMedia.addEventListener === 'function') {
+          themeMedia.addEventListener('change', onSystemThemeChange);
+        } else if (typeof themeMedia.addListener === 'function') {
+          themeMedia.addListener(onSystemThemeChange);
+        }
+      }
+    } catch (e) { /* ignore */ }
 
     // -------------------------------------------------------------
     // (E) 생산현황 날짜 변경 및 일정 저장 (v1 전용: v2 활성 시 v2 리스너가 담당)

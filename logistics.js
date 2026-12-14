@@ -2702,6 +2702,218 @@
     return { prevLots, prevOutbound };
   }
 
+  function findLotByQr(code, lotNo, qty) {
+    const normCode = String(code || '').trim().toUpperCase();
+    const normLot = String(lotNo || '').trim().toUpperCase();
+    const targetQty = Number(qty) || 0;
+    const lots = getCompletedCertLots();
+
+    // 1순위: 품목코드 + 로트번호 + (수량) 모두 일치하고 입고대기/적치필요인 건
+    const candidates = lots.filter(l => {
+      if (String(l.code || '').trim().toUpperCase() !== normCode) return false;
+      if (normLot && String(l.lotNo || '').trim().toUpperCase() !== normLot) return false;
+      return true;
+    });
+
+    if (!candidates.length) {
+      return { ok: false, reason: 'not_found', message: `일치하는 품목/로트(${normCode} / ${normLot || '-'})가 없습니다.` };
+    }
+
+    const activeCands = candidates.filter(l => l.statusKey === 'WAIT_ACCEPT' || l.statusKey === 'NEED_PLACE');
+    const pool = activeCands.length ? activeCands : candidates;
+
+    let matched = pool[0];
+    if (targetQty > 0) {
+      const exactQtyMatch = pool.find(l => l.totalQty === targetQty || l.remainQty === targetQty);
+      if (exactQtyMatch) {
+        matched = exactQtyMatch;
+      } else {
+        return {
+          ok: false,
+          reason: 'qty_mismatch',
+          lot: pool[0],
+          message: `품목/로트는 일치하지만 수량이 다릅니다. (QR: ${fmtNum(targetQty)}개 / 대기: ${fmtNum(pool[0].remainQty)}개)`
+        };
+      }
+    }
+
+    return { ok: true, lot: matched };
+  }
+
+  function getSlotInfo(slotId) {
+    const normSlot = String(slotId || '').trim().toUpperCase();
+    const slots = buildAllSlots();
+    const slot = slots.find(s => s.slotId === normSlot);
+    if (!slot) return null;
+    const lots = getCompletedCertLots();
+    const occMap = getSlotOccupancyMap(lots);
+    const usedList = occMap.get(normSlot) || [];
+    return {
+      ...slot,
+      disabled: !!lgState.disabledSlots[normSlot],
+      usedCount: usedList.length
+    };
+  }
+
+  async function acceptAndPlaceByQr(certId, slotId, qty) {
+    if (deps.isGuestReadOnly()) {
+      return { ok: false, message: '게스트(조회전용) 모드에서는 입고/적치 저장을 할 수 없습니다.' };
+    }
+    const normSlot = String(slotId || '').trim().toUpperCase();
+    const slot = getSlotInfo(normSlot);
+    if (!slot) {
+      return { ok: false, message: `존재하지 않는 렉 번호입니다: ${normSlot || '-'}` };
+    }
+    if (slot.disabled) {
+      return { ok: false, message: `사용 중지된 렉 위치입니다: ${normSlot}` };
+    }
+
+    const lots = getCompletedCertLots();
+    const lot = lots.find(l => l.certId === certId);
+    if (!lot) {
+      return { ok: false, message: '대상 로트 정보를 찾을 수 없습니다.' };
+    }
+
+    const rec = ensureRecord(certId);
+    if (!rec.accepted) {
+      const u = deps.getUser();
+      rec.accepted = true;
+      rec.acceptedAt = todayStr();
+      rec.acceptedBy = u ? (u.name || u.loginId || '담당자') : '담당자';
+    }
+
+    const placeQty = Math.max(1, Number(qty) || lot.remainQty || lot.totalQty || 0);
+    if (!Array.isArray(rec.placements)) rec.placements = [];
+    const existing = rec.placements.find(p => String(p.slotId || '').toUpperCase() === normSlot);
+    if (existing) {
+      existing.qty = (Number(existing.qty) || 0) + placeQty;
+      existing.initialQty = (Number(existing.initialQty) || 0) + placeQty;
+    } else {
+      rec.placements.push({
+        id: `pl_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        slotId: normSlot,
+        qty: placeQty,
+        initialQty: placeQty
+      });
+    }
+
+    saveLocal();
+    await saveToDb(true);
+    render();
+    return {
+      ok: true,
+      lot,
+      slotId: normSlot,
+      qty: placeQty,
+      message: `[${lot.name} / ${lot.lotNo}] ${fmtNum(placeQty)}개 → ${normSlot} 입고·적치 완료`
+    };
+  }
+
+  function getOutboundState() {
+    return {
+      cart: lgState.outboundCart ? JSON.parse(JSON.stringify(lgState.outboundCart)) : null,
+      pending: Array.isArray(lgState.outboundPending) ? JSON.parse(JSON.stringify(lgState.outboundPending)) : []
+    };
+  }
+
+  function startOrSetOutboundCart(siteName, dateStr) {
+    const cleanSite = String(siteName || '').trim();
+    if (!cleanSite) return { ok: false, message: '현장명을 입력해 주세요.' };
+    if (!lgState.outboundCart) {
+      lgState.outboundCart = {
+        siteName: cleanSite,
+        date: dateStr || todayStr(),
+        items: []
+      };
+    } else {
+      lgState.outboundCart.siteName = cleanSite;
+      if (dateStr) lgState.outboundCart.date = dateStr;
+    }
+    saveLocal();
+    render();
+    return { ok: true, cart: lgState.outboundCart };
+  }
+
+  function addCartItemByQr(code, lotNo, qty, slotId) {
+    if (!lgState.outboundCart) {
+      return { ok: false, message: '먼저 출고 현장명을 설정해 주세요.' };
+    }
+    const normCode = String(code || '').trim().toUpperCase();
+    const normLot = String(lotNo || '').trim().toUpperCase();
+    const normSlot = String(slotId || '').trim().toUpperCase();
+    const reqQty = Number(qty) || 0;
+
+    const lots = getCompletedCertLots();
+    const lot = lots.find(l => {
+      if (String(l.code || '').trim().toUpperCase() !== normCode) return false;
+      if (normLot && String(l.lotNo || '').trim().toUpperCase() !== normLot) return false;
+      return (l.placements || []).some(p => Number(p.qty) > 0 && (!normSlot || String(p.slotId || '').toUpperCase() === normSlot));
+    });
+
+    if (!lot) {
+      return { ok: false, message: `적치된 재고에서 일치하는 품목/로트(${normCode} / ${normLot || '-'})를 찾을 수 없습니다.` };
+    }
+
+    const validPlacements = (lot.placements || []).filter(p => Number(p.qty) > 0 && (!normSlot || String(p.slotId || '').toUpperCase() === normSlot));
+    if (!validPlacements.length) {
+      return { ok: false, message: '해당 품목의 적치 재고가 없습니다.' };
+    }
+
+    // 여러 렉에 나뉘어 있으면 요청 수량만큼 순차적으로 담기
+    let remainingToPick = reqQty > 0 ? reqQty : validPlacements.reduce((s, p) => s + (Number(p.qty) || 0), 0);
+    let totalAdded = 0;
+
+    for (const pl of validPlacements) {
+      if (remainingToPick <= 0) break;
+      const inCart = getCartReservedQty(lot.certId, pl.slotId);
+      const avail = Math.max(0, Number(pl.qty) - inCart);
+      if (avail <= 0) continue;
+      const take = Math.min(avail, remainingToPick);
+      const ok = addToOutboundCart(lot.certId, pl.slotId, take);
+      if (ok) {
+        totalAdded += take;
+        remainingToPick -= take;
+      }
+    }
+
+    if (totalAdded <= 0) {
+      return { ok: false, message: '해당 품목의 가용 재고가 이미 모두 출고리스트에 담겼습니다.' };
+    }
+
+    return {
+      ok: true,
+      addedQty: totalAdded,
+      lot,
+      message: `[${lot.name} / ${lot.lotNo}] ${fmtNum(totalAdded)}개 출고리스트에 담김`
+    };
+  }
+
+  async function confirmPendingById(pid) {
+    if (deps.isGuestReadOnly()) {
+      return { ok: false, message: '게스트(조회전용) 모드에서는 출고 확정을 할 수 없습니다.' };
+    }
+    const pend = (lgState.outboundPending || []).find(p => p.id === pid);
+    if (!pend || !Array.isArray(pend.items) || pend.items.length === 0) {
+      return { ok: false, message: '출고 대기 리스트를 찾을 수 없습니다.' };
+    }
+    const ok = await executeOutboundItems(pend.siteName, pend.date, pend.items);
+    if (!ok) return { ok: false, message: '출고 처리 중 오류가 발생했습니다.' };
+    lgState.outboundPending = (lgState.outboundPending || []).filter(p => p.id !== pid);
+    if (lgState.pendingDetailId === pid) lgState.pendingDetailId = null;
+    await saveToDb(true);
+    render();
+    return { ok: true, message: `[${pend.siteName}] 출고 완료 처리되었습니다.` };
+  }
+
+  async function deletePendingById(pid) {
+    if (deps.isGuestReadOnly()) return false;
+    lgState.outboundPending = (lgState.outboundPending || []).filter(p => p.id !== pid);
+    if (lgState.pendingDetailId === pid) lgState.pendingDetailId = null;
+    await saveToDb(true);
+    render();
+    return true;
+  }
+
   root.LogisticsModule = {
     init,
     onActivate,
@@ -2710,6 +2922,15 @@
     getSubView,
     setSubView,
     getSummaryStats,
-    resetAllData
+    resetAllData,
+    findLotByQr,
+    getSlotInfo,
+    acceptAndPlaceByQr,
+    getOutboundState,
+    startOrSetOutboundCart,
+    addCartItemByQr,
+    saveOutboundCartToPending,
+    confirmPendingById,
+    deletePendingById
   };
 })(window);
