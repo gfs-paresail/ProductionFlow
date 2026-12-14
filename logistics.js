@@ -1674,6 +1674,25 @@
     const slots = buildAllSlots();
     const occMap = getSlotOccupancyMap(lots);
 
+    try {
+      const activeLots = lots.filter(l => l.statusKey !== 'SHIPPED');
+      const prioritized = [
+        ...activeLots.filter(l => l.statusKey === 'WAIT_ACCEPT'),
+        ...activeLots.filter(l => l.statusKey === 'NEED_PLACE'),
+        ...activeLots.filter(l => l.statusKey === 'STORED')
+      ];
+      const qrSampleLots = prioritized
+        .slice(0, 12)
+        .map(l => ({
+          name: l.name,
+          code: l.code,
+          lotNo: l.lotNo,
+          qty: l.remainQty || l.totalQty,
+          statusLabel: l.statusLabel
+        }));
+      localStorage.setItem('pms_qr_test_lots_v1', JSON.stringify(qrSampleLots));
+    } catch (e) { /* ignore */ }
+
     if (lgState.subtab === 'inbound') renderInboundPane(lots, slots, occMap);
     else if (lgState.subtab === 'outbound') renderOutboundPane();
     else renderRackMapPane(lots, slots, occMap);
