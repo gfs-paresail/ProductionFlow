@@ -1395,17 +1395,20 @@
           '<button type="button" class="m-qr-modal-close" id="btn-m-qr-close" aria-label="닫기">×</button>' +
         '</div>' +
         '<div class="m-qr-modal-body">' +
-          '<span class="m-qr-step-pill" id="m-qr-step-pill">1단계 · 물품 QR 연속 스캔</span>' +
+          '<div class="m-qr-top-bar">' +
+            '<span class="m-qr-step-pill" id="m-qr-step-pill">1단계 · 물품 QR 연속 등록</span>' +
+            '<button type="button" class="m-qr-cam-toggle-btn" id="btn-m-qr-toggle-cam">카메라 끄기</button>' +
+          '</div>' +
           '<div class="m-qr-reader-box" id="m-qr-reader-box"></div>' +
           '<div class="m-qr-status-msg" id="m-qr-status-msg"></div>' +
           '<div class="m-qr-manual-row">' +
             '<input type="text" id="m-qr-manual-input" placeholder="품목 QR 입력 (예: AAAA/26-001/3000)">' +
-            '<button type="button" id="btn-m-qr-manual-submit">확인</button>' +
+            '<button type="button" id="btn-m-qr-manual-submit">등록</button>' +
           '</div>' +
           '<div class="m-qr-scanned-list" id="m-qr-scanned-list"></div>' +
           '<div class="m-qr-actions-row" id="m-qr-confirm-row" style="display:none;">' +
-            '<button type="button" class="btn btn-outline" id="btn-m-qr-mode-item">물품 더 찍기</button>' +
-            '<button type="button" class="btn btn-primary" id="btn-m-qr-commit-all">입고 · 적치 확정</button>' +
+            '<button type="button" class="btn btn-outline" id="btn-m-qr-mode-item">물품 더 등록</button>' +
+            '<button type="button" class="btn btn-primary" id="btn-m-qr-commit-all">일괄 적치 확정</button>' +
           '</div>' +
           '<div class="m-qr-done-log" id="m-qr-done-log" style="display:none;"></div>' +
         '</div>' +
@@ -1424,8 +1427,19 @@
     var scannedPallets = []; // [{ certId, code, name, lotNo, remainQty, qty, slotId }]
     var doneLogs = [];
     var html5Qr = null;
+    var cameraActive = false;
     var lastDecoded = '';
     var lastDecodedAt = 0;
+    var camToggleBtn = document.getElementById('btn-m-qr-toggle-cam');
+
+    function updateCamToggleUI() {
+      var readerEl = document.getElementById('m-qr-reader-box');
+      if (readerEl) readerEl.style.display = cameraActive ? '' : 'none';
+      if (camToggleBtn) {
+        camToggleBtn.textContent = cameraActive ? '카메라 끄기' : '카메라 켜기';
+        camToggleBtn.classList.toggle('is-off', !cameraActive);
+      }
+    }
 
     function vibrateOk() {
       try { if (navigator.vibrate) navigator.vibrate(90); } catch (e) {}
@@ -1438,6 +1452,8 @@
     }
 
     function stopCamera() {
+      cameraActive = false;
+      updateCamToggleUI();
       if (!html5Qr) return Promise.resolve();
       var inst = html5Qr;
       html5Qr = null;
@@ -1450,11 +1466,15 @@
       var readerEl = document.getElementById('m-qr-reader-box');
       if (!readerEl) return;
       if (typeof window.Html5Qrcode === 'undefined') {
+        cameraActive = false;
+        updateCamToggleUI();
         showQrStatus('info', '카메라 모듈 로딩 중이거나 오프라인입니다. 아래 입력란에 QR 값을 직접 입력(또는 스캐너 입력)하세요.');
         return;
       }
       stopCamera().then(function () {
         try {
+          cameraActive = true;
+          updateCamToggleUI();
           html5Qr = new window.Html5Qrcode('m-qr-reader-box');
           html5Qr.start(
             { facingMode: 'environment' },
@@ -1468,9 +1488,13 @@
             },
             function () {}
           ).catch(function () {
+            cameraActive = false;
+            updateCamToggleUI();
             showQrStatus('info', '카메라를 실행할 수 없습니다 (HTTPS 접속 및 카메라 권한 필요). 아래 입력란으로 테스트·입력할 수 있습니다.');
           });
         } catch (err) {
+          cameraActive = false;
+          updateCamToggleUI();
           showQrStatus('info', '카메라 초기화 실패. 아래 입력란을 이용해 주세요.');
         }
       });
@@ -1517,20 +1541,25 @@
 
       scannedListEl.innerHTML = scannedPallets.map(function (p, idx) {
         var lotSum = getLotScannedSum(p.certId);
-        var isTarget = scanMode === 'rack' && targetPalletIdx === idx;
+        var isTarget = targetPalletIdx === idx;
+        var isRackScanning = scanMode === 'rack' && isTarget;
         return (
           '<div class="m-qr-pallet-card' + (isTarget ? ' is-targeting' : '') + '" data-p-idx="' + idx + '">' +
             '<div class="m-qr-pallet-head">' +
-              '<div><strong>' + escHtml(p.name) + '</strong> <span style="color:var(--text-sub);">(' + escHtml(p.code) + ')</span></div>' +
+              '<div>' +
+                (isTarget ? '<span class="m-qr-selected-badge">선택됨</span> ' : '') +
+                '<strong>' + escHtml(p.name) + '</strong> <span style="color:var(--text-sub);">(' + escHtml(p.code) + ')</span>' +
+              '</div>' +
               '<button type="button" class="btn btn-xs btn-ghost text-danger" data-qr-del-idx="' + idx + '">삭제</button>' +
             '</div>' +
             '<div style="display:flex; justify-content:space-between; font-size:12px;">' +
               '<span>로트 <strong>' + escHtml(p.lotNo) + '</strong> · 이번 <strong>' + Number(p.qty).toLocaleString() + '개</strong></span>' +
-              '<span style="color:var(--primary,#2563eb); font-weight:700;">스캔 ' + Number(lotSum).toLocaleString() + ' / 대기 ' + Number(p.remainQty).toLocaleString() + '</span>' +
+              '<span style="color:var(--primary,#2563eb); font-weight:700;">등록 ' + Number(lotSum).toLocaleString() + ' / 대기 ' + Number(p.remainQty).toLocaleString() + '</span>' +
             '</div>' +
             '<div class="m-qr-pallet-ctrl">' +
-              '<button type="button" class="m-qr-rack-scan-btn' + (isTarget ? ' is-active' : '') + '" data-qr-pick-rack="' + idx + '">' + (isTarget ? '렉 찍는중...' : '📷 렉 QR') + '</button>' +
               '<select data-qr-sel-rack="' + idx + '">' + slotOptsHtml + '</select>' +
+              '<button type="button" class="m-qr-place-one-btn" data-qr-place-one="' + idx + '">수동 적치</button>' +
+              '<button type="button" class="m-qr-rack-scan-btn' + (isRackScanning ? ' is-active' : '') + '" data-qr-pick-rack="' + idx + '">' + (isRackScanning ? 'QR 찍는중...' : 'QR 적치') + '</button>' +
             '</div>' +
           '</div>'
         );
@@ -1622,21 +1651,48 @@
           : scannedPallets.findIndex(function (p) { return !p.slotId; });
         if (idx < 0) idx = scannedPallets.length - 1;
         if (idx < 0) {
-          showQrStatus('error', '먼저 1단계 품목 QR을 스캔해 주세요.');
+          showQrStatus('error', '먼저 1단계 품목 QR을 등록해 주세요.');
           return;
         }
-        scannedPallets[idx].slotId = slotId;
-        vibrateOk();
-        // 다음 미배정 파렛트가 있으면 자동으로 포커스, 없으면 물품 스캔 모드 유지
-        var nextEmpty = scannedPallets.findIndex(function (p) { return !p.slotId; });
-        if (nextEmpty >= 0) {
-          setScanMode('rack', nextEmpty);
-        } else {
-          setScanMode('item');
-        }
-        showQrStatus('success', '렉 위치 지정됨: ' + scannedPallets[idx].code + ' → ' + slotId + ' ([입고 · 적치 확정]을 누르면 저장됩니다)');
+        var targetItem = scannedPallets[idx];
+        placePalletAtIndex(idx, slotId);
       }
     }
+
+    async function placePalletAtIndex(idx, slotId) {
+      var p = scannedPallets[idx];
+      if (!p) return;
+      var targetSlot = String(slotId || p.slotId || '').trim().toUpperCase();
+      if (!targetSlot) {
+        showQrStatus('error', '적치할 렉 위치를 선택하거나 QR을 스캔해 주세요.');
+        return;
+      }
+      var res = await window.LogisticsModule.acceptAndPlaceByQr(p.certId, targetSlot, p.qty);
+      if (!res || !res.ok) {
+        showQrStatus('error', (res && res.message) || '적치 처리 중 오류가 발생했습니다.');
+        return;
+      }
+      vibrateOk();
+      doneLogs.unshift(p.name + ' (' + p.lotNo + ') ' + p.qty.toLocaleString() + '개 → ' + targetSlot);
+      scannedPallets.splice(idx, 1);
+      if (scannedPallets.length > 0) {
+        var nextIdx = Math.min(idx, scannedPallets.length - 1);
+        setScanMode('rack', nextIdx);
+      } else {
+        setScanMode('item');
+      }
+      renderDoneLogs();
+      showQrStatus('success', p.name + ' → ' + targetSlot + ' 적치 완료!');
+    }
+
+    camToggleBtn?.addEventListener('click', function () {
+      if (cameraActive) {
+        stopCamera();
+        showQrStatus('info', '카메라가 꺼졌습니다. 등록된 품목을 선택해 수동 적치하거나 다시 카메라를 켜세요.');
+      } else {
+        startCamera();
+      }
+    });
 
     scannedListEl.addEventListener('click', function (e) {
       var delBtn = e.target.closest('[data-qr-del-idx]');
@@ -1647,11 +1703,31 @@
         else renderScannedPallets();
         return;
       }
+      var placeBtn = e.target.closest('[data-qr-place-one]');
+      if (placeBtn) {
+        var plIdx = parseInt(placeBtn.getAttribute('data-qr-place-one'), 10);
+        var selEl = scannedListEl.querySelector('select[data-qr-sel-rack="' + plIdx + '"]');
+        var chosenSlot = selEl ? selEl.value : (scannedPallets[plIdx]?.slotId || '');
+        placePalletAtIndex(plIdx, chosenSlot);
+        return;
+      }
       var pickBtn = e.target.closest('[data-qr-pick-rack]');
       if (pickBtn) {
         var pIdx = parseInt(pickBtn.getAttribute('data-qr-pick-rack'), 10);
         setScanMode('rack', pIdx);
-        showQrStatus('info', '선택한 파렛트의 렉 QR 스티커(예: A-01-1)를 스캔하세요.');
+        if (!cameraActive) startCamera();
+        showQrStatus('info', '카메라로 선택한 품목의 렉 QR 스티커(예: A-01-1)를 스캔하세요.');
+        return;
+      }
+      if (!e.target.closest('select, button')) {
+        var card = e.target.closest('.m-qr-pallet-card');
+        if (card) {
+          var cIdx = parseInt(card.getAttribute('data-p-idx'), 10);
+          if (!isNaN(cIdx)) {
+            targetPalletIdx = cIdx;
+            renderScannedPallets();
+          }
+        }
       }
     });
 
@@ -2435,6 +2511,17 @@
       }
     });
   }
+
+  // QR 모달 등이 열려 있을 때 배경 페이지가 같이 스크롤되지 않도록 터치 스크롤 전파 차단
+  document.addEventListener('touchmove', function (e) {
+    if (!isMobileWidth()) return;
+    var openOverlay = document.querySelector('.m-qr-modal-overlay.is-open, .m-cal-sched-popup-overlay.is-open');
+    if (!openOverlay) return;
+    var scrollCard = e.target.closest('.m-qr-modal-card, .m-cal-sched-popup-card');
+    if (!scrollCard) {
+      e.preventDefault();
+    }
+  }, { passive: false });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initMobileShell);
