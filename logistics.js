@@ -2747,16 +2747,37 @@
       if (exactQtyMatch) {
         matched = exactQtyMatch;
       } else {
-        return {
-          ok: false,
-          reason: 'qty_mismatch',
-          lot: pool[0],
-          message: `품목/로트는 일치하지만 수량이 다릅니다. (QR: ${fmtNum(targetQty)}개 / 대기: ${fmtNum(pool[0].remainQty)}개)`
-        };
+        const partialMatch = pool.find(l => l.remainQty >= targetQty);
+        if (partialMatch) {
+          matched = partialMatch;
+        } else {
+          return {
+            ok: false,
+            reason: 'qty_mismatch',
+            lot: pool[0],
+            message: `QR 수량(${fmtNum(targetQty)}개)이 입고대기 잔량(${fmtNum(pool[0].remainQty)}개)보다 큽니다.`
+          };
+        }
       }
     }
 
     return { ok: true, lot: matched };
+  }
+
+  function getAllSlotOptions() {
+    const slots = buildAllSlots();
+    const lots = getCompletedCertLots();
+    const occMap = getSlotOccupancyMap(lots);
+    return slots
+      .filter(s => !lgState.disabledSlots[s.slotId])
+      .map(s => {
+        const used = (occMap.get(s.slotId) || []).length;
+        return {
+          slotId: s.slotId,
+          used,
+          capacity: s.capacity
+        };
+      });
   }
 
   function getSlotInfo(slotId) {
@@ -2944,6 +2965,7 @@
     resetAllData,
     findLotByQr,
     getSlotInfo,
+    getAllSlotOptions,
     acceptAndPlaceByQr,
     getOutboundState,
     startOrSetOutboundCart,

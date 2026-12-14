@@ -1679,9 +1679,10 @@
     });
 
     const workersByLine = { '감지기반': 0, '유도등반': 0, '수신기반': 0 };
+    const defaultWorkerGroup = (Array.isArray(ctx.workGroups) && ctx.workGroups[0]?.name) || '감지기반';
     (ctx.workers || []).forEach(w => {
       if (!w || w.retired) return;
-      const g = String(w.group || '').trim();
+      const g = String(w.group || '').trim() || defaultWorkerGroup;
       if (workersByLine[g] !== undefined) workersByLine[g]++;
     });
 

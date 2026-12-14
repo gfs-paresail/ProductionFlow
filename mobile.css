@@ -16,8 +16,10 @@
 .m-insp-schedule-wrap,
 .m-insp-schedule-select,
 .m-insp-controls-row,
+.m-insp-mode-seg,
 .m-insp-summary-slot,
 .m-cal-week-view,
+.m-cal-sched-popup-overlay,
 .m-lg-qr-bar,
 .m-qr-modal-overlay,
 .m-lg-rackmap-mobile,
@@ -851,6 +853,20 @@
     gap: 10px !important;
   }
 
+  .wt-worker-row {
+    flex-wrap: wrap !important;
+  }
+
+  .wt-worker-popover {
+    position: static !important;
+    width: 100% !important;
+    flex-basis: 100% !important;
+    margin-top: 6px !important;
+    max-height: none !important;
+    overflow-y: visible !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1) !important;
+  }
+
   .wt-proc-block button,
   .wt-step-btn,
   .wt-flush-btn {
@@ -1127,6 +1143,31 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--text-sub, #64748b);
+  }
+
+  .m-cal-day-row.is-other-month {
+    opacity: 0.55;
+  }
+
+  .m-cal-day-row.is-sunday-start {
+    margin-top: 4px;
+  }
+
+  .m-cal-week-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    margin-bottom: 2px;
+    border-radius: 999px;
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  html.dark-mode .m-cal-week-tag {
+    background: rgba(37, 99, 235, 0.28);
+    color: #93c5fd;
   }
 
   .m-cal-items-col {
@@ -1494,9 +1535,107 @@
     color: #2563eb;
   }
 
+  .m-qr-step-pill.is-rack-mode {
+    background: rgba(5, 150, 105, 0.14);
+    color: #047857;
+  }
+
   html.dark-mode .m-qr-step-pill {
     background: rgba(59, 130, 246, 0.22);
     color: #93c5fd;
+  }
+
+  html.dark-mode .m-qr-step-pill.is-rack-mode {
+    background: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
+  }
+
+  .m-qr-scanned-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+
+  .m-qr-pallet-card {
+    background: var(--bg-app, #f8fafc);
+    border: 1px solid var(--border-light, #cbd5e1);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+
+  .m-qr-pallet-card.is-targeting {
+    border-color: #059669;
+    box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.2);
+  }
+
+  html.dark-mode .m-qr-pallet-card {
+    background: #1e293b;
+    border-color: #334155;
+  }
+
+  .m-qr-pallet-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .m-qr-pallet-ctrl {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .m-qr-pallet-ctrl select {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 36px !important;
+    min-height: 36px !important;
+    border-radius: 8px;
+    font-size: 12.5px;
+  }
+
+  .m-qr-rack-scan-btn {
+    flex: 0 0 auto;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid #059669;
+    background: rgba(5, 150, 105, 0.1);
+    color: #047857;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .m-qr-rack-scan-btn.is-active {
+    background: #059669;
+    color: #ffffff;
+  }
+
+  .m-qr-done-log {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border-light, #e2e8f0);
+    font-size: 12px;
+  }
+
+  .m-qr-done-item {
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+    border-radius: 8px;
+    padding: 6px 9px;
+    font-weight: 600;
   }
 
   .m-qr-reader-box {
@@ -2634,5 +2773,134 @@
     min-height: 40px !important;
     border-radius: 8px !important;
     box-sizing: border-box !important;
+  }
+
+  /* 모바일 캘린더 생산일정 칩 상세 팝업 */
+  .m-cal-sched-popup-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(2px);
+  }
+
+  .m-cal-sched-popup-overlay.is-open {
+    display: flex;
+  }
+
+  .m-cal-sched-popup-card {
+    width: 100%;
+    max-width: 360px;
+    background: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    border-radius: 14px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+  }
+
+  .m-cal-sched-popup-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  }
+
+  .m-cal-sched-popup-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .m-cal-sched-popup-date {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #93c5fd;
+  }
+
+  .m-cal-sched-popup-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: #ffffff;
+    word-break: keep-all;
+  }
+
+  .m-cal-sched-popup-close {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #e2e8f0;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .m-cal-sched-popup-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 16px;
+  }
+
+  .m-cal-sched-popup-site {
+    font-size: 13px;
+    font-weight: 600;
+    color: #cbd5e1;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+    line-height: 1.4;
+    word-break: keep-all;
+  }
+
+  .m-cal-sched-popup-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .m-cal-sched-popup-k {
+    flex-shrink: 0;
+    color: #94a3b8;
+    font-weight: 600;
+  }
+
+  .m-cal-sched-popup-v {
+    color: #f8fafc;
+    font-weight: 600;
+    text-align: right;
+    word-break: break-word;
+  }
+
+  .m-cal-sched-popup-foot {
+    padding: 10px 16px 14px;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .m-cal-sched-popup-ok {
+    width: 100%;
+    height: 38px;
+    border: 0;
+    border-radius: 9px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
   }
 }

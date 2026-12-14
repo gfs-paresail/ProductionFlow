@@ -27,8 +27,8 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=10.64">
-  <link rel="stylesheet" href="mobile.css?v=1.47">
+  <link rel="stylesheet" href="style.css?v=10.68">
+  <link rel="stylesheet" href="mobile.css?v=1.52">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 </head>
@@ -5710,6 +5710,22 @@
     </div>
   </div>
 
+  <!-- 모달: 관리자 공지사항 강제 팝업 (X 버튼 클릭 시 읽음 처리) -->
+  <div class="ann-popup-overlay" id="modal-announcement-popup" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="ann-popup-title">
+    <div class="ann-popup-card">
+      <div class="ann-popup-head">
+        <div class="ann-popup-head-left">
+          <span class="ann-popup-badge">공지사항</span>
+          <h3 id="ann-popup-title" class="ann-popup-title">중요 공지사항</h3>
+          <span id="ann-popup-count" class="ann-popup-count" style="display:none;"></span>
+        </div>
+        <button type="button" class="ann-popup-close-btn" id="btn-close-announcement-popup" aria-label="공지사항 닫기 및 읽음 처리" title="닫기 (읽음 처리)">×</button>
+      </div>
+      <div class="ann-popup-meta" id="ann-popup-meta"></div>
+      <div class="ann-popup-body" id="ann-popup-body"></div>
+    </div>
+  </div>
+
   <!-- 사용자별 화면 상세권한 모달 -->
   <div id="modal-auth-user-perms" class="cert-modal-overlay" style="display:none; z-index: 2550;">
     <div class="cert-modal-box" style="max-width:560px; width:94%;">
@@ -5936,12 +5952,12 @@
   <script src="ncr-ledger.js?v=2.33"></script>
   <!-- 사업계획 모듈 -->
   <script src="biz-plan.js?v=1.0"></script>
-  <script src="biz-plan-reports.js?v=1.0"></script>
+  <script src="biz-plan-reports.js?v=1.1"></script>
   <!-- 물류관리 모듈 -->
-  <script src="logistics.js?v=1.2"></script>
-  <script src="app.js?v=13.13"></script>
+  <script src="logistics.js?v=1.4"></script>
+  <script src="app.js?v=13.17"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="mobile.js?v=1.30"></script>
+  <script src="mobile.js?v=1.35"></script>
   <!-- 사업계획 고정열 개별 숨김 팝오버 (NO. / 고정열 헤더 클릭·우클릭) -->
   <div class="plan-dropdown-menu" id="bp-fixed-cols-popover" style="position:fixed; display:none; z-index:2600; right:auto; width:195px; min-width:195px;">
     <label class="plan-opt-item" style="font-weight:700; border-bottom:1px solid var(--border-light); padding-bottom:6px; margin-bottom:4px;">

@@ -21848,10 +21848,12 @@
       return buckets.get(bKey);
     };
 
+    const defaultGrp = (typeof getWorkGroupsList === 'function' ? getWorkGroupsList()[0] : '') || '감지기반';
     (state.workers || []).filter(w => isDirectManufacturingWorker(w)).forEach(w => {
-      if (lineFilter !== 'ALL' && (w.group || '').trim() !== lineFilter) return;
+      const wGrp = (w.group || '').trim() || defaultGrp;
+      if (lineFilter !== 'ALL' && wGrp !== lineFilter) return;
       workerAgg[w.id] = {
-        id: w.id, name: w.name, line: (w.group || '-').trim(),
+        id: w.id, name: w.name, line: wGrp,
         type: w.type === 'fixed' ? '고정' : '변동',
         aH: 0, iH: 0, pH: 0, mH: 0, actH: 0, lossH: 0, totalH: 0, days: new Set()
       };
@@ -23280,8 +23282,9 @@
 
   function getDefaultCapaConfig(monthStr) {
     const lineCounts = { 감지기반: 0, 유도등반: 0, 수신기반: 0 };
+    const defaultGrp = (typeof getWorkGroupsList === 'function' ? getWorkGroupsList()[0] : '') || '감지기반';
     (state.workers || []).filter(w => isDirectManufacturingWorker(w)).forEach(w => {
-      const g = (w.group || '').trim();
+      const g = (w.group || '').trim() || defaultGrp;
       if (lineCounts[g] !== undefined) lineCounts[g]++;
     });
     return {
@@ -41257,6 +41260,7 @@
   let workTimerSyncTimer = null;
   let workTimerUnsubscribe = null;
   let openWorkerPopoverKey = null; // `${timerId}__${proc}`
+  const openWorkerFolderMap = new Map(); // popKey -> Set<groupName>
   let workTimerTickInterval = null;
 
   function getWorkTimerStorageKey() {
@@ -41814,20 +41818,51 @@
           ? selectedNames.map(n => `<span class="wt-worker-tag">${escapeHtmlPlan(n)}</span>`).join('')
           : `<span style="font-size:10.5px; color:#94a3b8;">작업자 미선택</span>`;
 
-        const directGroups = new Set(['감지기반', '유도등반', '수신기반']);
-        const sortedWorkers = workers
-          .filter(w => directGroups.has(String(w.group || '').trim()))
-          .sort((a, b) => {
-            const aMatch = (a.group || '') === t.lineName ? 0 : 1;
-            const bMatch = (b.group || '') === t.lineName ? 0 : 1;
-            if (aMatch !== bMatch) return aMatch - bMatch;
-            return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
-          });
+        const groupOrder = ['감지기반', '유도등반', '수신기반'];
+        const defaultFallbackGroup = (typeof getWorkGroupsList === 'function' ? getWorkGroupsList()[0] : '') || '감지기반';
+        const groupedWorkers = groupOrder.map(grp => ({
+          group: grp,
+          list: workers
+            .filter(w => (String(w.group || '').trim() || defaultFallbackGroup) === grp)
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko'))
+        }));
+        if (isPopOpen && !openWorkerFolderMap.has(popKey)) {
+          const defaultGrp = groupOrder.includes(t.lineName) ? t.lineName : groupOrder[0];
+          openWorkerFolderMap.set(popKey, new Set([defaultGrp]));
+        }
+        const openedSet = openWorkerFolderMap.get(popKey) || new Set();
+        const folderSvg = `<svg class="wt-folder-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
+        const chevronSvg = `<svg class="wt-folder-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>`;
+
         const popHtml = isPopOpen ? `
           <div class="wt-worker-popover">
-            ${sortedWorkers.map(w => {
-              const chk = (pObj.workerIds || []).includes(w.id) ? 'checked' : '';
-              return `<label class="wt-worker-chk"><input type="checkbox" class="wt-worker-chk-input" data-timer-id="${t.id}" data-proc="${procKey}" value="${w.id}" ${chk}><span>${escapeHtmlPlan(w.name)}</span></label>`;
+            ${groupedWorkers.map(({ group, list }) => {
+              const isOpenGrp = openedSet.has(group);
+              const selectedInGrp = list.filter(w => (pObj.workerIds || []).includes(w.id)).length;
+              const cntText = selectedInGrp > 0 ? `${selectedInGrp}/${list.length}명` : `${list.length}명`;
+              const bodyHtml = isOpenGrp
+                ? (list.length > 0
+                  ? `<div class="wt-worker-folder-body">${list.map(w => {
+                      const chk = (pObj.workerIds || []).includes(w.id) ? 'checked' : '';
+                      return `<label class="wt-worker-chk"><input type="checkbox" class="wt-worker-chk-input" data-timer-id="${t.id}" data-proc="${procKey}" value="${w.id}" ${chk}><span>${escapeHtmlPlan(w.name)}</span></label>`;
+                    }).join('')}</div>`
+                  : `<div class="wt-worker-folder-empty">등록된 작업자가 없습니다.</div>`)
+                : '';
+              return `
+                <div class="wt-worker-folder ${isOpenGrp ? 'is-open' : ''}">
+                  <button type="button" class="wt-worker-folder-btn" data-wt-action="toggle-worker-folder" data-timer-id="${t.id}" data-proc="${procKey}" data-group="${escapeHtmlPlan(group)}" aria-expanded="${isOpenGrp ? 'true' : 'false'}">
+                    <span class="wt-worker-folder-left">
+                      ${folderSvg}
+                      <span class="wt-worker-folder-name">${escapeHtmlPlan(group)}</span>
+                    </span>
+                    <span class="wt-worker-folder-right">
+                      <span class="wt-worker-folder-cnt ${selectedInGrp > 0 ? 'has-sel' : ''}">${cntText}</span>
+                      ${chevronSvg}
+                    </span>
+                  </button>
+                  ${bodyHtml}
+                </div>
+              `;
             }).join('')}
           </div>
         ` : '';
@@ -42033,6 +42068,9 @@
     workTimerTickInterval = setInterval(tickWorkTimersUI, 1000);
 
     root.addEventListener('click', (e) => {
+      if (e.target.closest('.wt-worker-popover')) {
+        e.stopPropagation();
+      }
       if (e.target && e.target.id === 'wt-cards-layer') {
         workTimersState.forEach(t => { t.minimized = true; });
         openWorkerPopoverKey = null;
@@ -42071,9 +42109,24 @@
           renderWorkTimerDock();
         }
       } else if (action === 'toggle-workers' && timerId && proc) {
+        e.stopPropagation();
         const key = `${timerId}__${proc}`;
         openWorkerPopoverKey = openWorkerPopoverKey === key ? null : key;
         renderWorkTimerDock();
+      } else if (action === 'toggle-worker-folder' && timerId && proc) {
+        e.stopPropagation();
+        const key = `${timerId}__${proc}`;
+        const grp = actionEl.dataset.group;
+        if (grp) {
+          let set = openWorkerFolderMap.get(key);
+          if (!set) {
+            set = new Set();
+            openWorkerFolderMap.set(key, set);
+          }
+          if (set.has(grp)) set.delete(grp);
+          else set.add(grp);
+          renderWorkTimerDock();
+        }
       } else if (action === 'minimize' && timerId) {
         const t = workTimersState.find(x => x.id === timerId);
         if (t) {
@@ -42382,7 +42435,9 @@
       if (isForMe && it.origin === 'cert_direct' && !readKey) {
         triggerUserAlertFeedback(`검정현황 일정변경 (${it.fromName || it.fromId})`, `${it.itemName || it.itemCode || ''} (${it.oldInspectDate || '-'} → ${it.newInspectDate || '-'})`);
       } else if (isForMe && it.status === 'pending' && !readKey) {
-        const typeText = it.type === 'schedule_change' ? '일정변경 요청' : '새 업무 알림';
+        const typeText = it.type === 'schedule_change'
+          ? '일정변경 요청'
+          : (it.type === 'announcement' ? '공지사항' : '새 업무 알림');
         triggerUserAlertFeedback(`${typeText} (${it.fromName || it.fromId})`, it.message || it.itemName || '');
       } else if (it.fromId === me.id && it.origin !== 'cert_direct' && it.status !== 'pending' && !it.readByFrom) {
         const statusText = it.status === 'approved' ? '승인됨' : (it.status === 'rejected' ? '반려됨' : '답신 도착');
@@ -42459,6 +42514,55 @@
         el.style.display = sharedAlertCount > 0 ? 'inline-block' : 'none';
       }
     });
+
+    syncForcedAnnouncementPopup();
+  }
+
+  let currentForcedAnnouncementId = null;
+
+  function syncForcedAnnouncementPopup() {
+    const popup = document.getElementById('modal-announcement-popup');
+    if (!popup) return;
+    const me = getUreqCurrentUserIdentity();
+    if (me.isGuest) {
+      currentForcedAnnouncementId = null;
+      popup.style.display = 'none';
+      return;
+    }
+
+    const unreadAnnouncements = (state.userRequests || []).filter(it =>
+      it &&
+      it.type === 'announcement' &&
+      isRequestInboxForMe(it, me) &&
+      !hasUserReadUreq(it, me.id)
+    );
+
+    if (unreadAnnouncements.length === 0) {
+      currentForcedAnnouncementId = null;
+      popup.style.display = 'none';
+      return;
+    }
+
+    const target = unreadAnnouncements[0];
+    currentForcedAnnouncementId = target.id;
+    const metaEl = document.getElementById('ann-popup-meta');
+    const bodyEl = document.getElementById('ann-popup-body');
+    const countEl = document.getElementById('ann-popup-count');
+    if (countEl) {
+      if (unreadAnnouncements.length > 1) {
+        countEl.textContent = `1 / ${unreadAnnouncements.length}`;
+        countEl.style.display = 'inline-block';
+      } else {
+        countEl.style.display = 'none';
+      }
+    }
+    if (metaEl) {
+      metaEl.innerHTML = `<span>발신: <strong>${escUreqHtml(target.fromName || target.fromId || '관리자')}</strong></span><span>${escUreqHtml(formatUreqTime(target.createdAt))}</span>`;
+    }
+    if (bodyEl) {
+      bodyEl.textContent = target.message || '';
+    }
+    popup.style.display = 'flex';
   }
 
   function formatUreqTime(ts) {
@@ -42482,8 +42586,12 @@
     const isUnread = isRequestUnreadForMe(it, me);
     const st = formatUreqStatusLabel(it.status);
     const isDirectChange = it.origin === 'cert_direct';
-    const typeCls = isDirectChange ? 'type-direct-change' : (it.type === 'schedule_change' ? 'type-schedule' : 'type-notice');
-    const typeText = isDirectChange ? '검정현황 직접변경' : (it.type === 'schedule_change' ? '일정변경 요청' : '중요 알림/통보');
+    const typeCls = isDirectChange
+      ? 'type-direct-change'
+      : (it.type === 'schedule_change' ? 'type-schedule' : (it.type === 'announcement' ? 'type-announcement' : 'type-notice'));
+    const typeText = isDirectChange
+      ? '검정현황 직접변경'
+      : (it.type === 'schedule_change' ? '일정변경 요청' : (it.type === 'announcement' ? '공지사항' : '중요 알림/통보'));
     const recIds = getUreqRecipientIds(it);
     const canAct = !me.isGuest && it.status === 'pending' && (recIds.includes(me.id) || recIds.includes('ALL') || (mode === 'cert_alerts' && it.type === 'schedule_change'));
 
@@ -42832,7 +42940,18 @@
     const primary = targets[0] || null;
 
     if (typeSel) {
+      const isAdminUser = Boolean(state.currentUser && state.currentUser.role === 'admin');
+      let annOpt = typeSel.querySelector('option[value="announcement"]');
+      if (isAdminUser && !annOpt) {
+        annOpt = document.createElement('option');
+        annOpt.value = 'announcement';
+        annOpt.textContent = '공지사항';
+        typeSel.appendChild(annOpt);
+      } else if (!isAdminUser && annOpt) {
+        annOpt.remove();
+      }
       typeSel.value = primary && primary.certRowId ? 'schedule_change' : 'notice';
+      if (typeof syncCustomSelect === 'function') syncCustomSelect(typeSel);
     }
     if (sumBox) {
       if (targets.length > 0) {
@@ -43170,6 +43289,21 @@
       openSendUserRequestModal({ targets });
     });
 
+    document.getElementById('btn-close-announcement-popup')?.addEventListener('click', async () => {
+      const me = getUreqCurrentUserIdentity();
+      if (me.isGuest || !currentForcedAnnouncementId) {
+        syncForcedAnnouncementPopup();
+        return;
+      }
+      const target = (state.userRequests || []).find(it => it && it.id === currentForcedAnnouncementId);
+      if (target) {
+        markUreqReadForUser(target, me.id);
+        await saveUserRequestsToDb();
+      }
+      updateUserNotificationBadges();
+      if (notifModal && notifModal.style.display !== 'none') renderUserNotificationsModal();
+    });
+
     document.getElementById('send-ureq-message')?.addEventListener('input', (e) => {
       const hasVal = e.target.value.trim().length > 0;
       e.target.classList.toggle('is-empty-highlight', !hasVal);
@@ -43178,6 +43312,17 @@
     document.getElementById('send-ureq-type')?.addEventListener('change', (e) => {
       const schedBox = document.getElementById('send-ureq-schedule-fields');
       if (schedBox) schedBox.style.display = e.target.value === 'schedule_change' ? 'block' : 'none';
+      if (e.target.value === 'announcement') {
+        const anyChecked = document.querySelector('#send-ureq-recipients-list .chk-ureq-recipient:checked');
+        const allChk = document.getElementById('chk-send-ureq-all');
+        if (!anyChecked && allChk && !allChk.checked) {
+          allChk.checked = true;
+          document.querySelectorAll('#send-ureq-recipients-list .chk-ureq-recipient').forEach(chk => {
+            chk.checked = true;
+          });
+          updateUreqRecipientsLabel();
+        }
+      }
     });
 
     // 담당자 복수선택 드롭다운 토글 & 이름 표시 갱신
@@ -43220,6 +43365,10 @@
       if (me.isGuest) return;
 
       const typeVal = document.getElementById('send-ureq-type')?.value || 'notice';
+      if (typeVal === 'announcement' && !(state.currentUser && state.currentUser.role === 'admin')) {
+        alert('공지사항은 관리자만 발송할 수 있습니다.');
+        return;
+      }
       const isAllChecked = Boolean(document.getElementById('chk-send-ureq-all')?.checked);
       const checkedRecipients = Array.from(document.querySelectorAll('#send-ureq-recipients-list .chk-ureq-recipient:checked'));
 
@@ -43295,7 +43444,9 @@
         updateUserNotificationBadges();
         if (sendModal) sendModal.style.display = 'none';
         if (notifModal && notifModal.style.display !== 'none') renderUserNotificationsModal();
-        showToast(`${toName}님에게 요청을 발송했습니다.`);
+        showToast(typeVal === 'announcement'
+          ? `${toName}에게 공지사항을 발송했습니다.`
+          : `${toName}님에게 요청을 발송했습니다.`);
       });
     });
 

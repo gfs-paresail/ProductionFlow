@@ -1027,10 +1027,73 @@
       '<div class="m-cal-days-list"></div>';
     calCard.appendChild(weekView);
 
+    var weekBar = weekView.querySelector('.m-cal-week-bar');
     var weekSelect = weekView.querySelector('.m-cal-week-select');
     var daysList = weekView.querySelector('.m-cal-days-list');
     var selectedWeekIdx = null;
     var calObs = null;
+
+    var chipPopup = document.getElementById('m-cal-sched-popup');
+    if (!chipPopup) {
+      chipPopup = document.createElement('div');
+      chipPopup.id = 'm-cal-sched-popup';
+      chipPopup.className = 'm-cal-sched-popup-overlay';
+      chipPopup.innerHTML =
+        '<div class="m-cal-sched-popup-card" role="dialog" aria-modal="true" aria-labelledby="m-cal-chip-title">' +
+          '<div class="m-cal-sched-popup-head">' +
+            '<div class="m-cal-sched-popup-title-wrap">' +
+              '<span class="m-cal-sched-popup-date" id="m-cal-chip-date"></span>' +
+              '<h4 class="m-cal-sched-popup-title" id="m-cal-chip-title"></h4>' +
+            '</div>' +
+            '<button type="button" class="m-cal-sched-popup-close" aria-label="닫기">&times;</button>' +
+          '</div>' +
+          '<div class="m-cal-sched-popup-body" id="m-cal-chip-body"></div>' +
+          '<div class="m-cal-sched-popup-foot">' +
+            '<button type="button" class="m-cal-sched-popup-ok">닫기</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(chipPopup);
+
+      chipPopup.addEventListener('click', function (ev) {
+        if (ev.target === chipPopup || ev.target.closest('.m-cal-sched-popup-close, .m-cal-sched-popup-ok')) {
+          chipPopup.classList.remove('is-open');
+        }
+      });
+    }
+
+    function openCalSchedChipPopup(chipEl) {
+      var rawTooltip = (chipEl.getAttribute('data-tooltip') || '').trim();
+      var dateStr = chipEl.getAttribute('data-date') || '';
+      var lines = rawTooltip ? rawTooltip.split(/\r?\n/).filter(Boolean) : [];
+      var fallbackName = (chipEl.querySelector('.cal-sched-chip-name')?.textContent || '').trim();
+      var titleText = lines.length ? lines[0] : (fallbackName || '생산일정 상세');
+      var bodyLines = lines.length > 1 ? lines.slice(1) : [];
+
+      var dateEl = document.getElementById('m-cal-chip-date');
+      var titleEl = document.getElementById('m-cal-chip-title');
+      var bodyEl = document.getElementById('m-cal-chip-body');
+      if (dateEl) {
+        dateEl.textContent = dateStr;
+        dateEl.style.display = dateStr ? '' : 'none';
+      }
+      if (titleEl) titleEl.textContent = titleText;
+      if (bodyEl) {
+        if (bodyLines.length) {
+          bodyEl.innerHTML = bodyLines.map(function (line) {
+            var sepIdx = line.indexOf(' : ');
+            if (sepIdx > 0) {
+              var k = line.slice(0, sepIdx).trim();
+              var v = line.slice(sepIdx + 3).trim();
+              return '<div class="m-cal-sched-popup-row"><span class="m-cal-sched-popup-k">' + escHtml(k) + '</span><span class="m-cal-sched-popup-v">' + escHtml(v) + '</span></div>';
+            }
+            return '<div class="m-cal-sched-popup-site">' + escHtml(line) + '</div>';
+          }).join('');
+        } else {
+          bodyEl.innerHTML = '<div class="m-cal-sched-popup-site">상세 정보가 없습니다.</div>';
+        }
+      }
+      chipPopup.classList.add('is-open');
+    }
 
     weekSelect.addEventListener('change', function () {
       selectedWeekIdx = weekSelect.value;
@@ -1055,9 +1118,13 @@
         return;
       }
 
-      // 칩 클릭이면 원본 칩으로, 아니면 날짜 셀로 클릭 전달
+      // 칩 클릭이면 생산일정 칩은 상세 팝업 표시, 근태 칩은 원본 칩으로 클릭 전달
       var chip = e.target.closest('.cal-sched-chip, .att-event-chip, .att-event-pill');
       if (chip) {
+        if (chip.classList.contains('cal-sched-chip')) {
+          openCalSchedChipPopup(chip);
+          return;
+        }
         var chipIdx = Array.prototype.indexOf.call(
           rowEl.querySelectorAll('.cal-sched-chip, .att-event-chip, .att-event-pill'),
           chip
@@ -1076,13 +1143,26 @@
     function renderMobileWeek() {
       if (!isMobileWidth()) return;
 
-      // 모바일에서는 월간 대신 주간 모드가 기본이 되도록 한 번 전환
+      var isScheduleMode = calBody.classList.contains('is-schedule-mode');
+      if (weekBar) weekBar.style.display = isScheduleMode ? '' : 'none';
+
+      // 생산일정은 주간 모드, 근태관리는 월간(전체 주차 연속) 모드가 기본이 되도록 전환
       var weekBtn = document.querySelector('#att-cal-range-group .plan-seg-btn[data-range="week"]');
       var monthBtn = document.querySelector('#att-cal-range-group .plan-seg-btn[data-range="month"]');
-      if (weekBtn && monthBtn && monthBtn.classList.contains('active') && !weekView.dataset.autoSwitched) {
-        weekView.dataset.autoSwitched = '1';
-        weekBtn.click();
-        return;
+      if (isScheduleMode) {
+        delete weekView.dataset.autoSwitchedAttMonth;
+        if (weekBtn && monthBtn && monthBtn.classList.contains('active') && !weekView.dataset.autoSwitchedSched) {
+          weekView.dataset.autoSwitchedSched = '1';
+          weekBtn.click();
+          return;
+        }
+      } else {
+        delete weekView.dataset.autoSwitchedSched;
+        if (weekBtn && monthBtn && weekBtn.classList.contains('active') && !weekView.dataset.autoSwitchedAttMonth) {
+          weekView.dataset.autoSwitchedAttMonth = '1';
+          monthBtn.click();
+          return;
+        }
       }
 
       var rows = Array.prototype.slice.call(calBody.querySelectorAll('.att-cal-row'));
@@ -1091,7 +1171,72 @@
         return;
       }
 
-      // 주차 선택 옵션 구성 (오늘이 포함된 주차를 기본 선택)
+      var dowNames = ['일', '월', '화', '수', '목', '금', '토'];
+
+      function buildDayRowHtml(cell, rowIdx, d, weekBadgeText) {
+        var isToday = cell.classList.contains('is-today');
+        var isOffday = cell.classList.contains('is-offday') || cell.classList.contains('is-holiday') || cell.classList.contains('is-closed');
+        var isOtherMonth = cell.classList.contains('is-other-month');
+
+        var numEl = cell.querySelector('.att-day-num, .cal-day-num, .day-num');
+        var dateNumText = numEl ? numEl.textContent.replace(/\s+/g, ' ').trim() : '';
+        if (!dateNumText && cell.dataset && cell.dataset.date) {
+          var parts = cell.dataset.date.split('-');
+          if (parts.length === 3) dateNumText = Number(parts[1]) + '/' + Number(parts[2]);
+        }
+        if (!dateNumText) {
+          var firstText = (cell.textContent || '').trim().match(/^\d{1,2}(?:\/\d{1,2})?/);
+          dateNumText = firstText ? firstText[0] : '';
+        }
+
+        var tags = Array.prototype.slice.call(cell.querySelectorAll('.att-day-tag, .cal-conflict-badge, .cal-sched-chip, .att-event-chip, .att-event-pill'));
+        var itemsHtml = tags.length
+          ? tags.map(function (t) { return t.outerHTML; }).join('')
+          : '<span class="m-cal-empty-day">일정 없음</span>';
+
+        var addBtnHtml = (!isScheduleMode && !isOffday)
+          ? '<button type="button" class="m-cal-add-btn" title="근태 등록">+ 등록</button>'
+          : '';
+
+        var weekTagHtml = (!isScheduleMode && d === 0 && weekBadgeText)
+          ? '<span class="m-cal-week-tag">' + escHtml(weekBadgeText) + '</span>'
+          : '';
+
+        return (
+          '<div class="m-cal-day-row' +
+            (isToday ? ' is-today' : '') +
+            (isOffday ? ' is-offday' : '') +
+            (isOtherMonth ? ' is-other-month' : '') +
+            (!isScheduleMode && d === 0 ? ' is-sunday-start' : '') +
+          '" data-m-week-idx="' + escHtml(String(rowIdx)) + '" data-m-day-idx="' + d + '">' +
+            '<div class="m-cal-day-col">' +
+              weekTagHtml +
+              '<span class="m-cal-dow">' + dowNames[d] + '</span>' +
+              '<span class="m-cal-date-num">' + escHtml(dateNumText) + '</span>' +
+            '</div>' +
+            '<div class="m-cal-items-col">' + itemsHtml + '</div>' +
+            addBtnHtml +
+          '</div>'
+        );
+      }
+
+      if (!isScheduleMode) {
+        var monthHtml = '';
+        rows.forEach(function (row, rIdx) {
+          var badge = row.querySelector('.att-week-badge');
+          var weekLabel = badge ? badge.textContent.trim() : ('W' + (rIdx + 1));
+          var dayCells = Array.prototype.slice.call(row.querySelectorAll('.att-day-cell'));
+          for (var d = 0; d <= 6; d++) {
+            if (dayCells[d]) {
+              monthHtml += buildDayRowHtml(dayCells[d], rIdx, d, weekLabel);
+            }
+          }
+        });
+        daysList.innerHTML = monthHtml || '<div class="m-empty-box">표시할 캘린더 일정이 없습니다.</div>';
+        return;
+      }
+
+      // 생산일정: 주차 선택 드롭다운 + 평일(월~금)
       var todayRowIdx = 0;
       var optionsHtml = rows.map(function (r, idx) {
         var badge = r.querySelector('.att-week-badge');
@@ -1107,50 +1252,18 @@
       weekSelect.value = selectedWeekIdx;
 
       var targetRow = rows[Number(selectedWeekIdx)] || rows[0];
+      // 접혀 있는 주차(+N 더보기)가 있으면 모바일에서는 해당 주차의 모든 품목이 다 보이도록 자동 펼침
+      var expandBtn = targetRow.querySelector('.att-week-expand-btn:not(.is-expanded)');
+      if (expandBtn && !targetRow.classList.contains('is-week-expanded')) {
+        expandBtn.click();
+        return;
+      }
       var dayCells = Array.prototype.slice.call(targetRow.querySelectorAll('.att-day-cell'));
-      var isScheduleMode = calBody.classList.contains('is-schedule-mode');
-      // index 1..5 => 월, 화, 수, 목, 금 (0: 일, 6: 토 제외)
-      var dowNames = ['일', '월', '화', '수', '목', '금', '토'];
       var html = '';
-
       for (var d = 1; d <= 5; d++) {
-        var cell = dayCells[d];
-        if (!cell) continue;
-
-        var isToday = cell.classList.contains('is-today');
-        var isOffday = cell.classList.contains('is-offday') || cell.classList.contains('is-holiday') || cell.classList.contains('is-closed');
-
-        // 날짜 번호 추출
-        var numEl = cell.querySelector('.att-day-num, .cal-day-num, .day-num');
-        var dateNumText = numEl ? numEl.textContent.replace(/\s+/g, ' ').trim() : '';
-        if (!dateNumText && cell.dataset && cell.dataset.date) {
-          var parts = cell.dataset.date.split('-');
-          if (parts.length === 3) dateNumText = Number(parts[1]) + '/' + Number(parts[2]);
+        if (dayCells[d]) {
+          html += buildDayRowHtml(dayCells[d], Number(selectedWeekIdx), d, '');
         }
-        if (!dateNumText) {
-          var firstText = (cell.textContent || '').trim().match(/^\d{1,2}(?:\/\d{1,2})?/);
-          dateNumText = firstText ? firstText[0] : '';
-        }
-
-        // 휴일 태그 + 일정/근태 칩 추출
-        var tags = Array.prototype.slice.call(cell.querySelectorAll('.att-day-tag, .cal-conflict-badge, .cal-sched-chip, .att-event-chip, .att-event-pill'));
-        var itemsHtml = tags.length
-          ? tags.map(function (t) { return t.outerHTML; }).join('')
-          : '<span class="m-cal-empty-day">일정 없음</span>';
-
-        var addBtnHtml = (!isScheduleMode && !isOffday)
-          ? '<button type="button" class="m-cal-add-btn" title="근태 등록">+ 등록</button>'
-          : '';
-
-        html +=
-          '<div class="m-cal-day-row' + (isToday ? ' is-today' : '') + (isOffday ? ' is-offday' : '') + '" data-m-week-idx="' + escHtml(selectedWeekIdx) + '" data-m-day-idx="' + d + '">' +
-            '<div class="m-cal-day-col">' +
-              '<span class="m-cal-dow">' + dowNames[d] + '</span>' +
-              '<span class="m-cal-date-num">' + escHtml(dateNumText) + '</span>' +
-            '</div>' +
-            '<div class="m-cal-items-col">' + itemsHtml + '</div>' +
-            addBtnHtml +
-          '</div>';
       }
 
       daysList.innerHTML = html || '<div class="m-empty-box">표시할 평일(월~금) 데이터가 없습니다.</div>';
@@ -1271,7 +1384,7 @@
       if (origBtn) origBtn.click();
     });
 
-    // 3) 2단계 QR 스캐너 모달 생성
+    // 3) 다중 파렛트 QR 입고·적치 스캐너 모달 생성
     var modal = document.createElement('div');
     modal.className = 'm-qr-modal-overlay';
     modal.id = 'm-qr-scan-modal';
@@ -1282,39 +1395,46 @@
           '<button type="button" class="m-qr-modal-close" id="btn-m-qr-close" aria-label="닫기">×</button>' +
         '</div>' +
         '<div class="m-qr-modal-body">' +
-          '<span class="m-qr-step-pill" id="m-qr-step-pill">1단계 · 품목 QR 스캔</span>' +
+          '<span class="m-qr-step-pill" id="m-qr-step-pill">1단계 · 물품 QR 연속 스캔</span>' +
           '<div class="m-qr-reader-box" id="m-qr-reader-box"></div>' +
           '<div class="m-qr-status-msg" id="m-qr-status-msg"></div>' +
-          '<div class="m-qr-matched-box" id="m-qr-matched-box" style="display:none;"></div>' +
           '<div class="m-qr-manual-row">' +
             '<input type="text" id="m-qr-manual-input" placeholder="품목 QR 입력 (예: AAAA/26-001/3000)">' +
             '<button type="button" id="btn-m-qr-manual-submit">확인</button>' +
           '</div>' +
-          '<div class="m-qr-actions-row" id="m-qr-step2-actions" style="display:none;">' +
-            '<button type="button" class="btn btn-outline" id="btn-m-qr-back-step1">품목 다시 스캔</button>' +
+          '<div class="m-qr-scanned-list" id="m-qr-scanned-list"></div>' +
+          '<div class="m-qr-actions-row" id="m-qr-confirm-row" style="display:none;">' +
+            '<button type="button" class="btn btn-outline" id="btn-m-qr-mode-item">물품 더 찍기</button>' +
+            '<button type="button" class="btn btn-primary" id="btn-m-qr-commit-all">입고 · 적치 확정</button>' +
           '</div>' +
+          '<div class="m-qr-done-log" id="m-qr-done-log" style="display:none;"></div>' +
         '</div>' +
       '</div>';
     document.body.appendChild(modal);
 
     var stepPill = document.getElementById('m-qr-step-pill');
     var statusMsg = document.getElementById('m-qr-status-msg');
-    var matchedBox = document.getElementById('m-qr-matched-box');
+    var scannedListEl = document.getElementById('m-qr-scanned-list');
     var manualInp = document.getElementById('m-qr-manual-input');
-    var step2Actions = document.getElementById('m-qr-step2-actions');
+    var confirmRow = document.getElementById('m-qr-confirm-row');
+    var doneLogEl = document.getElementById('m-qr-done-log');
 
-    var qrStep = 1; // 1: 품목/로트/수량 QR, 2: 렉 번호 QR (A-01-1)
-    var matchedLot = null;
-    var scannedQty = 0;
+    var scanMode = 'item'; // 'item' | 'rack'
+    var targetPalletIdx = -1;
+    var scannedPallets = []; // [{ certId, code, name, lotNo, remainQty, qty, slotId }]
+    var doneLogs = [];
     var html5Qr = null;
     var lastDecoded = '';
     var lastDecodedAt = 0;
 
+    function vibrateOk() {
+      try { if (navigator.vibrate) navigator.vibrate(90); } catch (e) {}
+    }
+
     function showQrStatus(type, text) {
       statusMsg.className = 'm-qr-status-msg' + (type ? ' is-' + type : '');
       statusMsg.textContent = text || '';
-      if (!text) statusMsg.style.display = 'none';
-      else statusMsg.style.display = 'block';
+      statusMsg.style.display = text ? 'block' : 'none';
     }
 
     function stopCamera() {
@@ -1341,7 +1461,7 @@
             { fps: 10, qrbox: { width: 220, height: 220 } },
             function (decodedText) {
               var now = Date.now();
-              if (decodedText === lastDecoded && now - lastDecodedAt < 1800) return;
+              if (decodedText === lastDecoded && now - lastDecodedAt < 1600) return;
               lastDecoded = decodedText;
               lastDecodedAt = now;
               handleQrInput(decodedText);
@@ -1351,28 +1471,88 @@
             showQrStatus('info', '카메라를 실행할 수 없습니다 (HTTPS 접속 및 카메라 권한 필요). 아래 입력란으로 테스트·입력할 수 있습니다.');
           });
         } catch (err) {
-          showQrStatus('info', '카메라 초기화에 실패했습니다. 아래 입력란을 이용해 주세요.');
+          showQrStatus('info', '카메라 초기화 실패. 아래 입력란을 이용해 주세요.');
         }
       });
     }
 
-    function setStep(step) {
-      qrStep = step;
-      if (step === 1) {
-        matchedLot = null;
-        scannedQty = 0;
-        stepPill.textContent = '1단계 · 품목 QR 스캔';
-        matchedBox.style.display = 'none';
-        step2Actions.style.display = 'none';
+    function setScanMode(mode, idx) {
+      scanMode = mode;
+      targetPalletIdx = typeof idx === 'number' ? idx : -1;
+      if (mode === 'item') {
+        stepPill.textContent = '1단계 · 물품 QR 연속 스캔';
+        stepPill.classList.remove('is-rack-mode');
         manualInp.value = '';
         manualInp.placeholder = '품목 QR 입력 (예: AAAA/26-001/3000)';
       } else {
-        stepPill.textContent = '2단계 · 렉 번호 QR 스캔';
-        matchedBox.style.display = 'flex';
-        step2Actions.style.display = 'flex';
+        var target = scannedPallets[targetPalletIdx];
+        stepPill.textContent = '2단계 · 렉 QR 스캔' + (target ? ' (' + target.code + ' ' + target.qty.toLocaleString() + '개)' : '');
+        stepPill.classList.add('is-rack-mode');
         manualInp.value = '';
         manualInp.placeholder = '렉 번호 QR 입력 (예: A-01-1)';
       }
+      renderScannedPallets();
+    }
+
+    function getLotScannedSum(certId) {
+      return scannedPallets.reduce(function (s, p) {
+        return p.certId === certId ? s + p.qty : s;
+      }, 0);
+    }
+
+    function renderScannedPallets() {
+      if (!scannedPallets.length) {
+        scannedListEl.innerHTML = '';
+        confirmRow.style.display = 'none';
+        return;
+      }
+      confirmRow.style.display = 'flex';
+      var slots = (window.LogisticsModule && typeof window.LogisticsModule.getAllSlotOptions === 'function')
+        ? window.LogisticsModule.getAllSlotOptions()
+        : [];
+      var slotOptsHtml = '<option value="">렉 위치 선택 ▾</option>' + slots.map(function (sl) {
+        var tag = sl.used > 0 ? ' [' + sl.used + '/' + sl.capacity + 'P]' : '';
+        return '<option value="' + escHtml(sl.slotId) + '">' + escHtml(sl.slotId + tag) + '</option>';
+      }).join('');
+
+      scannedListEl.innerHTML = scannedPallets.map(function (p, idx) {
+        var lotSum = getLotScannedSum(p.certId);
+        var isTarget = scanMode === 'rack' && targetPalletIdx === idx;
+        return (
+          '<div class="m-qr-pallet-card' + (isTarget ? ' is-targeting' : '') + '" data-p-idx="' + idx + '">' +
+            '<div class="m-qr-pallet-head">' +
+              '<div><strong>' + escHtml(p.name) + '</strong> <span style="color:var(--text-sub);">(' + escHtml(p.code) + ')</span></div>' +
+              '<button type="button" class="btn btn-xs btn-ghost text-danger" data-qr-del-idx="' + idx + '">삭제</button>' +
+            '</div>' +
+            '<div style="display:flex; justify-content:space-between; font-size:12px;">' +
+              '<span>로트 <strong>' + escHtml(p.lotNo) + '</strong> · 이번 <strong>' + Number(p.qty).toLocaleString() + '개</strong></span>' +
+              '<span style="color:var(--primary,#2563eb); font-weight:700;">스캔 ' + Number(lotSum).toLocaleString() + ' / 대기 ' + Number(p.remainQty).toLocaleString() + '</span>' +
+            '</div>' +
+            '<div class="m-qr-pallet-ctrl">' +
+              '<button type="button" class="m-qr-rack-scan-btn' + (isTarget ? ' is-active' : '') + '" data-qr-pick-rack="' + idx + '">' + (isTarget ? '렉 찍는중...' : '📷 렉 QR') + '</button>' +
+              '<select data-qr-sel-rack="' + idx + '">' + slotOptsHtml + '</select>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      scannedPallets.forEach(function (p, idx) {
+        var sel = scannedListEl.querySelector('select[data-qr-sel-rack="' + idx + '"]');
+        if (sel && p.slotId) sel.value = p.slotId;
+      });
+    }
+
+    function renderDoneLogs() {
+      if (!doneLogs.length) {
+        doneLogEl.style.display = 'none';
+        doneLogEl.innerHTML = '';
+        return;
+      }
+      doneLogEl.style.display = 'flex';
+      doneLogEl.innerHTML = '<div style="font-weight:700; color:var(--text-sub);">방금 입고·적치 완료</div>' +
+        doneLogs.slice(0, 5).map(function (msg) {
+          return '<div class="m-qr-done-item">✓ ' + escHtml(msg) + '</div>';
+        }).join('');
     }
 
     function handleQrInput(rawText) {
@@ -1384,15 +1564,19 @@
         return;
       }
 
-      if (qrStep === 1) {
-        // 품목코드/로트번호/수량 (예: AAAA/26-001/3000)
+      // 품목 QR 형식('/' 포함)이면 물품 스캔으로 처리
+      if (scanMode === 'item' || raw.indexOf('/') >= 0) {
+        if (raw.indexOf('/') < 0) {
+          showQrStatus('error', '1단계에서는 품목 QR(예: AAAA/26-001/3000)을 먼저 스캔하세요.');
+          return;
+        }
         var parts = raw.split('/').map(function (s) { return s.trim(); });
         var code = parts[0] || '';
         var lotNo = parts[1] || '';
         var qty = parts[2] ? Number(String(parts[2]).replace(/[^0-9]/g, '')) : 0;
 
         if (!code || !lotNo) {
-          showQrStatus('error', '형식이 올바르지 않습니다. (예: 품목코드/로트번호/수량 → AAAA/26-001/3000)');
+          showQrStatus('error', '형식이 올바르지 않습니다. (예: AAAA/26-001/3000)');
           return;
         }
 
@@ -1402,31 +1586,116 @@
           return;
         }
 
-        matchedLot = res.lot;
-        scannedQty = qty > 0 ? qty : matchedLot.remainQty;
-        matchedBox.innerHTML =
-          '<div><strong>' + escHtml(matchedLot.name) + '</strong> (' + escHtml(matchedLot.code) + ')</div>' +
-          '<div>로트: <strong>' + escHtml(matchedLot.lotNo) + '</strong> · 수량: <strong>' + escHtml(scannedQty.toLocaleString()) + '개</strong></div>' +
-          '<div style="font-size:12px; color:var(--text-sub);">현재 상태: ' + escHtml(matchedLot.statusLabel) + ' → 렉 번호 QR을 찍으면 해당 위치로 입고·적치됩니다.</div>';
-        setStep(2);
-        showQrStatus('success', '입고대기 품목 일치! 이제 렉 번호 QR(예: A-01-1)을 찍어주세요.');
-      } else {
-        // 2단계: 품목 QR('/' 포함)이 연속 인식된 경우는 무시하고, 렉 번호 QR(예: A-01-1)만 처리
-        if (raw.indexOf('/') >= 0) return;
-        var slotId = raw.toUpperCase();
-        window.LogisticsModule.acceptAndPlaceByQr(matchedLot.certId, slotId, scannedQty).then(function (res) {
-          if (!res || !res.ok) {
-            showQrStatus('error', (res && res.message) || '적치 처리에 실패했습니다.');
-            return;
-          }
-          showQrStatus('success', res.message);
-          setStep(1);
+        var lot = res.lot;
+        var addQty = qty > 0 ? qty : lot.remainQty;
+        var alreadyScanned = getLotScannedSum(lot.certId);
+
+        if (alreadyScanned >= lot.remainQty || alreadyScanned + addQty > lot.remainQty) {
+          showQrStatus('error', '중복 스캔! [' + lot.name + ' / ' + lot.lotNo + '] 대기 수량(' + lot.remainQty.toLocaleString() + '개)을 이미 모두 스캔했습니다. (현재 ' + alreadyScanned.toLocaleString() + '개)');
+          return;
+        }
+
+        scannedPallets.push({
+          certId: lot.certId,
+          code: lot.code,
+          name: lot.name,
+          lotNo: lot.lotNo,
+          remainQty: lot.remainQty,
+          qty: addQty,
+          slotId: ''
         });
+        vibrateOk();
+        manualInp.value = '';
+        var nowSum = getLotScannedSum(lot.certId);
+        setScanMode('item');
+        showQrStatus('success', '[' + lot.name + '] ' + addQty.toLocaleString() + '개 추가됨 (누적 ' + nowSum.toLocaleString() + ' / ' + lot.remainQty.toLocaleString() + '개). 렉 QR을 찍거나 목록에서 렉을 선택하세요.');
+      } else {
+        // 2단계: 렉 번호 QR (예: A-01-1)
+        var slotId = raw.toUpperCase();
+        var slotInfo = window.LogisticsModule.getSlotInfo ? window.LogisticsModule.getSlotInfo(slotId) : null;
+        if (!slotInfo || slotInfo.disabled) {
+          showQrStatus('error', '사용할 수 없거나 존재하지 않는 렉 번호입니다: ' + slotId);
+          return;
+        }
+        var idx = targetPalletIdx >= 0 && scannedPallets[targetPalletIdx]
+          ? targetPalletIdx
+          : scannedPallets.findIndex(function (p) { return !p.slotId; });
+        if (idx < 0) idx = scannedPallets.length - 1;
+        if (idx < 0) {
+          showQrStatus('error', '먼저 1단계 품목 QR을 스캔해 주세요.');
+          return;
+        }
+        scannedPallets[idx].slotId = slotId;
+        vibrateOk();
+        // 다음 미배정 파렛트가 있으면 자동으로 포커스, 없으면 물품 스캔 모드 유지
+        var nextEmpty = scannedPallets.findIndex(function (p) { return !p.slotId; });
+        if (nextEmpty >= 0) {
+          setScanMode('rack', nextEmpty);
+        } else {
+          setScanMode('item');
+        }
+        showQrStatus('success', '렉 위치 지정됨: ' + scannedPallets[idx].code + ' → ' + slotId + ' ([입고 · 적치 확정]을 누르면 저장됩니다)');
       }
     }
 
+    scannedListEl.addEventListener('click', function (e) {
+      var delBtn = e.target.closest('[data-qr-del-idx]');
+      if (delBtn) {
+        var dIdx = parseInt(delBtn.getAttribute('data-qr-del-idx'), 10);
+        scannedPallets.splice(dIdx, 1);
+        if (targetPalletIdx === dIdx) setScanMode('item');
+        else renderScannedPallets();
+        return;
+      }
+      var pickBtn = e.target.closest('[data-qr-pick-rack]');
+      if (pickBtn) {
+        var pIdx = parseInt(pickBtn.getAttribute('data-qr-pick-rack'), 10);
+        setScanMode('rack', pIdx);
+        showQrStatus('info', '선택한 파렛트의 렉 QR 스티커(예: A-01-1)를 스캔하세요.');
+      }
+    });
+
+    scannedListEl.addEventListener('change', function (e) {
+      var sel = e.target.closest('select[data-qr-sel-rack]');
+      if (!sel) return;
+      var idx = parseInt(sel.getAttribute('data-qr-sel-rack'), 10);
+      if (scannedPallets[idx]) {
+        scannedPallets[idx].slotId = sel.value || '';
+      }
+    });
+
+    document.getElementById('btn-m-qr-mode-item')?.addEventListener('click', function () {
+      setScanMode('item');
+      showQrStatus('info', '추가할 품목 QR을 스캔하세요.');
+    });
+
+    document.getElementById('btn-m-qr-commit-all')?.addEventListener('click', async function () {
+      if (!scannedPallets.length) return;
+      var missing = scannedPallets.filter(function (p) { return !p.slotId; });
+      if (missing.length > 0) {
+        showQrStatus('error', '렉 위치가 지정되지 않은 파렛트가 ' + missing.length + '건 있습니다. 렉 QR을 찍거나 선택해 주세요.');
+        return;
+      }
+      for (var i = 0; i < scannedPallets.length; i++) {
+        var p = scannedPallets[i];
+        var res = await window.LogisticsModule.acceptAndPlaceByQr(p.certId, p.slotId, p.qty);
+        if (!res || !res.ok) {
+          showQrStatus('error', (res && res.message) || '적치 처리 중 오류가 발생했습니다.');
+          return;
+        }
+        doneLogs.unshift(p.name + ' (' + p.lotNo + ') ' + p.qty.toLocaleString() + '개 → ' + p.slotId);
+      }
+      vibrateOk();
+      scannedPallets = [];
+      setScanMode('item');
+      renderDoneLogs();
+      showQrStatus('success', '입고 및 렉 적치 저장이 완료되었습니다!');
+    });
+
     function openQrModal() {
-      setStep(1);
+      scannedPallets = [];
+      setScanMode('item');
+      renderDoneLogs();
       showQrStatus('', '');
       modal.classList.add('is-open');
       startCamera();
@@ -1450,10 +1719,6 @@
         e.preventDefault();
         handleQrInput(manualInp.value);
       }
-    });
-    document.getElementById('btn-m-qr-back-step1')?.addEventListener('click', function () {
-      setStep(1);
-      showQrStatus('', '');
     });
 
     // 4) 물품적치현황 (#lg-pane-rackmap): QR 출고리스트 담기 + 출고대기 카드 스택 + 상세보기/출고확정
