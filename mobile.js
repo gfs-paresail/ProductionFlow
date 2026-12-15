@@ -1020,17 +1020,40 @@
     var weekView = document.createElement('div');
     weekView.className = 'm-cal-week-view';
     weekView.innerHTML =
-      '<div class="m-cal-week-bar">' +
-        '<span class="m-cal-week-label">주차 선택</span>' +
-        '<select class="m-cal-week-select" aria-label="캘린더 주차 선택"></select>' +
+      '<div class="m-cal-sched-controls">' +
+        '<div class="m-cal-sched-row1">' +
+          '<select class="form-select form-select-sm m-cal-sched-select" id="m-cal-line-select" aria-label="작업반 선택">' +
+            '<option value="ALL">전체 반</option>' +
+            '<option value="감지기반">감지기반</option>' +
+            '<option value="유도등반">유도등반</option>' +
+            '<option value="수신기반">수신기반</option>' +
+          '</select>' +
+          '<select class="form-select form-select-sm m-cal-sched-select" id="m-cal-year-select" aria-label="연도 선택"></select>' +
+          '<select class="form-select form-select-sm m-cal-sched-select" id="m-cal-month-select" aria-label="월 선택">' +
+            '<option value="01">1월</option><option value="02">2월</option><option value="03">3월</option>' +
+            '<option value="04">4월</option><option value="05">5월</option><option value="06">6월</option>' +
+            '<option value="07">7월</option><option value="08">8월</option><option value="09">9월</option>' +
+            '<option value="10">10월</option><option value="11">11월</option><option value="12">12월</option>' +
+          '</select>' +
+          '<select class="form-select form-select-sm m-cal-sched-select m-cal-week-select" aria-label="캘린더 주차 선택"></select>' +
+        '</div>' +
+        '<div class="m-cal-search-bar">' +
+          '<input type="text" class="form-input form-input-sm m-cal-search-input" id="m-cal-sched-search" placeholder="통합검색">' +
+        '</div>' +
       '</div>' +
       '<div class="m-cal-days-list"></div>';
     calCard.appendChild(weekView);
 
-    var weekBar = weekView.querySelector('.m-cal-week-bar');
+    var schedControls = weekView.querySelector('.m-cal-sched-controls');
+    var mLineSelect = weekView.querySelector('#m-cal-line-select');
+    var mYearSelect = weekView.querySelector('#m-cal-year-select');
+    var mMonthSelect = weekView.querySelector('#m-cal-month-select');
+    var weekBar = null;
     var weekSelect = weekView.querySelector('.m-cal-week-select');
+    var mSearchInput = weekView.querySelector('#m-cal-sched-search');
     var daysList = weekView.querySelector('.m-cal-days-list');
-    var selectedWeekIdx = null;
+    var selectedWeekIdx = 'ALL';
+    var lastSchedYm = '';
     var calObs = null;
 
     var chipPopup = document.getElementById('m-cal-sched-popup');
@@ -1096,9 +1119,43 @@
     }
 
     weekSelect.addEventListener('change', function () {
+      if (weekSelect.dataset.syncing === '1') return;
       selectedWeekIdx = weekSelect.value;
       renderMobileWeek();
     });
+
+    if (mLineSelect) {
+      mLineSelect.addEventListener('change', function () {
+        var val = mLineSelect.value || 'ALL';
+        var btn = document.querySelector('#cal-sched-line-filter .plan-seg-btn[data-line="' + val + '"]');
+        if (btn) btn.click();
+      });
+    }
+    if (mYearSelect) {
+      mYearSelect.addEventListener('change', function () {
+        selectedWeekIdx = 'ALL';
+        var origYear = document.getElementById('att-year-select');
+        if (origYear && origYear.value !== mYearSelect.value) {
+          origYear.value = mYearSelect.value;
+          origYear.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+    }
+    if (mMonthSelect) {
+      mMonthSelect.addEventListener('change', function () {
+        selectedWeekIdx = 'ALL';
+        var origMonth = document.getElementById('att-month-select');
+        if (origMonth && origMonth.value !== mMonthSelect.value) {
+          origMonth.value = mMonthSelect.value;
+          origMonth.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+    }
+    if (mSearchInput) {
+      mSearchInput.addEventListener('input', function () {
+        renderMobileWeek();
+      });
+    }
 
     daysList.addEventListener('click', function (e) {
       var rowEl = e.target.closest('.m-cal-day-row');
@@ -1140,24 +1197,53 @@
       origCell.click();
     });
 
+    function syncMobileSchedDropdowns() {
+      var origLineBtn = document.querySelector('#cal-sched-line-filter .plan-seg-btn.active');
+      if (mLineSelect && origLineBtn && origLineBtn.dataset.line) {
+        mLineSelect.value = origLineBtn.dataset.line;
+      }
+      var origYear = document.getElementById('att-year-select');
+      if (mYearSelect && origYear) {
+        if (mYearSelect.options.length !== origYear.options.length) {
+          mYearSelect.innerHTML = Array.prototype.map.call(origYear.options, function (opt) {
+            return '<option value="' + escHtml(opt.value) + '">' + escHtml(opt.textContent) + '</option>';
+          }).join('');
+        }
+        mYearSelect.value = origYear.value;
+      }
+      var origMonth = document.getElementById('att-month-select');
+      if (mMonthSelect && origMonth) {
+        mMonthSelect.value = origMonth.value;
+      }
+      var curYm = (origYear ? origYear.value : '') + '-' + (origMonth ? origMonth.value : '');
+      if (lastSchedYm && lastSchedYm !== curYm) {
+        selectedWeekIdx = 'ALL';
+      }
+      lastSchedYm = curYm;
+    }
+
     function renderMobileWeek() {
       if (!isMobileWidth()) return;
 
       var isScheduleMode = calBody.classList.contains('is-schedule-mode');
+      var tabAtt = document.getElementById('tab-attendance');
+      if (tabAtt) tabAtt.classList.toggle('is-m-sched-mode', isScheduleMode);
+      if (schedControls) schedControls.style.display = isScheduleMode ? '' : 'none';
       if (weekBar) weekBar.style.display = isScheduleMode ? '' : 'none';
 
-      // 생산일정은 주간 모드, 근태관리는 월간(전체 주차 연속) 모드가 기본이 되도록 전환
+      // 모바일 생산일정은 1달 전체 주차가 다 나오도록 월간('month') 모드 유지
       var weekBtn = document.querySelector('#att-cal-range-group .plan-seg-btn[data-range="week"]');
       var monthBtn = document.querySelector('#att-cal-range-group .plan-seg-btn[data-range="month"]');
       if (isScheduleMode) {
+        syncMobileSchedDropdowns();
         delete weekView.dataset.autoSwitchedAttMonth;
-        if (weekBtn && monthBtn && monthBtn.classList.contains('active') && !weekView.dataset.autoSwitchedSched) {
-          weekView.dataset.autoSwitchedSched = '1';
-          weekBtn.click();
+        if (weekBtn && monthBtn && weekBtn.classList.contains('active') && !weekView.dataset.autoSwitchedSchedMonth) {
+          weekView.dataset.autoSwitchedSchedMonth = '1';
+          monthBtn.click();
           return;
         }
       } else {
-        delete weekView.dataset.autoSwitchedSched;
+        delete weekView.dataset.autoSwitchedSchedMonth;
         if (weekBtn && monthBtn && weekBtn.classList.contains('active') && !weekView.dataset.autoSwitchedAttMonth) {
           weekView.dataset.autoSwitchedAttMonth = '1';
           monthBtn.click();
@@ -1189,10 +1275,45 @@
           dateNumText = firstText ? firstText[0] : '';
         }
 
+        var searchQ = (isScheduleMode && mSearchInput) ? (mSearchInput.value || '').trim().toLowerCase() : '';
         var tags = Array.prototype.slice.call(cell.querySelectorAll('.att-day-tag, .cal-conflict-badge, .cal-sched-chip, .att-event-chip, .att-event-pill'));
         var itemsHtml = tags.length
-          ? tags.map(function (t) { return t.outerHTML; }).join('')
-          : '<span class="m-cal-empty-day">일정 없음</span>';
+          ? tags.map(function (t) {
+              if (t.classList.contains('cal-sched-chip') && isScheduleMode) {
+                var siteTxt = (t.getAttribute('data-site') || '').trim();
+                var lineTxt = (t.getAttribute('data-line') || '').trim();
+                if (searchQ) {
+                  var hay = (
+                    (t.textContent || '') + ' ' +
+                    siteTxt + ' ' +
+                    lineTxt + ' ' +
+                    (t.getAttribute('data-tooltip') || '')
+                  ).toLowerCase();
+                  if (hay.indexOf(searchQ) === -1) return '';
+                }
+                if (lineTxt === '수신기반' && siteTxt && !t.querySelector('.cal-sched-chip-site')) {
+                  var clone = t.cloneNode(true);
+                  clone.classList.add('has-site-sub');
+                  var bodyDiv = document.createElement('div');
+                  bodyDiv.className = 'cal-sched-chip-body';
+                  var topDiv = document.createElement('div');
+                  topDiv.className = 'cal-sched-chip-top';
+                  while (clone.firstChild) topDiv.appendChild(clone.firstChild);
+                  var siteDiv = document.createElement('div');
+                  siteDiv.className = 'cal-sched-chip-site';
+                  siteDiv.textContent = siteTxt;
+                  bodyDiv.appendChild(topDiv);
+                  bodyDiv.appendChild(siteDiv);
+                  clone.appendChild(bodyDiv);
+                  return clone.outerHTML;
+                }
+              }
+              return t.outerHTML;
+            }).filter(Boolean).join('')
+          : '';
+        if (!itemsHtml) {
+          itemsHtml = '<span class="m-cal-empty-day">' + (searchQ ? '검색 결과 없음' : '일정 없음') + '</span>';
+        }
 
         var addBtnHtml = (!isScheduleMode && !isOffday)
           ? '<button type="button" class="m-cal-add-btn" title="근태 등록">+ 등록</button>'
@@ -1236,33 +1357,62 @@
         return;
       }
 
-      // 생산일정: 주차 선택 드롭다운 + 평일(월~금)
-      var todayRowIdx = 0;
-      var optionsHtml = rows.map(function (r, idx) {
+      // 생산일정: 전체 주차 선택 드롭다운 (전체 주차 + 주차별 월~금 일자 표시) + 평일(월~금)
+      var fmtShortDate = function (ds) {
+        if (!ds) return '';
+        var p = ds.split('-');
+        return p.length === 3 ? (Number(p[1]) + '/' + Number(p[2])) : ds;
+      };
+      var weekLabels = [];
+      var optionsHtml = '<option value="ALL">전체 주차</option>' + rows.map(function (r, idx) {
         var badge = r.querySelector('.att-week-badge');
         var label = badge ? badge.textContent.trim() : (idx + 1) + '주차';
-        if (r.querySelector('.att-day-cell.is-today')) todayRowIdx = idx;
-        return '<option value="' + idx + '">' + escHtml(label) + '</option>';
+        var rDays = r.querySelectorAll('.att-day-cell');
+        var monDs = rDays[1] ? (rDays[1].getAttribute('data-date') || '') : '';
+        var friDs = rDays[5] ? (rDays[5].getAttribute('data-date') || '') : '';
+        var rangeTxt = (monDs && friDs) ? (' (' + fmtShortDate(monDs) + '~' + fmtShortDate(friDs) + ')') : '';
+        var fullLbl = label + rangeTxt;
+        weekLabels.push(fullLbl);
+        return '<option value="' + idx + '">' + escHtml(fullLbl) + '</option>';
       }).join('');
 
       weekSelect.innerHTML = optionsHtml;
-      if (selectedWeekIdx === null || Number(selectedWeekIdx) >= rows.length) {
-        selectedWeekIdx = String(todayRowIdx);
+      if (selectedWeekIdx === null || (selectedWeekIdx !== 'ALL' && Number(selectedWeekIdx) >= rows.length)) {
+        selectedWeekIdx = 'ALL';
       }
       weekSelect.value = selectedWeekIdx;
+      weekSelect.dataset.syncing = '1';
+      weekSelect.dispatchEvent(new Event('change', { bubbles: false }));
+      delete weekSelect.dataset.syncing;
 
-      var targetRow = rows[Number(selectedWeekIdx)] || rows[0];
-      // 접혀 있는 주차(+N 더보기)가 있으면 모바일에서는 해당 주차의 모든 품목이 다 보이도록 자동 펼침
-      var expandBtn = targetRow.querySelector('.att-week-expand-btn:not(.is-expanded)');
-      if (expandBtn && !targetRow.classList.contains('is-week-expanded')) {
-        expandBtn.click();
-        return;
-      }
-      var dayCells = Array.prototype.slice.call(targetRow.querySelectorAll('.att-day-cell'));
       var html = '';
-      for (var d = 1; d <= 5; d++) {
-        if (dayCells[d]) {
-          html += buildDayRowHtml(dayCells[d], Number(selectedWeekIdx), d, '');
+      if (selectedWeekIdx === 'ALL') {
+        rows.forEach(function (r, rIdx) {
+          var dayCells = Array.prototype.slice.call(r.querySelectorAll('.att-day-cell'));
+          var weekHtml = '';
+          for (var d = 1; d <= 5; d++) {
+            if (dayCells[d]) {
+              weekHtml += buildDayRowHtml(dayCells[d], rIdx, d, '');
+            }
+          }
+          if (weekHtml) {
+            html += '<div class="m-cal-week-divider">' + escHtml(weekLabels[rIdx] || '') + '</div>' + weekHtml;
+          }
+        });
+      } else {
+        var wIdxNum = Number(selectedWeekIdx) || 0;
+        var targetRow = rows[wIdxNum] || rows[0];
+        // 접혀 있는 주차(+N 더보기)가 있으면 모바일에서는 해당 주차의 모든 품목이 다 보이도록 자동 펼침
+        var expandBtn = targetRow.querySelector('.att-week-expand-btn:not(.is-expanded)');
+        if (expandBtn && !targetRow.classList.contains('is-week-expanded')) {
+          expandBtn.click();
+          return;
+        }
+        var dayCells = Array.prototype.slice.call(targetRow.querySelectorAll('.att-day-cell'));
+        for (var d = 1; d <= 5; d++) {
+          if (dayCells[d]) {
+            html += buildDayRowHtml(dayCells[d], wIdxNum, d, '');
+          }
         }
       }
 

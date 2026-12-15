@@ -62,6 +62,8 @@
   let editFilterLot = '';
   let editFilterModel = '';
   let editFilterMonth = '';
+  let compareColFilters = {};
+  let lsFilterPopoverCtx = null;
   let editSearchCode = '';
   let editSearchName = '';
   let editSearchSpec = '';
@@ -823,8 +825,33 @@
   // =========================================================================
   // 서브탭 1: 로트 수량비교
   // =========================================================================
-  function getFilteredCompareRows() {
+  function getCompareColFilterVal(r, colKey) {
+    if (!r) return '(빈 값)';
+    switch (colKey) {
+      case 'status': return (STATUS_META[r.status] || STATUS_META.MATCH).label;
+      case 'code': return String(r.code || '').trim() || '(빈 값)';
+      case 'name': return String(r.name || '').trim() || '(빈 값)';
+      case 'spec': return String(r.spec || '').trim() || '(빈 값)';
+      case 'lot': return String(r.lot || '').trim() || '(빈 값)';
+      case 'prodDate': return String(r.prodDate || '').trim() || '-';
+      case 'prodQty': return r.hasProd ? formatNum(r.prodQty) : '-';
+      case 'shipQty': return formatNum(r.shipQty);
+      case 'diff': return r.diff > 0 ? `+${formatNum(r.diff)}` : formatNum(r.diff);
+      case 'shipCount': return formatNum(r.shipCount);
+      default: return '(빈 값)';
+    }
+  }
+
+  function syncCompareFilterHeaderIndicators() {
+    document.querySelectorAll('#ls-compare-table thead th[data-col-grid="ls-compare"]').forEach(th => {
+      const k = th.dataset.colKey;
+      th.classList.toggle('is-filtered', Boolean(k && compareColFilters[k]));
+    });
+  }
+
+  function getFilteredCompareRows(excludeColKey = null) {
     const q = toHalfWidth(compareSearch).toLowerCase();
+    const activeFilterEntries = Object.entries(compareColFilters).filter(([k, set]) => k !== excludeColKey && set instanceof Set);
     return cachedCompareRows.filter(r => {
       if (compareYear !== 'ALL' && r.year !== compareYear) return false;
       if (compareStatus === 'MISMATCH' && r.status === 'MATCH') return false;
@@ -832,6 +859,10 @@
       if (q) {
         const hay = `${r.code} ${r.name} ${r.spec} ${r.lot}`.toLowerCase();
         if (!hay.includes(q)) return false;
+      }
+      for (let i = 0; i < activeFilterEntries.length; i++) {
+        const [colKey, allowedSet] = activeFilterEntries[i];
+        if (!allowedSet.has(getCompareColFilterVal(r, colKey))) return false;
       }
       return true;
     });
@@ -871,6 +902,7 @@
 
     const tbody = document.getElementById('ls-compare-tbody');
     if (!tbody) return;
+    syncCompareFilterHeaderIndicators();
 
     const rows = getFilteredCompareRows();
     const limitEl = document.getElementById('ls-compare-row-limit');
@@ -2065,6 +2097,191 @@
       const tr = e.target.closest('tr[data-ls-jump-code]');
       if (!tr) return;
       jumpToEdit(tr.dataset.lsJumpCode || '', tr.dataset.lsJumpLot || '');
+    });
+
+    // 출하관리대장 헤더 항목 필터 (정렬 없음)
+    function closeLsFilterPopover() {
+      const pop = document.getElementById('ls-col-filter-popover');
+      if (pop) pop.classList.remove('is-open');
+      lsFilterPopoverCtx = null;
+    }
+
+    function renderLsFilterPopoverList() {
+      if (!lsFilterPopoverCtx) return;
+      const listWrap = document.getElementById('ls-cf-list-wrap');
+      const searchEl = document.getElementById('ls-cf-search-input');
+      if (!listWrap) return;
+      const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+      const { allItems, draftSelected } = lsFilterPopoverCtx;
+      const visibleItems = q ? allItems.filter(it => it.label.toLowerCase().includes(q)) : allItems;
+      const allVisChecked = visibleItems.length > 0 && visibleItems.every(it => draftSelected.has(it.val));
+
+      let html = `<label class="grid-cf-item is-all"><input type="checkbox" id="ls-cf-select-all" ${allVisChecked ? 'checked' : ''}><span class="grid-cf-item-label">(전체 선택)</span><span class="grid-cf-item-cnt">${visibleItems.length}</span></label>`;
+      if (visibleItems.length === 0) {
+        html += `<div style="padding:14px 8px; text-align:center; font-size:12px; color:#94a3b8;">일치하는 항목이 없습니다.</div>`;
+      } else {
+        const capped = visibleItems.slice(0, 400);
+        html += capped.map(it => {
+          const chk = draftSelected.has(it.val) ? 'checked' : '';
+          return `<label class="grid-cf-item"><input type="checkbox" class="ls-cf-chk" data-val="${escapeHtml(it.val)}" ${chk}><span class="grid-cf-item-label" title="${escapeHtml(it.label)}">${escapeHtml(it.label)}</span><span class="grid-cf-item-cnt">${it.count}</span></label>`;
+        }).join('');
+        if (visibleItems.length > 400) {
+          html += `<div style="padding:6px 8px; font-size:11px; color:#64748b; text-align:center;">검색어로 좁혀서 확인하세요 (+${visibleItems.length - 400}개)</div>`;
+        }
+      }
+      listWrap.innerHTML = html;
+    }
+
+    function ensureLsFilterPopoverEl() {
+      let pop = document.getElementById('ls-col-filter-popover');
+      if (pop) return pop;
+      pop = document.createElement('div');
+      pop.id = 'ls-col-filter-popover';
+      pop.className = 'grid-col-filter-popover';
+      pop.innerHTML = `
+        <div class="grid-cf-head">
+          <span class="grid-cf-title" id="ls-cf-title">항목 필터</span>
+          <button type="button" class="grid-cf-close-btn" id="ls-cf-close-btn" title="닫기">×</button>
+        </div>
+        <div class="grid-cf-search-wrap">
+          <svg class="grid-cf-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.5" y2="16.5"></line></svg>
+          <input type="text" class="grid-cf-search" id="ls-cf-search-input" placeholder="값 검색...">
+        </div>
+        <div class="grid-cf-list-wrap" id="ls-cf-list-wrap"></div>
+        <div class="grid-cf-footer">
+          <div class="grid-cf-footer-left">
+            <button type="button" class="grid-cf-btn-link" id="ls-cf-clear-col">필터 해제</button>
+            <button type="button" class="grid-cf-btn-link is-danger" id="ls-cf-clear-all" style="display:none;">전체 초기화</button>
+          </div>
+          <button type="button" class="btn btn-xs btn-primary" id="ls-cf-apply">적용</button>
+        </div>
+      `;
+      document.body.appendChild(pop);
+
+      pop.addEventListener('click', (e) => e.stopPropagation());
+      pop.querySelector('#ls-cf-close-btn')?.addEventListener('click', closeLsFilterPopover);
+      pop.querySelector('#ls-cf-search-input')?.addEventListener('input', renderLsFilterPopoverList);
+
+      pop.querySelector('#ls-cf-list-wrap')?.addEventListener('change', (e) => {
+        if (!lsFilterPopoverCtx) return;
+        const { allItems, draftSelected } = lsFilterPopoverCtx;
+        if (e.target.id === 'ls-cf-select-all') {
+          const q = (document.getElementById('ls-cf-search-input')?.value || '').trim().toLowerCase();
+          const vis = q ? allItems.filter(it => it.label.toLowerCase().includes(q)) : allItems;
+          if (e.target.checked) vis.forEach(it => draftSelected.add(it.val));
+          else vis.forEach(it => draftSelected.delete(it.val));
+          renderLsFilterPopoverList();
+          return;
+        }
+        if (e.target.classList.contains('ls-cf-chk')) {
+          const v = e.target.dataset.val;
+          if (e.target.checked) draftSelected.add(v);
+          else draftSelected.delete(v);
+          const allChk = document.getElementById('ls-cf-select-all');
+          if (allChk) {
+            const q = (document.getElementById('ls-cf-search-input')?.value || '').trim().toLowerCase();
+            const vis = q ? allItems.filter(it => it.label.toLowerCase().includes(q)) : allItems;
+            allChk.checked = vis.length > 0 && vis.every(it => draftSelected.has(it.val));
+          }
+        }
+      });
+
+      pop.querySelector('#ls-cf-clear-col')?.addEventListener('click', () => {
+        if (!lsFilterPopoverCtx) return;
+        delete compareColFilters[lsFilterPopoverCtx.colKey];
+        comparePage = 1;
+        closeLsFilterPopover();
+        renderCompareTab();
+      });
+
+      pop.querySelector('#ls-cf-clear-all')?.addEventListener('click', () => {
+        compareColFilters = {};
+        comparePage = 1;
+        closeLsFilterPopover();
+        renderCompareTab();
+      });
+
+      pop.querySelector('#ls-cf-apply')?.addEventListener('click', () => {
+        if (!lsFilterPopoverCtx) return;
+        const { colKey, allItems, draftSelected } = lsFilterPopoverCtx;
+        const q = (document.getElementById('ls-cf-search-input')?.value || '').trim().toLowerCase();
+        const effectiveSet = q
+          ? new Set(allItems.filter(it => it.label.toLowerCase().includes(q) && draftSelected.has(it.val)).map(it => it.val))
+          : new Set(draftSelected);
+        if (!q && effectiveSet.size >= allItems.length) {
+          delete compareColFilters[colKey];
+        } else {
+          compareColFilters[colKey] = effectiveSet;
+        }
+        comparePage = 1;
+        closeLsFilterPopover();
+        renderCompareTab();
+      });
+
+      return pop;
+    }
+
+    document.querySelector('#ls-compare-table thead')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.grid-col-filter-btn');
+      if (!btn) return;
+      e.stopPropagation();
+      const th = btn.closest('th[data-col-key]');
+      if (!th) return;
+      const colKey = th.dataset.colKey;
+      const colLabel = th.dataset.colLabel || colKey;
+      if (lsFilterPopoverCtx && lsFilterPopoverCtx.colKey === colKey) {
+        closeLsFilterPopover();
+        return;
+      }
+
+      const baseRows = getFilteredCompareRows(colKey);
+      const countMap = new Map();
+      baseRows.forEach(r => {
+        const val = getCompareColFilterVal(r, colKey);
+        countMap.set(val, (countMap.get(val) || 0) + 1);
+      });
+      const isNumCol = ['prodQty', 'shipQty', 'diff', 'shipCount'].includes(colKey);
+      const allItems = Array.from(countMap.entries())
+        .map(([val, count]) => ({ val, label: val, count }))
+        .sort((a, b) => {
+          if (isNumCol) {
+            const na = Number(String(a.val).replace(/,/g, ''));
+            const nb = Number(String(b.val).replace(/,/g, ''));
+            if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+          }
+          return a.label.localeCompare(b.label, 'ko');
+        });
+
+      const curSet = compareColFilters[colKey];
+      const draftSelected = curSet instanceof Set
+        ? new Set(allItems.filter(it => curSet.has(it.val)).map(it => it.val))
+        : new Set(allItems.map(it => it.val));
+
+      lsFilterPopoverCtx = { colKey, allItems, draftSelected };
+      const pop = ensureLsFilterPopoverEl();
+      const titleEl = document.getElementById('ls-cf-title');
+      if (titleEl) titleEl.textContent = `${colLabel} 필터`;
+      const searchEl = document.getElementById('ls-cf-search-input');
+      if (searchEl) searchEl.value = '';
+      const clearAllBtn = document.getElementById('ls-cf-clear-all');
+      if (clearAllBtn) clearAllBtn.style.display = Object.keys(compareColFilters).length > 0 ? '' : 'none';
+
+      renderLsFilterPopoverList();
+      pop.classList.add('is-open');
+      const rect = btn.getBoundingClientRect();
+      const popW = pop.offsetWidth || 256;
+      const popH = pop.offsetHeight || 320;
+      const left = Math.min(window.innerWidth - popW - 8, Math.max(8, rect.right - popW));
+      const top = (window.innerHeight - rect.bottom >= popH + 8) ? rect.bottom + 4 : Math.max(8, rect.top - popH - 4);
+      pop.style.left = `${left}px`;
+      pop.style.top = `${top}px`;
+      setTimeout(() => searchEl?.focus(), 20);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (lsFilterPopoverCtx && !e.target.closest('#ls-col-filter-popover') && !e.target.closest('#ls-compare-table thead')) {
+        closeLsFilterPopover();
+      }
     });
 
     // 2) 출하내역 편집 이벤트 (상단 툴바 + 인라인 편집)

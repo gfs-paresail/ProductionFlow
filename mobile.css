@@ -1029,10 +1029,115 @@
     padding: 0 !important;
   }
 
+  #tab-attendance.is-m-sched-mode .att-toolbar-card {
+    display: none !important;
+  }
+
   #tab-attendance .m-cal-week-view {
     display: flex !important;
     flex-direction: column !important;
     gap: 8px !important;
+  }
+
+  .m-cal-sched-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-light, #e2e8f0);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+
+  html.dark-mode .m-cal-sched-controls {
+    background: #0f172a;
+    border-color: #334155;
+  }
+
+  .m-cal-sched-row1 {
+    display: grid;
+    grid-template-columns: 1.05fr 0.88fr 0.72fr 1.35fr;
+    gap: 4px;
+    width: 100%;
+    align-items: center;
+  }
+
+  .m-cal-sched-row1 .ui-custom-select-wrap {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+
+  .m-cal-sched-row1 .ui-custom-select-btn {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    padding: 0 7px !important;
+    border: 1px solid var(--border-light, #cbd5e1) !important;
+    border-radius: 8px !important;
+    background: var(--bg-card, #ffffff) !important;
+    color: var(--text-main, #0f172a) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    gap: 3px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+  }
+
+  .m-cal-sched-row1 .ui-custom-select-btn > span:first-child {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  html.dark-mode .m-cal-sched-row1 .ui-custom-select-btn {
+    background: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+
+  .m-cal-sched-select {
+    width: 100%;
+    min-width: 0;
+    height: 38px !important;
+    padding: 0 20px 0 7px !important;
+    border: 1px solid var(--border-light, #cbd5e1) !important;
+    border-radius: 8px !important;
+    background-color: var(--bg-card, #ffffff) !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 6px center !important;
+    background-size: 12px 12px !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    color: var(--text-main, #0f172a) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  html.dark-mode .m-cal-sched-select {
+    background-color: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+
+  .m-cal-search-bar {
+    width: 100%;
+  }
+
+  .m-cal-search-input {
+    width: 100% !important;
+    height: 38px !important;
+    font-size: 13px !important;
+    box-sizing: border-box !important;
   }
 
   .m-cal-week-bar {
@@ -1081,6 +1186,23 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+
+  .m-cal-week-divider {
+    font-size: 12px;
+    font-weight: 800;
+    color: #1d4ed8;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    padding: 5px 10px;
+    margin-top: 4px;
+  }
+
+  html.dark-mode .m-cal-week-divider {
+    color: #93c5fd;
+    background: rgba(30, 58, 138, 0.35);
+    border-color: #1e40af;
   }
 
   .m-cal-day-row {

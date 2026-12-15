@@ -2962,6 +2962,7 @@
     getSubView,
     setSubView,
     getSummaryStats,
+    getQtyPerPallet,
     resetAllData,
     findLotByQr,
     getSlotInfo,

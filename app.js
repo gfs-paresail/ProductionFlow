@@ -455,7 +455,7 @@
     'year', 'selectedMonths', 'startMonth', 'endMonth',
     'viewMode', 'summaryPos',
     'hideSpecCols', 'hideFormatCol', 'hideModelCol', 'hidePriceCol',
-    'hideBaseCol', 'hideMinMaxCols', 'hideActualCol', 'hideCompareCols',
+    'hideBaseCol', 'hideMinMaxCols', 'hideAvgOutCol', 'hideCumIoCols', 'hideMinMaxOutCols', 'hideForecastCol', 'hideCompareCols',
     'shortageOnly', 'showStockAmount', 'stockAmountUnit', 'autoGreenOnMove',
     'colorFilter', 'unregisteredOnly',
     'groupViewMode', 'expandedItemGroups', 'hiddenItemGroups',
@@ -12881,7 +12881,7 @@
       const tStr = `${tue.getMonth() + 1}/${tue.getDate()} (${dayNames[tue.getDay()]})`;
       const fStr = `${fri.getFullYear()}-${String(fri.getMonth() + 1).padStart(2, '0')}-${String(fri.getDate()).padStart(2, '0')}`;
       const fDisp = `${fri.getMonth() + 1}/${fri.getDate()} (${dayNames[fri.getDay()]})`;
-      const m = thu.getMonth() + 1;
+      const m = mon.getFullYear() < y ? 1 : (mon.getMonth() + 1);
       weeks.push({
         id: `W${w + 1}`,
         weekNum: w + 1,
@@ -12908,7 +12908,10 @@
       hidePriceCol: false,
       hideBaseCol: false,
       hideMinMaxCols: false,
-      hideActualCol: false,
+      hideAvgOutCol: false,
+      hideCumIoCols: false,
+      hideMinMaxOutCols: false,
+      hideForecastCol: false,
       hideCompareCols: false,
       shortageOnly: false,
       showStockAmount: false,
@@ -12973,7 +12976,10 @@
       hidePriceCol: raw.hidePriceCol !== undefined ? Boolean(raw.hidePriceCol) : Boolean(raw.hideSpecCols),
       hideBaseCol: raw.hideBaseCol !== undefined ? Boolean(raw.hideBaseCol) : Boolean(raw.hideSpecCols),
       hideMinMaxCols: raw.hideMinMaxCols !== undefined ? Boolean(raw.hideMinMaxCols) : Boolean(raw.hideSpecCols),
-      hideActualCol: Boolean(raw.hideActualCol),
+      hideAvgOutCol: raw.hideAvgOutCol !== undefined ? Boolean(raw.hideAvgOutCol) : Boolean(raw.hideSpecCols),
+      hideCumIoCols: raw.hideCumIoCols !== undefined ? Boolean(raw.hideCumIoCols) : Boolean(raw.hideSpecCols),
+      hideMinMaxOutCols: raw.hideMinMaxOutCols !== undefined ? Boolean(raw.hideMinMaxOutCols) : Boolean(raw.hideSpecCols),
+      hideForecastCol: Boolean(raw.hideForecastCol),
       hideCompareCols: Boolean(raw.hideCompareCols),
       shortageOnly: Boolean(raw.shortageOnly),
       showStockAmount: Boolean(raw.showStockAmount),
@@ -13042,7 +13048,7 @@
 
   const PLAN_DISPLAY_OPT_KEYS = [
     'hideSpecCols', 'hideFormatCol', 'hideModelCol', 'hidePriceCol',
-    'hideBaseCol', 'hideMinMaxCols', 'hideActualCol', 'hideCompareCols',
+    'hideBaseCol', 'hideMinMaxCols', 'hideAvgOutCol', 'hideCumIoCols', 'hideMinMaxOutCols', 'hideForecastCol', 'hideCompareCols',
     'shortageOnly', 'showStockAmount', 'stockAmountUnit', 'autoGreenOnMove', 'viewMode'
   ];
 
@@ -13857,7 +13863,7 @@
     const baseYearShort = String(baseYearNum).slice(-2);
 
     const fixedCols = [
-      { key: 'rowNo', label: 'NO', fixed: true, editable: false, cls: 'plan-col-no', width: 46, isNum: false },
+      { key: 'rowNo', label: 'NO', fixed: true, editable: false, cls: 'plan-col-no', width: 54, isNum: false },
       { key: 'code', label: '품목코드', fixed: true, editable: false, cls: 'plan-col-code', width: 110, isNum: false },
       { key: 'name', label: '품명', fixed: true, editable: false, cls: 'plan-col-name', width: 210, isNum: false }
     ];
@@ -13873,6 +13879,21 @@
           { key: 'maxStock', label: '최대재고', fixed: true, editable: false, cls: 'plan-col-maxstock', width: 78, isNum: true }
         );
       }
+      if (!pd.hideAvgOutCol) {
+        fixedCols.push({ key: 'avgOut', field: 'avgOut', label: '평균출고', fixed: true, editable: false, cls: 'plan-col-minstock', width: 78, isNum: true });
+      }
+      if (!pd.hideCumIoCols) {
+        fixedCols.push(
+          { key: 'cumProd', field: 'cumProd', label: '누적생산량', fixed: true, editable: false, cls: 'plan-col-minstock', width: 84, isNum: true },
+          { key: 'cumOut', field: 'cumOut', label: '누적출고량', fixed: true, editable: false, cls: 'plan-col-minstock', width: 84, isNum: true }
+        );
+      }
+      if (!pd.hideMinMaxOutCols) {
+        fixedCols.push(
+          { key: 'minOut', field: 'minOut', label: '최소출고량', fixed: true, editable: false, cls: 'plan-col-minstock', width: 82, isNum: true },
+          { key: 'maxOut', field: 'maxOut', label: '최대출고량', fixed: true, editable: false, cls: 'plan-col-maxstock', width: 82, isNum: true }
+        );
+      }
     }
 
     let curLeft = 0;
@@ -13883,7 +13904,7 @@
     });
 
     const { months, weeks } = getPlanPeriodWeeksAndMonths();
-    const subCount = (pd.hideCompareCols ? 4 : 6) - (pd.hideActualCol ? 1 : 0);
+    const subCount = (pd.hideCompareCols ? 4 : 6) - (pd.hideForecastCol ? 1 : 0);
     const dynamicCols = [];
     const groupHeaders = []; // { type: 'week'|'month', id, label, colspan }
 
@@ -13891,10 +13912,10 @@
       const amtSuffix = pd.showStockAmount ? '(₩)' : '';
       groupHeaders.push({ type: 'week', id: w.id, label: w.label, colspan: subCount });
       dynamicCols.push({ key: `${w.id}:prod`, weekId: w.id, field: 'prod', label: `생산${amtSuffix}`, fixed: false, editable: true, cls: 'plan-col-week plan-col-prod', isNum: true });
-      dynamicCols.push({ key: `${w.id}:forecast`, weekId: w.id, field: 'forecast', label: `출고예정${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-forecast plan-cell-readonly', isNum: true });
-      if (!pd.hideActualCol) {
-        dynamicCols.push({ key: `${w.id}:actual`, weekId: w.id, field: 'actual', label: `실출고${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-actual plan-cell-readonly', isNum: true });
+      if (!pd.hideForecastCol) {
+        dynamicCols.push({ key: `${w.id}:forecast`, weekId: w.id, field: 'forecast', label: `출고예정${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-forecast plan-cell-readonly', isNum: true });
       }
+      dynamicCols.push({ key: `${w.id}:actual`, weekId: w.id, field: 'actual', label: `실출고${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-actual plan-cell-readonly', isNum: true });
       if (!pd.hideCompareCols) {
         dynamicCols.push({ key: `${w.id}:compare`, weekId: w.id, field: 'compare', label: '입고비교', fixed: false, editable: false, cls: 'plan-col-week plan-col-compare plan-cell-readonly', isNum: true });
         dynamicCols.push({ key: `${w.id}:diff`, weekId: w.id, field: 'diff', label: '차이수량', fixed: false, editable: false, cls: 'plan-col-week plan-col-diff plan-cell-readonly', isNum: true });
@@ -13907,10 +13928,10 @@
       const amtSuffix = pd.showStockAmount ? '(₩)' : '';
       groupHeaders.push({ type: 'month', id: mId, label: `${m}월 합계`, colspan: subCount });
       dynamicCols.push({ key: `${mId}:prod`, month: m, field: 'prod', isMonth: true, label: `생산${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-month-sum plan-cell-readonly', isNum: true });
-      dynamicCols.push({ key: `${mId}:forecast`, month: m, field: 'forecast', isMonth: true, label: `출고예정${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-month-sum plan-cell-readonly', isNum: true });
-      if (!pd.hideActualCol) {
-        dynamicCols.push({ key: `${mId}:actual`, month: m, field: 'actual', isMonth: true, label: `실출고${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-month-sum plan-cell-readonly', isNum: true });
+      if (!pd.hideForecastCol) {
+        dynamicCols.push({ key: `${mId}:forecast`, month: m, field: 'forecast', isMonth: true, label: `출고예정${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-month-sum plan-cell-readonly', isNum: true });
       }
+      dynamicCols.push({ key: `${mId}:actual`, month: m, field: 'actual', isMonth: true, label: `실출고${amtSuffix}`, fixed: false, editable: false, cls: 'plan-col-week plan-col-month-sum plan-cell-readonly', isNum: true });
       if (!pd.hideCompareCols) {
         dynamicCols.push({ key: `${mId}:compare`, month: m, field: 'compare', isMonth: true, label: '입고비교', fixed: false, editable: false, cls: 'plan-col-week plan-col-month-sum plan-cell-readonly', isNum: true });
         dynamicCols.push({ key: `${mId}:diff`, month: m, field: 'diff', isMonth: true, label: '차이수량', fixed: false, editable: false, cls: 'plan-col-week plan-col-month-sum plan-cell-readonly', isNum: true });
@@ -13996,7 +14017,7 @@
   }
 
   function getPlanStockBasis() {
-    return state.planStockBasis === 'actual' ? 'actual' : 'forecast';
+    return 'actual';
   }
 
   function getLocalTodayYmd() {
@@ -14100,6 +14121,11 @@
         const weekVals = {};
         let prevStock = parsePlanNum(baseVal);
         let hasShortage = false;
+        const periodWeekIdSet = new Set(periodWeeks.map(pw => pw.id));
+        let cumProd = 0;
+        let cumOut = 0;
+        const periodOutVals = [];
+        const positiveOutVals = [];
 
         // 연도 전체 주차를 순서대로 계산해야 기간 시작 전 재고가 정확히 이월됨
         (pd.weeks || []).forEach(w => {
@@ -14120,7 +14146,15 @@
           const stock = prevStock + parsePlanNum(prod) - outVal;
           prevStock = stock;
 
-          if (periodWeeks.some(pw => pw.id === w.id)) {
+          if (periodWeekIdSet.has(w.id)) {
+            cumProd += parsePlanNum(prod);
+            cumOut += outVal;
+            periodOutVals.push(outVal);
+            if (outVal > 0) positiveOutVals.push(outVal);
+          }
+
+          const lastPeriodWeekId = periodWeeks.length > 0 ? periodWeeks[periodWeeks.length - 1].id : null;
+          if (lastPeriodWeekId && w.id === lastPeriodWeekId) {
             if (stock < 0 || (minStock !== null && minStock > 0 && stock < minStock)) {
               hasShortage = true;
             }
@@ -14128,6 +14162,10 @@
 
           weekVals[w.id] = { prod, forecast, actual, compare, diff, stock };
         });
+
+        const avgOut = periodOutVals.length > 0 ? Math.round(cumOut / periodOutVals.length) : 0;
+        const minOut = positiveOutVals.length > 0 ? Math.min(...positiveOutVals) : 0;
+        const maxOut = periodOutVals.length > 0 ? Math.max(...periodOutVals) : 0;
 
         // 월별 집계 계산
         const monthVals = {};
@@ -14172,6 +14210,11 @@
           baseStock: baseVal,
           minStock,
           maxStock,
+          avgOut,
+          cumProd,
+          cumOut,
+          minOut,
+          maxOut,
           hasShortage,
           weeks: weekVals,
           months: monthVals,
@@ -14228,6 +14271,16 @@
               baseStock: row.baseStock !== '' ? String(parsePlanNum(row.baseStock)) : '',
               minStock: row.minStock,
               maxStock: row.maxStock,
+              avgOut: row.avgOut || 0,
+              cumProd: row.cumProd || 0,
+              cumOut: row.cumOut || 0,
+              minOut: row.minOut || 0,
+              maxOut: row.maxOut || 0,
+              avgOutAmountWon: (row.avgOut || 0) * parsePlanNum(row.unitPrice),
+              cumProdAmountWon: (row.cumProd || 0) * parsePlanNum(row.unitPrice),
+              cumOutAmountWon: (row.cumOut || 0) * parsePlanNum(row.unitPrice),
+              minOutAmountWon: (row.minOut || 0) * parsePlanNum(row.unitPrice),
+              maxOutAmountWon: (row.maxOut || 0) * parsePlanNum(row.unitPrice),
               hasShortage: row.hasShortage,
               weeks: cloneWeeks,
               months: cloneMonths,
@@ -14244,6 +14297,17 @@
             grp.baseStock = addNumOrEmpty(grp.baseStock, row.baseStock);
             if (row.minStock !== null) grp.minStock = (grp.minStock || 0) + row.minStock;
             if (row.maxStock !== null) grp.maxStock = (grp.maxStock || 0) + row.maxStock;
+            const uPrice = parsePlanNum(row.unitPrice);
+            grp.avgOut = (grp.avgOut || 0) + (row.avgOut || 0);
+            grp.cumProd = (grp.cumProd || 0) + (row.cumProd || 0);
+            grp.cumOut = (grp.cumOut || 0) + (row.cumOut || 0);
+            grp.minOut = (grp.minOut || 0) + (row.minOut || 0);
+            grp.maxOut = (grp.maxOut || 0) + (row.maxOut || 0);
+            grp.avgOutAmountWon = (grp.avgOutAmountWon || 0) + ((row.avgOut || 0) * uPrice);
+            grp.cumProdAmountWon = (grp.cumProdAmountWon || 0) + ((row.cumProd || 0) * uPrice);
+            grp.cumOutAmountWon = (grp.cumOutAmountWon || 0) + ((row.cumOut || 0) * uPrice);
+            grp.minOutAmountWon = (grp.minOutAmountWon || 0) + ((row.minOut || 0) * uPrice);
+            grp.maxOutAmountWon = (grp.maxOutAmountWon || 0) + ((row.maxOut || 0) * uPrice);
 
             const unitPriceNum = parsePlanNum(row.unitPrice);
             Object.keys(row.weeks || {}).forEach(wk => {
@@ -14283,10 +14347,9 @@
               }
             });
 
-            grp.hasShortage = periodWeeks.some(pw => {
-              const st = grp.weeks[pw.id] ? parsePlanNum(grp.weeks[pw.id].stock) : 0;
-              return st < 0 || (grp.minStock !== null && grp.minStock > 0 && st < grp.minStock);
-            });
+            const lastPeriodWeekId = periodWeeks.length > 0 ? periodWeeks[periodWeeks.length - 1].id : null;
+            const lastSt = (lastPeriodWeekId && grp.weeks[lastPeriodWeekId]) ? parsePlanNum(grp.weeks[lastPeriodWeekId].stock) : 0;
+            grp.hasShortage = !!lastPeriodWeekId && (lastSt < 0 || (grp.minStock !== null && grp.minStock > 0 && lastSt < grp.minStock));
             groupMembersMap.get(row.itemGroup).push({ ...row, isGroupChild: true, parentGroup: row.itemGroup });
           }
           grp.name = `📦 ${row.itemGroup} (${grp.memberCount}종)`;
@@ -14340,6 +14403,11 @@
     if (col.key === 'baseStock') return rowObj.baseStock;
     if (col.key === 'minStock') return rowObj.minStock !== null && rowObj.minStock !== undefined ? rowObj.minStock : '';
     if (col.key === 'maxStock') return rowObj.maxStock !== null && rowObj.maxStock !== undefined ? rowObj.maxStock : '';
+    if (col.key === 'avgOut') return rowObj.avgOut !== undefined ? rowObj.avgOut : '';
+    if (col.key === 'cumProd') return rowObj.cumProd !== undefined ? rowObj.cumProd : '';
+    if (col.key === 'cumOut') return rowObj.cumOut !== undefined ? rowObj.cumOut : '';
+    if (col.key === 'minOut') return rowObj.minOut !== undefined ? rowObj.minOut : '';
+    if (col.key === 'maxOut') return rowObj.maxOut !== undefined ? rowObj.maxOut : '';
     if (col.isMonth && col.month) {
       const mv = rowObj.months[`M${col.month}`];
       return mv ? mv[col.field] : '';
@@ -14587,14 +14655,15 @@
   function buildPlanSummaryRowHtml(rows, cols, fixedCount) {
     const pd = state.planData || getDefaultPlanData();
     const showAmt = Boolean(pd.showStockAmount);
-    const AMT_FIELDS = ['prod', 'forecast', 'actual', 'stock'];
+    const AMT_FIELDS = ['prod', 'forecast', 'actual', 'stock', 'avgOut', 'cumProd', 'cumOut', 'minOut', 'maxOut'];
+    const SUM_FIXED_KEYS = new Set(['baseStock', 'avgOut', 'cumProd', 'cumOut', 'minOut', 'maxOut']);
     const unitDivisor = pd.stockAmountUnit === '천만원' ? 10000000 : (pd.stockAmountUnit === '백만원' ? 1000000 : 10000);
     const getRowFieldWon = (row, col) => {
       if (row.isGroupRow) {
         const amtKey = `${col.field}AmountWon`;
         if (col.isMonth && col.month) return Number(row.months?.[`M${col.month}`]?.[amtKey] || 0);
         if (col.weekId) return Number(row.weeks?.[col.weekId]?.[amtKey] || 0);
-        return 0;
+        return Number(row[amtKey] || 0);
       }
       return parsePlanNum(getPlanCellRawValue(row, col)) * parsePlanNum(row.unitPrice);
     };
@@ -14605,7 +14674,7 @@
       cols.forEach((col, cIdx) => {
         if (showAmt && AMT_FIELDS.includes(col.field)) {
           totals[cIdx] += getRowFieldWon(row, col);
-        } else if (col.key === 'baseStock' || col.weekId || col.isMonth) {
+        } else if (SUM_FIXED_KEYS.has(col.key) || col.weekId || col.isMonth) {
           totals[cIdx] += parsePlanNum(getPlanCellRawValue(row, col));
         }
       });
@@ -14628,7 +14697,7 @@
         </td>`;
       } else if (col.key === 'name') {
         html += `<td class="${col.cls}${fixedCls}" style="left:${col.left}px; text-align:left; font-family:Pretendard,sans-serif;">${summaryItemCount}개 품목</td>`;
-      } else if (cIdx < fixedCount && col.key !== 'baseStock') {
+      } else if (cIdx < fixedCount && !SUM_FIXED_KEYS.has(col.key)) {
         html += `<td class="${col.cls}${fixedCls}"${fixedStyle}></td>`;
       } else {
         const isAmtCol = showAmt && AMT_FIELDS.includes(col.field);
@@ -14709,8 +14778,14 @@
     if (chkBase) chkBase.checked = Boolean(pd.hideBaseCol);
     const chkMM = document.getElementById('chk-plan-hide-minmax');
     if (chkMM) chkMM.checked = Boolean(pd.hideMinMaxCols);
-    const chkActual = document.getElementById('chk-plan-hide-actual');
-    if (chkActual) chkActual.checked = Boolean(pd.hideActualCol);
+    const chkAvgOut = document.getElementById('chk-plan-hide-avgout');
+    if (chkAvgOut) chkAvgOut.checked = Boolean(pd.hideAvgOutCol);
+    const chkCumIo = document.getElementById('chk-plan-hide-cumio');
+    if (chkCumIo) chkCumIo.checked = Boolean(pd.hideCumIoCols);
+    const chkMMOut = document.getElementById('chk-plan-hide-minmaxout');
+    if (chkMMOut) chkMMOut.checked = Boolean(pd.hideMinMaxOutCols);
+    const chkForecast = document.getElementById('chk-plan-hide-forecast');
+    if (chkForecast) chkForecast.checked = Boolean(pd.hideForecastCol);
     const chkComp = document.getElementById('chk-plan-hide-compare');
     if (chkComp) chkComp.checked = Boolean(pd.hideCompareCols);
     const chkShort = document.getElementById('chk-plan-shortage-only');
@@ -14885,8 +14960,8 @@
         const toggleTitle = isCollapsed
           ? '고정열 펼치기 (우클릭: 열별 선택)'
           : '고정열 숨기기 (우클릭: 열별 선택)';
-        const toggleBtnHtml = `<button type="button" class="plan-fixed-col-toggle-btn${isCollapsed ? ' is-collapsed' : ''}" id="btn-plan-toggle-fixed-cols" title="${toggleTitle}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg></button>`;
-        headRow1 += `<th rowspan="2" class="${col.cls} plan-fixed-col${lastCls}" style="left:${col.left}px;">${toggleBtnHtml}${col.label}</th>`;
+        const toggleBtnHtml = `<button type="button" class="plan-fixed-col-toggle-btn${isCollapsed ? ' is-collapsed' : ''}" id="btn-plan-toggle-fixed-cols" title="${toggleTitle}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="2" y1="4" x2="14" y2="4"/><line x1="2" y1="8" x2="14" y2="8"/><line x1="2" y1="12" x2="14" y2="12"/></svg><span>${col.label}</span></button>`;
+        headRow1 += `<th rowspan="2" class="${col.cls} plan-fixed-col${lastCls}" style="left:${col.left}px;">${toggleBtnHtml}</th>`;
       } else {
         headRow1 += `<th rowspan="2" class="${col.cls} plan-fixed-col${lastCls}" style="left:${col.left}px;">${col.label}</th>`;
       }
@@ -15004,14 +15079,14 @@
         let disp = col.key === 'rowNo'
           ? String(rIdx + 1)
           : (col.isNum ? formatPlanCellDisplay(raw) : escapeHtmlPlan(raw));
-        const isAmtCol = pd.showStockAmount && ['prod', 'forecast', 'actual', 'stock'].includes(col.field);
+        const isAmtCol = pd.showStockAmount && ['prod', 'forecast', 'actual', 'stock', 'avgOut', 'cumProd', 'cumOut', 'minOut', 'maxOut'].includes(col.field);
         let cellWon = 0;
         if (isAmtCol && raw !== '') {
           if (row.isGroupRow) {
             const amtKey = `${col.field}AmountWon`;
             cellWon = (col.isMonth && col.month)
               ? Number(row.months?.[`M${col.month}`]?.[amtKey] || 0)
-              : Number(row.weeks?.[col.weekId]?.[amtKey] || 0);
+              : (col.weekId ? Number(row.weeks?.[col.weekId]?.[amtKey] || 0) : Number(row[amtKey] || 0));
           } else {
             cellWon = parsePlanNum(raw) * parsePlanNum(row.unitPrice);
           }
@@ -15255,34 +15330,66 @@
     }
 
     if (infoEl) {
+      const pd = state.planData || getDefaultPlanData();
+      const showAmt = Boolean(pd.showStockAmount);
+      const unitLabel = pd.stockAmountUnit || '만원';
+      const unitDivisor = unitLabel === '천만원' ? 10000000 : (unitLabel === '백만원' ? 1000000 : 10000);
       let sum = 0;
+      let sumWon = 0;
       let numCount = 0;
+      let amtCount = 0;
+
       selectedCoords.forEach(({ r, c }) => {
         const rowMeta = planGridState.rows[r];
         const colMeta = planGridState.columns[c];
         if (!rowMeta || !colMeta) return;
         const raw = getPlanCellRawValue(rowMeta, colMeta);
-        if (raw !== '' && raw !== null && raw !== undefined) {
-          const s = String(raw).replace(/,/g, '').trim();
-          if (/^[+-]?\d+(\.\d+)?$/.test(s)) {
-            const n = Number(s);
-            if (Number.isFinite(n)) {
-              sum += n;
-              numCount++;
-            }
+        if (raw === '' || raw === null || raw === undefined) return;
+
+        const isAmtCol = showAmt && ['prod', 'forecast', 'actual', 'stock', 'avgOut', 'cumProd', 'cumOut', 'minOut', 'maxOut'].includes(colMeta.field);
+        if (isAmtCol) {
+          let cellWon = 0;
+          if (rowMeta.isGroupRow) {
+            const amtKey = `${colMeta.field}AmountWon`;
+            cellWon = (colMeta.isMonth && colMeta.month)
+              ? Number(rowMeta.months?.[`M${colMeta.month}`]?.[amtKey] || 0)
+              : (colMeta.weekId ? Number(rowMeta.weeks?.[colMeta.weekId]?.[amtKey] || 0) : Number(rowMeta[amtKey] || 0));
+          } else {
+            cellWon = parsePlanNum(raw) * parsePlanNum(rowMeta.unitPrice);
+          }
+          if (Number.isFinite(cellWon)) {
+            sumWon += cellWon;
+            amtCount++;
+          }
+          return;
+        }
+
+        const s = String(raw).replace(/,/g, '').trim();
+        if (/^[+-]?\d+(\.\d+)?$/.test(s)) {
+          const n = Number(s);
+          if (Number.isFinite(n)) {
+            sum += n;
+            numCount++;
           }
         }
       });
 
+      const hasSum = amtCount > 0 || numCount > 0;
+      const sumDisplay = (showAmt && amtCount > 0 && numCount === 0)
+        ? `${Math.round(sumWon / unitDivisor).toLocaleString('ko-KR')}${unitLabel}`
+        : (showAmt && amtCount > 0
+          ? `${Math.round(sumWon / unitDivisor).toLocaleString('ko-KR')}${unitLabel} (+${formatNumberDisplay(sum)})`
+          : formatNumberDisplay(sum));
+
       if (extra.size > 1) {
-        infoEl.textContent = numCount > 0
-          ? `선택: ${extra.size}셀 · 합계: ${formatNumberDisplay(sum)}`
+        infoEl.textContent = hasSum
+          ? `선택: ${extra.size}셀 · 합계: ${sumDisplay}`
           : `선택: ${extra.size}셀`;
       } else if (range && (range.r2 > range.r1 || range.c2 > range.c1)) {
         const rCount = range.r2 - range.r1 + 1;
         const cCount = range.c2 - range.c1 + 1;
-        infoEl.textContent = numCount > 0
-          ? `범위: ${rCount}행 × ${cCount}열 · 합계: ${formatNumberDisplay(sum)}`
+        infoEl.textContent = hasSum
+          ? `범위: ${rCount}행 × ${cCount}열 · 합계: ${sumDisplay}`
           : `범위: ${rCount}행 × ${cCount}열`;
       } else if (active) {
         const colMeta = planGridState.columns[active.c];
@@ -16377,7 +16484,7 @@
     // 표시 옵션 체크박스 (일괄 숨김 + 개별 숨김)
     const syncMasterHideFlag = () => {
       const pd = state.planData;
-      const allOn = Boolean(pd.hideFormatCol && pd.hideModelCol && pd.hidePriceCol && pd.hideBaseCol && pd.hideMinMaxCols);
+      const allOn = Boolean(pd.hideFormatCol && pd.hideModelCol && pd.hidePriceCol && pd.hideBaseCol && pd.hideMinMaxCols && pd.hideAvgOutCol && pd.hideCumIoCols && pd.hideMinMaxOutCols);
       pd.hideSpecCols = allOn;
     };
 
@@ -16389,6 +16496,9 @@
       state.planData.hidePriceCol = checked;
       state.planData.hideBaseCol = checked;
       state.planData.hideMinMaxCols = checked;
+      state.planData.hideAvgOutCol = checked;
+      state.planData.hideCumIoCols = checked;
+      state.planData.hideMinMaxOutCols = checked;
       saveLocalPlanData();
       scheduleUserPrefsSave();
       renderPlanModule();
@@ -16399,7 +16509,10 @@
       ['chk-plan-hide-model', 'hideModelCol'],
       ['chk-plan-hide-price', 'hidePriceCol'],
       ['chk-plan-hide-base', 'hideBaseCol'],
-      ['chk-plan-hide-minmax', 'hideMinMaxCols']
+      ['chk-plan-hide-minmax', 'hideMinMaxCols'],
+      ['chk-plan-hide-avgout', 'hideAvgOutCol'],
+      ['chk-plan-hide-cumio', 'hideCumIoCols'],
+      ['chk-plan-hide-minmaxout', 'hideMinMaxOutCols']
     ].forEach(([elId, prop]) => {
       document.getElementById(elId)?.addEventListener('change', (e) => {
         state.planData[prop] = e.target.checked;
@@ -16409,8 +16522,8 @@
         renderPlanModule();
       });
     });
-    document.getElementById('chk-plan-hide-actual')?.addEventListener('change', (e) => {
-      state.planData.hideActualCol = e.target.checked;
+    document.getElementById('chk-plan-hide-forecast')?.addEventListener('change', (e) => {
+      state.planData.hideForecastCol = e.target.checked;
       planGridState.anchor = null;
       planGridState.focus = null;
       saveLocalPlanData();
@@ -18759,16 +18872,35 @@
     };
   }
 
+  function syncDailyV2Snapshot(dateStr, data) {
+    if (!dateStr || !data) return;
+    if (!state._dailyV2BaseByDate) state._dailyV2BaseByDate = {};
+    const entryMap = new Map();
+    (Array.isArray(data.entries) ? data.entries : []).forEach(ent => {
+      if (ent && ent.id) {
+        try { entryMap.set(ent.id, JSON.stringify(ent)); } catch (e) { /* ignore */ }
+      }
+    });
+    const supportMap = {};
+    const sbl = (data.supportByLine && typeof data.supportByLine === 'object') ? data.supportByLine : {};
+    ['감지기반', '유도등반', '수신기반'].forEach(ln => {
+      try { supportMap[ln] = JSON.stringify(Array.isArray(sbl[ln]) ? sbl[ln] : []); } catch (e) { supportMap[ln] = '[]'; }
+    });
+    state._dailyV2BaseByDate[dateStr] = { entryMap, supportMap };
+  }
+
   function loadLocalDailyV2(dateStr) {
     if (!dateStr) return;
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.DAILY_V2_PREFIX + dateStr);
       if (raw) {
         state.dailyV2Data = normalizeDailyV2(JSON.parse(raw));
+        syncDailyV2Snapshot(dateStr, state.dailyV2Data);
         return;
       }
     } catch (e) { /* ignore */ }
     state.dailyV2Data = normalizeDailyV2(null);
+    syncDailyV2Snapshot(dateStr, state.dailyV2Data);
   }
 
   function saveLocalDailyV2() {
@@ -18790,6 +18922,7 @@
       const doc = await db.collection('pms_daily_v2').doc(dateStr).get();
       if (doc.exists) {
         state.dailyV2Data = normalizeDailyV2(doc.data());
+        syncDailyV2Snapshot(dateStr, state.dailyV2Data);
         saveLocalDailyV2();
         return;
       }
@@ -18798,6 +18931,7 @@
       const fbDoc = await db.collection('pms_metadata').doc(`daily_v2__${dateStr}`).get();
       if (fbDoc.exists) {
         state.dailyV2Data = normalizeDailyV2(fbDoc.data());
+        syncDailyV2Snapshot(dateStr, state.dailyV2Data);
         saveLocalDailyV2();
       }
     } catch (e) {
@@ -18805,58 +18939,183 @@
     }
   }
 
+  function mergeDailyV2EntryThreeWay(baseJson, localEnt, remoteEnt) {
+    if (!remoteEnt) return localEnt;
+    let baseEnt = null;
+    if (baseJson) {
+      try { baseEnt = JSON.parse(baseJson); } catch (e) { baseEnt = null; }
+    }
+    if (!baseEnt || !isPlainInspObj(baseEnt)) {
+      return {
+        ...remoteEnt,
+        ...localEnt,
+        workerHours: mergeInspNestedMapThreeWay({}, localEnt.workerHours, remoteEnt.workerHours, 1)
+      };
+    }
+
+    const merged = { ...remoteEnt };
+    const allKeys = new Set([...Object.keys(baseEnt), ...Object.keys(localEnt || {})]);
+    allKeys.forEach(k => {
+      if (k === 'workerHours') {
+        merged.workerHours = mergeInspNestedMapThreeWay(baseEnt.workerHours, localEnt.workerHours, remoteEnt.workerHours, 1);
+        return;
+      }
+      const hasL = Object.prototype.hasOwnProperty.call(localEnt, k);
+      const hasB = Object.prototype.hasOwnProperty.call(baseEnt, k);
+      const lVal = localEnt[k];
+      const bVal = baseEnt[k];
+      let lJson = '';
+      let bJson = '';
+      try { lJson = hasL ? JSON.stringify(lVal) : '__UNDEF__'; } catch (e) { lJson = String(lVal); }
+      try { bJson = hasB ? JSON.stringify(bVal) : '__UNDEF__'; } catch (e) { bJson = String(bVal); }
+      if (lJson !== bJson) {
+        if (hasL) merged[k] = lVal;
+        else delete merged[k];
+      }
+    });
+    return merged;
+  }
+
+  function mergeDailyV2SupportArrThreeWay(baseJson, localArr, remoteArr) {
+    const lArr = Array.isArray(localArr) ? localArr : [];
+    const rArr = Array.isArray(remoteArr) ? remoteArr : [];
+    let bArr = [];
+    if (baseJson) {
+      try { const p = JSON.parse(baseJson); if (Array.isArray(p)) bArr = p; } catch (e) { bArr = []; }
+    }
+    let lJson = '[]';
+    try { lJson = JSON.stringify(lArr); } catch (e) { /* ignore */ }
+    if (lJson === (baseJson || '[]')) return rArr;
+
+    const allHaveId = [...bArr, ...lArr, ...rArr].every(x => x && x.id);
+    if (!allHaveId) return lArr;
+
+    const bMap = new Map(bArr.map(x => [x.id, JSON.stringify(x)]));
+    const lMap = new Map(lArr.map(x => [x.id, x]));
+    const result = [];
+    const seen = new Set();
+
+    rArr.forEach(rItem => {
+      seen.add(rItem.id);
+      if (lMap.has(rItem.id)) {
+        const lItem = lMap.get(rItem.id);
+        let lj = '';
+        try { lj = JSON.stringify(lItem); } catch (e) { /* ignore */ }
+        result.push((bMap.has(rItem.id) && lj === bMap.get(rItem.id)) ? rItem : lItem);
+      } else if (!bMap.has(rItem.id)) {
+        result.push(rItem);
+      }
+    });
+    lArr.forEach(lItem => {
+      if (!seen.has(lItem.id)) {
+        seen.add(lItem.id);
+        result.push(lItem);
+      }
+    });
+    return result;
+  }
+
+  function mergeDailyV2DataThreeWay(baseSnap, localData, remoteRaw) {
+    const localNorm = normalizeDailyV2(localData);
+    if (!remoteRaw) return localNorm;
+    const remoteNorm = normalizeDailyV2(remoteRaw);
+    const baseEntryMap = (baseSnap && baseSnap.entryMap) ? baseSnap.entryMap : new Map();
+    const baseSupportMap = (baseSnap && baseSnap.supportMap) ? baseSnap.supportMap : {};
+
+    const mergedSupportByLine = {};
+    ['감지기반', '유도등반', '수신기반'].forEach(ln => {
+      mergedSupportByLine[ln] = mergeDailyV2SupportArrThreeWay(
+        baseSupportMap[ln] || '[]',
+        localNorm.supportByLine[ln],
+        remoteNorm.supportByLine[ln]
+      );
+    });
+
+    const localEntryMap = new Map();
+    localNorm.entries.forEach(ent => { if (ent && ent.id) localEntryMap.set(ent.id, ent); });
+
+    const mergedEntries = [];
+    const seenIds = new Set();
+
+    remoteNorm.entries.forEach(rEnt => {
+      if (!rEnt || !rEnt.id) return;
+      seenIds.add(rEnt.id);
+      if (localEntryMap.has(rEnt.id)) {
+        const lEnt = localEntryMap.get(rEnt.id);
+        let lJson = '';
+        try { lJson = JSON.stringify(lEnt); } catch (e) { /* ignore */ }
+        const bJson = baseEntryMap.get(rEnt.id);
+        if (baseEntryMap.has(rEnt.id) && lJson === bJson) {
+          mergedEntries.push(rEnt);
+        } else {
+          mergedEntries.push(mergeDailyV2EntryThreeWay(bJson, lEnt, rEnt));
+        }
+      } else if (!baseEntryMap.has(rEnt.id)) {
+        mergedEntries.push(rEnt);
+      }
+    });
+
+    localNorm.entries.forEach(lEnt => {
+      if (lEnt && lEnt.id && !seenIds.has(lEnt.id)) {
+        seenIds.add(lEnt.id);
+        mergedEntries.push(lEnt);
+      }
+    });
+
+    return { supportByLine: mergedSupportByLine, entries: mergedEntries };
+  }
+
   async function saveDailyV2ToDb() {
     if (isGuestReadOnly(true)) return;
     const dateStr = state.productionDate;
     if (!dateStr) return;
-    const activeLine = state.prodLineFilter || 'ALL';
-    let mergedLineName = '';
-
-    if (isFirestoreActive && db && activeLine !== 'ALL') {
-      const remoteRaw = await fetchDocDataWithFallback('pms_daily_v2', dateStr, `daily_v2__${dateStr}`);
-      if (remoteRaw) {
-        const remoteData = normalizeDailyV2(remoteRaw);
-        const mergedSupportByLine = {
-          ...remoteData.supportByLine,
-          [activeLine]: Array.isArray(state.dailyV2Data?.supportByLine?.[activeLine])
-            ? state.dailyV2Data.supportByLine[activeLine]
-            : []
-        };
-        const remoteOtherEntries = (remoteData.entries || []).filter(ent => (ent.line || '감지기반').trim() !== activeLine);
-        const localLineEntries = (state.dailyV2Data?.entries || []).filter(ent => (ent.line || '감지기반').trim() === activeLine);
-        state.dailyV2Data = {
-          supportByLine: mergedSupportByLine,
-          entries: [...remoteOtherEntries, ...localLineEntries]
-        };
-        mergedLineName = activeLine;
-      }
-    }
-
-    saveLocalDailyV2();
+    const baseSnap = (state._dailyV2BaseByDate && state._dailyV2BaseByDate[dateStr]) || null;
+    const localSnapshot = normalizeDailyV2(state.dailyV2Data);
+    let finalData = localSnapshot;
     let dbSaved = false;
+
     if (isFirestoreActive && db) {
-      const payload = {
-        date: dateStr,
-        supportByLine: state.dailyV2Data.supportByLine || {},
-        entries: state.dailyV2Data.entries || [],
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      };
+      const docRef = db.collection('pms_daily_v2').doc(dateStr);
       try {
-        await db.collection('pms_daily_v2').doc(dateStr).set(payload);
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const remoteRaw = snap.exists ? snap.data() : null;
+          finalData = mergeDailyV2DataThreeWay(baseSnap, localSnapshot, remoteRaw);
+          tx.set(docRef, {
+            date: dateStr,
+            supportByLine: finalData.supportByLine || {},
+            entries: finalData.entries || [],
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        });
         dbSaved = true;
       } catch (err) {
+        const fbRef = db.collection('pms_metadata').doc(`daily_v2__${dateStr}`);
         try {
-          await db.collection('pms_metadata').doc(`daily_v2__${dateStr}`).set(payload);
+          await db.runTransaction(async (tx) => {
+            const snap = await tx.get(fbRef);
+            const remoteRaw = snap.exists ? snap.data() : null;
+            finalData = mergeDailyV2DataThreeWay(baseSnap, localSnapshot, remoteRaw);
+            tx.set(fbRef, {
+              date: dateStr,
+              supportByLine: finalData.supportByLine || {},
+              entries: finalData.entries || [],
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+          });
           dbSaved = true;
         } catch (fbErr) {
           console.warn('생산일보 DB 저장 실패:', fbErr);
         }
       }
     }
+
+    state.dailyV2Data = finalData;
+    syncDailyV2Snapshot(dateStr, finalData);
+    saveLocalDailyV2();
     markAsDirty(false);
-    const mergeLabel = mergedLineName ? ` (${mergedLineName} 병합)` : '';
-    showToast(dbSaved ? `${dateStr} 생산일보가 DB에 저장되었습니다.${mergeLabel}` : `${dateStr} 생산일보가 로컬에 저장되었습니다.`);
-    if (mergedLineName && typeof renderProductionTable === 'function') {
+    showToast(dbSaved ? `${dateStr} 생산일보가 DB에 저장되었습니다.` : `${dateStr} 생산일보가 로컬에 저장되었습니다.`);
+    if (typeof renderProductionTable === 'function') {
       renderProductionTable();
     }
   }
@@ -25941,17 +26200,22 @@
   }
 
   function getPlanWeekLabelForSunday(sundayStr) {
-    // 생산계획(generateYearWeeks)과 동일하게 해당 주 금요일 기준으로 W1~W53 계산
+    // 생산계획(generateYearWeeks)과 동일하게 해당 주 월요일/금요일 기준으로 W1~W53 계산
+    const monStr = addDaysStr(sundayStr, 1);
     const friStr = addDaysStr(sundayStr, 5);
+    const monDate = new Date(monStr + 'T00:00:00');
     const friDate = new Date(friStr + 'T00:00:00');
-    const y = friDate.getFullYear();
-    const weeks = generateYearWeeks(String(y));
-    for (let i = 0; i < weeks.length; i++) {
-      const wDates = getPlanWeekFridayDates(String(y), weeks[i].id);
-      if (wDates.rawFridayStr === friStr) {
-        return weeks[i].id;
+    const candidateYears = Array.from(new Set([monDate.getFullYear(), friDate.getFullYear()]));
+    for (const cy of candidateYears) {
+      const weeks = generateYearWeeks(String(cy));
+      for (let i = 0; i < weeks.length; i++) {
+        const wDates = getPlanWeekFridayDates(String(cy), weeks[i].id);
+        if (wDates.rawFridayStr === friStr) {
+          return weeks[i].id;
+        }
       }
     }
+    const y = monDate.getFullYear();
     return `W${Math.max(1, Math.ceil((friDate - new Date(y, 0, 1)) / (7 * 86400000)))}`;
   }
 
@@ -25974,16 +26238,52 @@
     return 0;
   }
 
-  function getCalSchedMaxPreview(weekCount, isWeekRange = false) {
+  function getCalSchedAvailableChipsHeight(weekCount) {
     const calBody = document.getElementById('att-cal-body');
     const bodyH = (calBody && calBody.clientHeight > 100)
       ? calBody.clientHeight
       : Math.max(420, window.innerHeight - 230);
     const rowH = bodyH / Math.max(weekCount || 2, 2);
-    const availableForChips = rowH - 28;
-    const chipH = isWeekRange ? 26 : 19;
+    return Math.max(40, rowH - 32);
+  }
+
+  function getCalSchedMaxPreview(weekCount, isWeekRange = false, hasSiteSub = false) {
+    const availableForChips = getCalSchedAvailableChipsHeight(weekCount);
+    const chipH = hasSiteSub ? (isWeekRange ? 41 : 34) : (isWeekRange ? 26 : 20);
     const maxCap = isWeekRange ? 20 : 8;
-    return Math.max(2, Math.min(maxCap, Math.floor(availableForChips / chipH)));
+    return Math.max(1, Math.min(maxCap, Math.floor(availableForChips / chipH)));
+  }
+
+  function calcCalSchedDayLimit(items, weekCount, isWeekRange, showSiteLine) {
+    if (!Array.isArray(items) || items.length === 0) return 0;
+    const availH = getCalSchedAvailableChipsHeight(weekCount);
+    const maxCap = isWeekRange ? 20 : 8;
+    const baseChipH = isWeekRange ? 26 : 20;
+    const siteChipH = isWeekRange ? 41 : 34;
+    const moreHintH = 20;
+
+    let totalH = 0;
+    let fitAll = true;
+    for (let i = 0; i < items.length; i++) {
+      const hasSite = showSiteLine && Boolean(String(items[i].site || '').trim());
+      totalH += hasSite ? siteChipH : baseChipH;
+      if (i + 1 > maxCap || totalH > availH) {
+        fitAll = false;
+        break;
+      }
+    }
+    if (fitAll) return items.length;
+
+    let usedH = moreHintH;
+    let count = 0;
+    for (let i = 0; i < items.length && count < maxCap; i++) {
+      const hasSite = showSiteLine && Boolean(String(items[i].site || '').trim());
+      const h = hasSite ? siteChipH : baseChipH;
+      if (count > 0 && usedH + h > availH) break;
+      usedH += h;
+      count++;
+    }
+    return Math.max(1, count);
   }
 
   function normalizeCalSchedStatus(rawStatus) {
@@ -26629,23 +26929,36 @@
 
     const dateMap = collectScheduleCalendarData();
 
-    const firstOfMonth = new Date(yearNum, monthNum - 1, 1);
-    const lastOfMonth = new Date(yearNum, monthNum, 0);
-    const startSunday = new Date(firstOfMonth);
-    startSunday.setDate(firstOfMonth.getDate() - firstOfMonth.getDay());
-    const endSaturday = new Date(lastOfMonth);
-    endSaturday.setDate(lastOfMonth.getDate() + (6 - lastOfMonth.getDay()));
+    // 생산계획(generateYearWeeks)의 월별 주차 구분과 동일하게 캘린더 주차 범위 산출
+    const planMonthWeeks = generateYearWeeks(String(yearNum)).filter(w => w.month === monthNum);
+    let startSunday;
+    let endSaturday;
+    if (planMonthWeeks.length > 0) {
+      const w1Mon = getIsoWeek1Monday(yearNum);
+      const firstWNum = Number(planMonthWeeks[0].weekNum || 1);
+      const lastWNum = Number(planMonthWeeks[planMonthWeeks.length - 1].weekNum || firstWNum);
+      startSunday = new Date(w1Mon.getFullYear(), w1Mon.getMonth(), w1Mon.getDate() + (firstWNum - 1) * 7 - 1);
+      endSaturday = new Date(w1Mon.getFullYear(), w1Mon.getMonth(), w1Mon.getDate() + (lastWNum - 1) * 7 + 5);
+    } else {
+      const firstOfMonth = new Date(yearNum, monthNum - 1, 1);
+      const lastOfMonth = new Date(yearNum, monthNum, 0);
+      startSunday = new Date(firstOfMonth);
+      startSunday.setDate(firstOfMonth.getDate() - firstOfMonth.getDay());
+      endSaturday = new Date(lastOfMonth);
+      endSaturday.setDate(lastOfMonth.getDate() + (6 - lastOfMonth.getDay()));
+    }
 
     const todayStr = getTodayDateString();
     const statusFilter = state.calSchedStatusFilter || 'ALL';
     const expandedIdx = state.calSchedExpandedWeekIdx;
-    const totalWeeks = Math.max(5, Math.round((endSaturday - startSunday) / (7 * 86400000)) + 1);
+    const totalWeeks = Math.max(4, Math.round((endSaturday - startSunday) / (7 * 86400000)) + 1);
     const isWeekRange = state.calRangeMode === 'week';
     const splitAt = totalWeeks <= 5 ? 2 : 3;
     const visibleWeekCount = isWeekRange
       ? (state.calWeekHalf === 1 ? (totalWeeks - splitAt) : splitAt)
       : totalWeeks;
-    const maxPreview = getCalSchedMaxPreview(visibleWeekCount, isWeekRange);
+    const showSiteInCal = lineFilter === '수신기반';
+    const maxPreview = getCalSchedMaxPreview(visibleWeekCount, isWeekRange, showSiteInCal);
 
     document.querySelectorAll('#att-cal-range-group .plan-seg-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.range === (isWeekRange ? 'week' : 'month'));
@@ -26667,8 +26980,9 @@
         const ds = formatDateYMD(cursor);
         const rawItems = dateMap.get(ds) || [];
         const filteredItems = rawItems.filter(it => lineFilter === 'ALL' || it.lineName === lineFilter);
-        if (filteredItems.length > maxPreview) {
-          maxOverflow = Math.max(maxOverflow, filteredItems.length - Math.max(1, maxPreview - 1));
+        const dayLimit = calcCalSchedDayLimit(filteredItems, visibleWeekCount, isWeekRange, showSiteInCal);
+        if (filteredItems.length > dayLimit) {
+          maxOverflow = Math.max(maxOverflow, filteredItems.length - dayLimit);
         }
 
         filteredItems.forEach(it => {
@@ -26766,7 +27080,7 @@
             tagHtml = `<span class="att-day-tag tag-closed" title="${status.closedReason}">휴무: ${status.closedReason}</span>`;
           }
 
-          const dayLimit = day.items.length <= maxPreview ? maxPreview : Math.max(1, maxPreview - 1);
+          const dayLimit = calcCalSchedDayLimit(day.items, visibleWeekCount, isWeekRange, showSiteInCal);
           const visibleItems = isExpanded ? day.items : day.items.slice(0, dayLimit);
           const hiddenCount = isExpanded ? 0 : Math.max(0, day.items.length - dayLimit);
 
@@ -26792,8 +27106,26 @@
             const lotBadgeHtml = it.lotNo
               ? `<span class="cal-sched-chip-lot">[${escapeHtmlPlan(it.lotNo)}]</span>`
               : '';
+            const safeSiteAttr = escapeHtmlPlan(it.site || '');
+            const safeLineAttr = escapeHtmlPlan(it.lineName || '');
+            const showSiteSub = lineFilter === '수신기반' && Boolean(String(it.site || '').trim());
+            if (showSiteSub) {
+              return `
+                <div class="cal-sched-chip ${lineCls} has-site-sub ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" data-line="${safeLineAttr}" data-site="${safeSiteAttr}" data-tooltip="${tooltip}">
+                  <div class="cal-sched-chip-body">
+                    <div class="cal-sched-chip-top">
+                      ${lotBadgeHtml}
+                      <span class="cal-sched-chip-name">${it.name}</span>
+                      <span class="cal-sched-chip-qty">${qtyText}</span>
+                      <span class="cal-status-dot ${stMeta.dotCls}" title="${stMeta.label}"></span>
+                    </div>
+                    <div class="cal-sched-chip-site" title="${safeSiteAttr}">${safeSiteAttr}</div>
+                  </div>
+                </div>
+              `;
+            }
             return `
-              <div class="cal-sched-chip ${lineCls} ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" data-tooltip="${tooltip}">
+              <div class="cal-sched-chip ${lineCls} ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" data-line="${safeLineAttr}" data-site="${safeSiteAttr}" data-tooltip="${tooltip}">
                 ${lotBadgeHtml}
                 <span class="cal-sched-chip-name">${it.name}</span>
                 <span class="cal-sched-chip-qty">${qtyText}</span>
@@ -29149,12 +29481,25 @@
     state.receiverPlanRows = [];
   }
 
+  let _rpLocalSaveTimer = null;
   function saveLocalReceiverPlanData() {
+    if (_rpLocalSaveTimer) {
+      clearTimeout(_rpLocalSaveTimer);
+      _rpLocalSaveTimer = null;
+    }
     try {
       localStorage.setItem(STORAGE_KEYS.RECEIVER_PLAN, JSON.stringify(state.receiverPlanRows || []));
     } catch (e) {
       console.warn('수신기계획 로컬 저장 실패:', e);
     }
+  }
+
+  function scheduleSaveLocalReceiverPlanData(delayMs = 350) {
+    if (_rpLocalSaveTimer) clearTimeout(_rpLocalSaveTimer);
+    _rpLocalSaveTimer = setTimeout(() => {
+      _rpLocalSaveTimer = null;
+      saveLocalReceiverPlanData();
+    }, delayMs);
   }
 
   async function loadReceiverPlanDataFromDb() {
@@ -30481,6 +30826,31 @@
       return true;
     }
 
+    const RP_CASCADE_FIELDS = new Set(['code', 'weekDate', 'serialFrom']);
+
+    function updateRpSingleCellDom(r, c, row, col) {
+      const td = tbody ? tbody.querySelector(`td[data-r="${r}"][data-c="${c}"]`) : null;
+      if (!td) return false;
+      const val = String(row[col.field] ?? '');
+      td.classList.remove('plan-cell-editing');
+      td.textContent = val;
+      if (col.key === 'dueDate' || col.key === 'receiptDate') {
+        const isErr = !!(row.receiptDate && row.dueDate && row.dueDate < row.receiptDate);
+        const dueColIdx = rpGridState.columns.findIndex(x => x.key === 'dueDate');
+        const dueTd = (col.key === 'dueDate')
+          ? td
+          : (dueColIdx >= 0 && tbody ? tbody.querySelector(`td[data-r="${r}"][data-c="${dueColIdx}"]`) : null);
+        if (dueTd) {
+          dueTd.classList.toggle('is-date-error', isErr);
+          dueTd.title = isErr ? '접수일보다 납기일자가 빠릅니다' : String(row.dueDate || '');
+        }
+      } else if (col.key !== 'reqNo') {
+        if (val) td.title = val;
+        else td.removeAttribute('title');
+      }
+      return true;
+    }
+
     function commitRpCellEdit(save) {
       const ed = rpGridState.editing;
       if (!ed) return;
@@ -30495,15 +30865,16 @@
         return;
       }
 
+      let changed = false;
       if (save) {
         const newVal = ed.inputEl.value;
         const origNorm = String(ed.originalVal ?? '');
         const newNorm = col.isDate ? parseShortDateInput(String(newVal ?? '').trim()) : String(newVal ?? '').trim();
         if (newNorm !== origNorm) {
           pushRpUndoSnapshot();
-          const changed = applyRpCellValue(row, col, newVal);
+          changed = applyRpCellValue(row, col, newVal);
           if (changed) {
-            saveLocalReceiverPlanData();
+            scheduleSaveLocalReceiverPlanData(350);
             markAsDirty(true);
           } else {
             state.rpUndoStack.pop();
@@ -30513,7 +30884,11 @@
         }
       }
 
-      renderReceiverPlanModule();
+      if (changed && RP_CASCADE_FIELDS.has(col.field)) {
+        renderReceiverPlanModule();
+      } else if (!updateRpSingleCellDom(ed.r, ed.c, row, col)) {
+        renderReceiverPlanModule();
+      }
     }
 
     let rpImeProxy = scrollWrap ? scrollWrap.querySelector('#rp-ime-proxy') : null;
@@ -30700,9 +31075,16 @@
         }
       }
       if (changed) {
-        saveLocalReceiverPlanData();
+        scheduleSaveLocalReceiverPlanData(350);
         markAsDirty(true);
-        renderReceiverPlanModule();
+        const isSingleCell = range.r1 === range.r2 && range.c1 === range.c2;
+        const singleCol = isSingleCell ? rpGridState.columns[range.c1] : null;
+        const singleRow = isSingleCell ? rpGridState.rows[range.r1] : null;
+        if (singleCol && singleRow && !RP_CASCADE_FIELDS.has(singleCol.field) && updateRpSingleCellDom(range.r1, range.c1, singleRow, singleCol)) {
+          applyRpSelectionClasses();
+        } else {
+          renderReceiverPlanModule();
+        }
       } else {
         state.rpUndoStack.pop();
         const undoBtn = document.getElementById('btn-rp-undo');
@@ -30811,9 +31193,16 @@
       }
 
       if (changed) {
-        saveLocalReceiverPlanData();
+        scheduleSaveLocalReceiverPlanData(350);
         markAsDirty(true);
-        renderReceiverPlanModule();
+        const isSingleCell = range.r1 === range.r2 && range.c1 === range.c2;
+        const singleCol = isSingleCell ? rpGridState.columns[range.c1] : null;
+        const singleRow = isSingleCell ? rpGridState.rows[range.r1] : null;
+        if (singleCol && singleRow && !RP_CASCADE_FIELDS.has(singleCol.field) && updateRpSingleCellDom(range.r1, range.c1, singleRow, singleCol)) {
+          applyRpSelectionClasses();
+        } else {
+          renderReceiverPlanModule();
+        }
       } else {
         state.rpUndoStack.pop();
         const undoBtn = document.getElementById('btn-rp-undo');
