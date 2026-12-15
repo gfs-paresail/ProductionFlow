@@ -12879,13 +12879,15 @@
       const fri = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 4);
 
       const tStr = `${tue.getMonth() + 1}/${tue.getDate()} (${dayNames[tue.getDay()]})`;
-      const fStr = `${fri.getMonth() + 1}/${fri.getDate()} (${dayNames[fri.getDay()]})`;
+      const fStr = `${fri.getFullYear()}-${String(fri.getMonth() + 1).padStart(2, '0')}-${String(fri.getDate()).padStart(2, '0')}`;
+      const fDisp = `${fri.getMonth() + 1}/${fri.getDate()} (${dayNames[fri.getDay()]})`;
       const m = thu.getMonth() + 1;
       weeks.push({
         id: `W${w + 1}`,
         weekNum: w + 1,
         month: m,
-        label: `[W${w + 1}] ${tStr}, ${fStr}`
+        endDate: fStr,
+        label: `[W${w + 1}] ${tStr}, ${fDisp}`
       });
     }
     return weeks;
@@ -13997,8 +13999,34 @@
     return state.planStockBasis === 'actual' ? 'actual' : 'forecast';
   }
 
-  function resolvePlanOutVal(forecast, actual, basis = getPlanStockBasis()) {
+  function getLocalTodayYmd() {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function getPlanWeekCutoffDateStr(yearStr, weekObj) {
+    if (weekObj && /^\d{4}-\d{2}-\d{2}$/.test(String(weekObj.endDate || ''))) {
+      return String(weekObj.endDate);
+    }
+    const y = Number(yearStr) || 2026;
+    const wNum = Number(weekObj?.weekNum || String(weekObj?.id || '').replace(/\D+/g, '')) || 0;
+    if (!wNum) return '';
+    const w1Mon = getIsoWeek1Monday(y);
+    const fri = new Date(w1Mon.getFullYear(), w1Mon.getMonth(), w1Mon.getDate() + (wNum - 1) * 7 + 4);
+    const yyyy = fri.getFullYear();
+    const mm = String(fri.getMonth() + 1).padStart(2, '0');
+    const dd = String(fri.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function resolvePlanOutVal(forecast, actual, basis = getPlanStockBasis(), weekCutoffYmd = '', todayYmd = getLocalTodayYmd()) {
     if (basis === 'actual') {
+      if (weekCutoffYmd) {
+        return todayYmd > weekCutoffYmd ? parsePlanNum(actual) : parsePlanNum(forecast);
+      }
       return String(actual ?? '').trim() !== '' ? parsePlanNum(actual) : parsePlanNum(forecast);
     }
     return parsePlanNum(forecast);
@@ -14010,6 +14038,7 @@
     visitedYears.add(yr);
 
     const basis = getPlanStockBasis();
+    const todayYmd = getLocalTodayYmd();
     const prevYear = String(Number(yr) - 1);
     const prevYearRows = pd.rowsByYear && pd.rowsByYear[prevYear];
     if (prevYearRows && typeof prevYearRows === 'object' && Object.keys(prevYearRows).length > 0) {
@@ -14019,7 +14048,8 @@
       const prevWeeks = generateYearWeeks(prevYear);
       prevWeeks.forEach(w => {
         const wSaved = (prevSaved.weeks && prevSaved.weeks[w.id]) || {};
-        const outVal = resolvePlanOutVal(wSaved.forecast, wSaved.actual, basis);
+        const cutoffYmd = getPlanWeekCutoffDateStr(prevYear, w);
+        const outVal = resolvePlanOutVal(wSaved.forecast, wSaved.actual, basis, cutoffYmd, todayYmd);
         prevStock = prevStock + parsePlanNum(wSaved.prod) - outVal;
       });
       return String(prevStock);
@@ -14085,7 +14115,8 @@
             diff = String(parsePlanNum(prod) - parsePlanNum(compare));
           }
 
-          const outVal = resolvePlanOutVal(forecast, actual);
+          const cutoffYmd = getPlanWeekCutoffDateStr(pd.year, w);
+          const outVal = resolvePlanOutVal(forecast, actual, getPlanStockBasis(), cutoffYmd);
           const stock = prevStock + parsePlanNum(prod) - outVal;
           prevStock = stock;
 
@@ -34621,7 +34652,8 @@
   }
 
   function base64ToUint8Array(dataUrlOrB64) {
-    const b64 = String(dataUrlOrB64 || '').includes(',') ? String(dataUrlOrB64).split(',')[1] : String(dataUrlOrB64 || '');
+    const raw = String(dataUrlOrB64 || '').trim();
+    const b64 = (raw.includes(',') ? raw.split(',')[1] : raw).replace(/\s+/g, '');
     const bin = atob(b64);
     const len = bin.length;
     const bytes = new Uint8Array(len);
@@ -34759,7 +34791,7 @@
     }, 50);
   }
 
-  async function exportProcessInspectionReport(certRowId) {
+  async function runProcessInspectionReportExport(certRowId) {
     const cRow = (state.certSavedRows || []).find(r => r.id === certRowId);
     if (!cRow) return;
     const itemState = typeof getInspItemState === 'function' ? getInspItemState(cRow) : {};
@@ -34767,6 +34799,234 @@
       ? Math.max(0, parseSafeInt(itemState.defectQty))
       : Math.max(0, parseSafeInt(state.reportPrintedMap?.[cRow.id]?.defectQty));
     await printProcessInspectionReportPdf(certRowId, defectQty);
+  }
+
+  let activePrintChoiceCertRowId = null;
+  let activeProductTagContext = null;
+
+  function openInspPrintChoiceModal(certRowId) {
+    const cRow = (state.certSavedRows || []).find(r => r.id === certRowId);
+    if (!cRow) return;
+    activePrintChoiceCertRowId = certRowId;
+    const code = String(cRow.code || '').trim();
+    const mItem = (state.certMasterItems || []).find(it => String(it.code || '').trim().toUpperCase() === code.toUpperCase());
+    const itemName = String(mItem?.name || cRow.name || getDisplayItemName(mItem) || '-').trim();
+    const lotNo = String(cRow.lotNo || '-').trim();
+    const lotQty = Math.max(0, parseSafeInt(cRow.qty));
+    const qpp = (window.LogisticsModule && typeof window.LogisticsModule.getQtyPerPallet === 'function')
+      ? window.LogisticsModule.getQtyPerPallet(code)
+      : 0;
+    const palletInfo = qpp > 0 ? ` · 1파렛트 기준: ${qpp.toLocaleString()}개` : ' · 1파렛트 기준 미설정';
+
+    const infoEl = document.getElementById('insp-print-choice-info');
+    if (infoEl) {
+      infoEl.innerHTML = `<b>${escapeHtmlPlan(itemName)}</b> (${escapeHtmlPlan(code)})<br>LOT NO: <code>${escapeHtmlPlan(lotNo)}</code> · 로트수량: <b>${lotQty.toLocaleString()}개</b>${escapeHtmlPlan(palletInfo)}`;
+    }
+    const modal = document.getElementById('modal-insp-print-choice');
+    if (modal) modal.style.display = 'flex';
+  }
+
+  function closeInspPrintChoiceModal() {
+    const modal = document.getElementById('modal-insp-print-choice');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function splitLotQtyByPallet(totalQty, qtyPerPallet) {
+    const total = Math.max(0, parseSafeInt(totalQty));
+    const perPallet = Math.max(0, parseSafeInt(qtyPerPallet));
+    if (total <= 0) return [0];
+    if (perPallet <= 0 || total <= perPallet) return [total];
+    const chunks = [];
+    let rem = total;
+    while (rem > 0 && chunks.length < 200) {
+      const take = Math.min(rem, perPallet);
+      chunks.push(take);
+      rem -= take;
+    }
+    if (rem > 0 && chunks.length > 0) {
+      chunks[chunks.length - 1] += rem;
+    }
+    return chunks;
+  }
+
+  function createProductTagQrDataUrl(text) {
+    if (typeof window.qrcode !== 'function') return '';
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(String(text || ''));
+      qr.make();
+      return qr.createDataURL(6, 1);
+    } catch (err) {
+      console.warn('제품식별표 QR 생성 실패:', err);
+      return '';
+    }
+  }
+
+  function buildProductTagSheetHtml(tagData) {
+    const esc = escapeHtmlPlan;
+    const qrImgHtml = tagData.qrDataUrl
+      ? `<img src="${tagData.qrDataUrl}" alt="QR">`
+      : `<span style="font-size:12px; font-weight:700;">QR</span>`;
+    return `
+      <div class="ptag-sheet">
+        <div class="ptag-title">제 품 식 별 표</div>
+        <table class="ptag-table">
+          <colgroup>
+            <col style="width:26%;">
+            <col style="width:56%;">
+            <col style="width:18%;">
+          </colgroup>
+          <tbody>
+            <tr>
+              <th>품 명</th>
+              <td class="ptag-val ptag-val-name" colspan="2">${esc(tagData.itemName)}</td>
+            </tr>
+            <tr>
+              <th>규 격</th>
+              <td class="ptag-val ptag-val-spec" colspan="2">${esc(tagData.modelName)}</td>
+            </tr>
+            <tr>
+              <th>코 드</th>
+              <td class="ptag-val" colspan="2">${esc(tagData.code)}</td>
+            </tr>
+            <tr>
+              <th>수 량</th>
+              <td class="ptag-val" colspan="2">${tagData.qty.toLocaleString()}</td>
+            </tr>
+            <tr>
+              <th class="ptag-lbl-lot">LOT NO.</th>
+              <td class="ptag-val">${esc(tagData.lotNo)}</td>
+              <td class="ptag-qr-cell">
+                <div class="ptag-qr-box" title="${esc(tagData.qrText)}">${qrImgHtml}</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="ptag-footer">
+          <span>QP-0813-F02(Rev.0)</span>
+          <span>GUMSUNG FIRE SECURITY</span>
+          <span>A3(297 x 420㎜)</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderProductTagPreviewList() {
+    if (!activeProductTagContext) return;
+    const listEl = document.getElementById('ptag-preview-list');
+    const summaryEl = document.getElementById('ptag-split-summary');
+    const qtyInput = document.getElementById('ptag-pallet-qty-input');
+    if (!listEl) return;
+
+    const perPallet = qtyInput ? Math.max(0, parseSafeInt(qtyInput.value)) : activeProductTagContext.qtyPerPallet;
+    const chunks = splitLotQtyByPallet(activeProductTagContext.lotQty, perPallet);
+    const sheets = chunks.map((qty, idx) => {
+      const qrText = `${activeProductTagContext.code}/${activeProductTagContext.lotNo}/${qty}`;
+      const qrDataUrl = createProductTagQrDataUrl(qrText);
+      return {
+        index: idx,
+        totalPages: chunks.length,
+        itemName: activeProductTagContext.itemName,
+        modelName: activeProductTagContext.modelName,
+        code: activeProductTagContext.code,
+        lotNo: activeProductTagContext.lotNo,
+        qty,
+        qrText,
+        qrDataUrl
+      };
+    });
+    activeProductTagContext.sheets = sheets;
+
+    if (summaryEl) {
+      const countsText = chunks.map(q => q.toLocaleString()).join(' / ');
+      summaryEl.textContent = `로트 ${activeProductTagContext.lotQty.toLocaleString()}개 → ${sheets.length}장 (${countsText})`;
+    }
+
+    listEl.innerHTML = sheets.map((s, idx) => `
+      <div class="ptag-card-wrap">
+        <div class="ptag-card-bar">
+          <div>
+            <span class="ptag-card-badge">${idx + 1} / ${s.totalPages} · 수량 ${s.qty.toLocaleString()}개</span>
+            <span class="ptag-card-qr-text" style="margin-left:10px;">QR: ${escapeHtmlPlan(s.qrText)}</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline ptag-single-print-btn" data-ptag-idx="${idx}">이 장만 인쇄</button>
+        </div>
+        ${buildProductTagSheetHtml(s)}
+      </div>
+    `).join('');
+  }
+
+  function printProductTagSheets(sheetIndices) {
+    if (!activeProductTagContext || !Array.isArray(activeProductTagContext.sheets)) return;
+    const targets = sheetIndices
+      .map(i => activeProductTagContext.sheets[i])
+      .filter(Boolean);
+    if (targets.length === 0) return;
+
+    const printArea = document.getElementById('product-tag-print-area');
+    if (!printArea) return;
+    printArea.innerHTML = targets.map(buildProductTagSheetHtml).join('');
+
+    let pageStyle = document.getElementById('product-tag-page-style');
+    if (!pageStyle) {
+      pageStyle = document.createElement('style');
+      pageStyle.id = 'product-tag-page-style';
+      pageStyle.textContent = '@page { size: A3 landscape; margin: 10mm; }';
+      document.head.appendChild(pageStyle);
+    }
+
+    document.body.classList.add('is-printing-product-tag');
+    const cleanup = () => {
+      document.body.classList.remove('is-printing-product-tag');
+      const st = document.getElementById('product-tag-page-style');
+      if (st) st.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    setTimeout(() => {
+      window.print();
+      setTimeout(cleanup, 1200);
+    }, 60);
+  }
+
+  function openProductTagModal(certRowId) {
+    const cRow = (state.certSavedRows || []).find(r => r.id === certRowId);
+    if (!cRow) return;
+    const code = String(cRow.code || '').trim();
+    const mItem = (state.certMasterItems || []).find(it => String(it.code || '').trim().toUpperCase() === code.toUpperCase());
+    const itemName = String(mItem?.name || cRow.name || getDisplayItemName(mItem) || '-').trim();
+    const modelName = String(mItem?.modelName || cRow.modelName || mItem?.spec || cRow.spec || '-').trim();
+    const lotNo = String(cRow.lotNo || '-').trim();
+    const lotQty = Math.max(0, parseSafeInt(cRow.qty));
+    const qpp = (window.LogisticsModule && typeof window.LogisticsModule.getQtyPerPallet === 'function')
+      ? window.LogisticsModule.getQtyPerPallet(code)
+      : 0;
+
+    activeProductTagContext = {
+      certRowId,
+      itemName,
+      modelName,
+      code,
+      lotNo,
+      lotQty,
+      qtyPerPallet: qpp,
+      sheets: []
+    };
+
+    const qtyInput = document.getElementById('ptag-pallet-qty-input');
+    if (qtyInput) qtyInput.value = qpp > 0 ? String(qpp) : '';
+    renderProductTagPreviewList();
+    const modal = document.getElementById('modal-product-tag-preview');
+    if (modal) modal.style.display = 'flex';
+  }
+
+  function closeProductTagModal() {
+    const modal = document.getElementById('modal-product-tag-preview');
+    if (modal) modal.style.display = 'none';
+  }
+
+  async function exportProcessInspectionReport(certRowId) {
+    openInspPrintChoiceModal(certRowId);
   }
 
   async function printProcessInspectionReportPdf(certRowId, defectQtyInput) {
@@ -35554,6 +35814,38 @@
       if (!btn || btn.disabled) return;
       const certRowId = btn.dataset.certRowId;
       if (certRowId) exportProcessInspectionReport(certRowId);
+    });
+
+    // 출력 선택 팝업(공정검사보고서 / 제품식별표) & 제품식별표 미리보기 이벤트
+    document.getElementById('btn-close-insp-print-choice')?.addEventListener('click', closeInspPrintChoiceModal);
+    document.getElementById('modal-insp-print-choice')?.addEventListener('click', (e) => {
+      if (e.target.id === 'modal-insp-print-choice') closeInspPrintChoiceModal();
+    });
+    document.getElementById('btn-choice-process-report')?.addEventListener('click', async () => {
+      const targetId = activePrintChoiceCertRowId;
+      closeInspPrintChoiceModal();
+      if (targetId) await runProcessInspectionReportExport(targetId);
+    });
+    document.getElementById('btn-choice-product-tag')?.addEventListener('click', () => {
+      const targetId = activePrintChoiceCertRowId;
+      closeInspPrintChoiceModal();
+      if (targetId) openProductTagModal(targetId);
+    });
+    document.getElementById('btn-close-product-tag')?.addEventListener('click', closeProductTagModal);
+    document.getElementById('btn-ptag-cancel')?.addEventListener('click', closeProductTagModal);
+    document.getElementById('modal-product-tag-preview')?.addEventListener('click', (e) => {
+      if (e.target.id === 'modal-product-tag-preview') closeProductTagModal();
+    });
+    document.getElementById('ptag-pallet-qty-input')?.addEventListener('input', renderProductTagPreviewList);
+    document.getElementById('btn-ptag-print-all')?.addEventListener('click', () => {
+      if (!activeProductTagContext || !activeProductTagContext.sheets) return;
+      printProductTagSheets(activeProductTagContext.sheets.map((_, idx) => idx));
+    });
+    document.getElementById('ptag-preview-list')?.addEventListener('click', (e) => {
+      const singleBtn = e.target.closest('.ptag-single-print-btn');
+      if (!singleBtn) return;
+      const idx = parseInt(singleBtn.dataset.ptagIdx, 10);
+      if (!Number.isNaN(idx)) printProductTagSheets([idx]);
     });
 
     document.querySelector('.settings-nav-btn[data-pane="settings-pane-reports"]')?.addEventListener('click', renderReportTemplatesPane);
@@ -37909,7 +38201,8 @@
         const actual = parsePlanNum(wCell.actual) * mul;
         const compare = parsePlanNum(wCell.compare) * mul;
         const diff = prod - compare;
-        const outVal = resolvePlanOutVal(wCell.forecast, wCell.actual) * mul;
+        const cutoffYmd = getPlanWeekCutoffDateStr(targetYear, w);
+        const outVal = resolvePlanOutVal(wCell.forecast, wCell.actual, getPlanStockBasis(), cutoffYmd) * mul;
         rollingStock = rollingStock + prod - outVal;
         if (minStock !== null && rollingStock < minStock) {
           hasRisk = true;
@@ -39956,15 +40249,6 @@
       btn.textContent = '양식업로드';
       btn.title = '합격표시관리대장 원본 엑셀 양식(.xlsx)을 업로드하여 내려받기 서식으로 등록합니다';
     }
-  }
-
-  function base64ToUint8Array(base64) {
-    const binStr = atob(base64);
-    const bytes = new Uint8Array(binStr.length);
-    for (let i = 0; i < binStr.length; i++) {
-      bytes[i] = binStr.charCodeAt(i);
-    }
-    return bytes;
   }
 
   function arrayBufferToBase64(buf) {

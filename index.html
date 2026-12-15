@@ -5928,6 +5928,56 @@
     </div>
   </div>
 
+  <!-- 출력 선택 팝업 (공정검사보고서 / 제품식별표) -->
+  <div id="modal-insp-print-choice" class="modal-overlay" style="display:none; z-index:2400;">
+    <div class="modal-content bp-grp-modal" style="width:430px; max-width:94vw; height:auto;">
+      <div class="modal-header">
+        <h3>출력 양식 선택</h3>
+        <button type="button" class="btn-close-modal" id="btn-close-insp-print-choice" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body" style="padding:18px 20px 22px;">
+        <div id="insp-print-choice-info" style="font-size:12.5px; color:var(--text-sub); background:var(--bg-muted, #f8fafc); border:1px solid var(--border-light); border-radius:8px; padding:10px 12px; margin-bottom:14px; line-height:1.5;"></div>
+        <div class="insp-print-choice-grid">
+          <button type="button" id="btn-choice-process-report" class="insp-print-choice-btn">
+            <span class="ipc-icon">📄</span>
+            <span class="ipc-title">공정검사보고서</span>
+            <span class="ipc-desc">.xlsx 보고서 생성 및 인쇄</span>
+          </button>
+          <button type="button" id="btn-choice-product-tag" class="insp-print-choice-btn is-tag">
+            <span class="ipc-icon">🏷️</span>
+            <span class="ipc-title">제품식별표</span>
+            <span class="ipc-desc">파렛트 분할 · 물류 QR 인쇄</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 제품식별표 미리보기 및 인쇄 모달 -->
+  <div id="modal-product-tag-preview" class="modal-overlay" style="display:none; z-index:2450;">
+    <div class="modal-content bp-grp-modal" style="width:920px; max-width:96vw; max-height:92vh; height:auto; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <h3>제품식별표 출력</h3>
+        <button type="button" class="btn-close-modal" id="btn-close-product-tag" aria-label="닫기">&times;</button>
+      </div>
+      <div class="ptag-toolbar">
+        <div class="ptag-toolbar-left">
+          <label class="ptag-pallet-label" for="ptag-pallet-qty-input">1파렛트 수량</label>
+          <input type="number" id="ptag-pallet-qty-input" class="form-input form-input-sm text-center" min="1" style="width:96px;" placeholder="전체">
+          <span id="ptag-split-summary" class="ptag-split-summary"></span>
+        </div>
+        <div class="ptag-toolbar-right">
+          <button type="button" class="btn btn-sm btn-primary" id="btn-ptag-print-all">전체 인쇄</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-ptag-cancel">닫기</button>
+        </div>
+      </div>
+      <div class="modal-body ptag-preview-scroll" id="ptag-preview-list" style="overflow-y:auto; flex:1; background:#e2e8f0; padding:18px;"></div>
+    </div>
+  </div>
+
+  <!-- 제품식별표 인쇄 전용 컨테이너 -->
+  <div id="product-tag-print-area" aria-hidden="true"></div>
+
   <!-- XLSX Engine (오프라인 엑셀 파서 & 생성기) -->
   <script src="xlsx-engine.js?v=2.1"></script>
   <!-- ExcelJS (전자서명 이미지 포함 .xlsx 생성기) -->
@@ -5939,6 +5989,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Chart.js (인터랙티브 대시보드 차트) -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <!-- QRCode Generator (제품식별표 물류 입고 QR 생성기) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <!-- 검정현황 & 신규 품목정보 마스터 기본 데이터셋 -->
   <script src="cert-data.js?v=4.3"></script>
   <!-- 문서관리(가칭) 합격표시관리대장 테스트 데이터 -->
@@ -5954,8 +6006,8 @@
   <script src="biz-plan.js?v=1.0"></script>
   <script src="biz-plan-reports.js?v=1.1"></script>
   <!-- 물류관리 모듈 -->
-  <script src="logistics.js?v=1.4"></script>
-  <script src="app.js?v=13.17"></script>
+  <script src="logistics.js?v=1.5"></script>
+  <script src="app.js?v=13.18"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <script src="mobile.js?v=1.37"></script>
   <!-- 사업계획 고정열 개별 숨김 팝오버 (NO. / 고정열 헤더 클릭·우클릭) -->
