@@ -18481,6 +18481,7 @@
       snap.forEach(doc => {
         const d = doc.data();
         const weekDate = doc.id;
+        if (state.inspV2DirtyWeeks && state.inspV2DirtyWeeks.has(weekDate)) return;
         const items = d.items || {};
         const pulledRowIds = Array.isArray(d.pulledRowIds) ? d.pulledRowIds : [];
         const meta = getInspV2PlanMeta({ items }, weekDate);
@@ -18517,6 +18518,95 @@
       if (fbDoc.exists) return fbDoc.data();
     } catch (e) { /* ignore */ }
     return null;
+  }
+
+  function isPlainInspObj(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function mergeInspNestedMapThreeWay(baseObj, localObj, remoteObj, depth = 1) {
+    const b = isPlainInspObj(baseObj) ? baseObj : {};
+    const l = isPlainInspObj(localObj) ? localObj : {};
+    const r = isPlainInspObj(remoteObj) ? remoteObj : {};
+    const merged = { ...r };
+    const allKeys = new Set([...Object.keys(b), ...Object.keys(l)]);
+
+    allKeys.forEach(k => {
+      const hasL = Object.prototype.hasOwnProperty.call(l, k);
+      const hasB = Object.prototype.hasOwnProperty.call(b, k);
+      const lVal = l[k];
+      const bVal = b[k];
+
+      if (depth > 1 && (isPlainInspObj(lVal) || isPlainInspObj(bVal) || isPlainInspObj(r[k]))) {
+        const subMerged = mergeInspNestedMapThreeWay(bVal, lVal, r[k], depth - 1);
+        if (Object.keys(subMerged).length > 0 || hasL) {
+          merged[k] = subMerged;
+        } else if (!hasL && hasB) {
+          delete merged[k];
+        }
+        return;
+      }
+
+      let lJson = '';
+      let bJson = '';
+      try { lJson = hasL ? JSON.stringify(lVal) : '__UNDEF__'; } catch (e) { lJson = String(lVal); }
+      try { bJson = hasB ? JSON.stringify(bVal) : '__UNDEF__'; } catch (e) { bJson = String(bVal); }
+
+      if (lJson !== bJson) {
+        if (hasL) merged[k] = lVal;
+        else delete merged[k];
+      }
+    });
+    return merged;
+  }
+
+  function mergeInspItemThreeWay(baseJson, localItem, remoteItem) {
+    if (!remoteItem) return localItem;
+    let baseItem = null;
+    if (baseJson) {
+      try { baseItem = JSON.parse(baseJson); } catch (e) { baseItem = null; }
+    }
+    if (!baseItem || !isPlainInspObj(baseItem)) {
+      const fallbackMerged = { ...remoteItem, ...localItem };
+      ['dailyPlans', 'dailyGoals'].forEach(mapKey => {
+        if (isPlainInspObj(remoteItem[mapKey]) || isPlainInspObj(localItem[mapKey])) {
+          fallbackMerged[mapKey] = mergeInspNestedMapThreeWay({}, localItem[mapKey], remoteItem[mapKey], 2);
+        }
+      });
+      return fallbackMerged;
+    }
+
+    const merged = { ...remoteItem };
+    const allKeys = new Set([...Object.keys(baseItem), ...Object.keys(localItem || {})]);
+    const twoLevelMaps = new Set(['dailyPlans', 'dailyGoals']);
+
+    allKeys.forEach(k => {
+      const hasL = Object.prototype.hasOwnProperty.call(localItem, k);
+      const hasB = Object.prototype.hasOwnProperty.call(baseItem, k);
+      const lVal = localItem[k];
+      const bVal = baseItem[k];
+      const rVal = remoteItem[k];
+
+      if (twoLevelMaps.has(k)) {
+        merged[k] = mergeInspNestedMapThreeWay(bVal, lVal, rVal, 2);
+        return;
+      }
+      if (isPlainInspObj(lVal) || isPlainInspObj(bVal) || isPlainInspObj(rVal)) {
+        merged[k] = mergeInspNestedMapThreeWay(bVal, lVal, rVal, 1);
+        return;
+      }
+
+      let lJson = '';
+      let bJson = '';
+      try { lJson = hasL ? JSON.stringify(lVal) : '__UNDEF__'; } catch (e) { lJson = String(lVal); }
+      try { bJson = hasB ? JSON.stringify(bVal) : '__UNDEF__'; } catch (e) { bJson = String(bVal); }
+
+      if (lJson !== bJson) {
+        if (hasL) merged[k] = lVal;
+        else delete merged[k];
+      }
+    });
+    return merged;
   }
 
   async function saveInspectionV2ToDb(silent = false) {
@@ -18557,8 +18647,11 @@
             Object.entries(localItems).forEach(([rowId, localItem]) => {
               let localJson = '';
               try { localJson = JSON.stringify(localItem); } catch (e) { /* ignore */ }
-              if (!baseMap.has(rowId) || !localJson || localJson !== baseMap.get(rowId) || !remoteItems[rowId]) {
+              const baseJson = baseMap.get(rowId);
+              if (!baseMap.has(rowId) || !remoteItems[rowId]) {
                 mergedItems[rowId] = localItem;
+              } else if (!localJson || localJson !== baseJson) {
+                mergedItems[rowId] = mergeInspItemThreeWay(baseJson, localItem, remoteItems[rowId]);
               }
             });
             baseMap.forEach((_, baseId) => {
