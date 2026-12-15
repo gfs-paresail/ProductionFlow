@@ -7509,7 +7509,7 @@
       return myFrom <= oTo && myTo >= oFrom;
     };
 
-    if ((state.certSavedRows || []).some(isOverlapping)) return true;
+    if ((state.certSavedRows || []).some(r => r.id !== currentDraftRowId && isOverlapping(r))) return true;
     if ((state.certDraftRows || []).some(r => r.id !== currentDraftRowId && isOverlapping(r))) return true;
     return false;
   }
@@ -10072,6 +10072,32 @@
       });
     }
 
+    const syncCertEditModalTo = () => {
+      const targetId = document.getElementById('cert-edit-id')?.value;
+      const row = (state.certSavedRows || []).find(r => r.id === targetId);
+      const qtyEl = document.getElementById('cert-edit-qty');
+      const fromEl = document.getElementById('cert-edit-from');
+      const toEl = document.getElementById('cert-edit-to');
+      if (!row || !qtyEl || !fromEl || !toEl) return;
+
+      const qty = parseSafeInt(qtyEl.value);
+      const from = parseSafeInt(fromEl.value);
+      if (qty <= 0 || from <= 0) return;
+
+      const nextTo = from + qty - 1;
+      const lotVal = document.getElementById('cert-edit-lot')?.value.trim() || row.lotNo;
+      const weekVal = document.getElementById('cert-edit-week-date')?.value.trim() || row.weekDate;
+      const checkRow = { ...row, lotNo: lotVal, weekDate: weekVal };
+      if (checkSerialRangeOverlap(row.formatNo, from, nextTo, row.id, row.code, checkRow)) {
+        showToast(`⚠ 제조번호(${from}~${nextTo})가 기존 등록된 번호와 중복되어 제조번호 TO를 변경하지 않았습니다.`);
+        return;
+      }
+      toEl.value = String(nextTo);
+    };
+
+    document.getElementById('cert-edit-qty')?.addEventListener('input', syncCertEditModalTo);
+    document.getElementById('cert-edit-from')?.addEventListener('input', syncCertEditModalTo);
+
     if (formCertEdit) {
       formCertEdit.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -10084,17 +10110,28 @@
           return;
         }
 
+        const nextQty = Math.max(1, parseSafeInt(document.getElementById('cert-edit-qty').value) || 1);
+        const nextLot = document.getElementById('cert-edit-lot').value.trim();
+        const nextFrom = document.getElementById('cert-edit-from').value.trim();
+        const nextTo = document.getElementById('cert-edit-to').value.trim();
+        const nextWeekDate = document.getElementById('cert-edit-week-date').value.trim();
+        const checkRow = { ...row, lotNo: nextLot, weekDate: nextWeekDate };
+        if (parseSafeInt(nextFrom) > 0 && checkSerialRangeOverlap(row.formatNo, nextFrom, nextTo || nextFrom, row.id, row.code, checkRow)) {
+          alert(`[중복 경고] 제조번호(${nextFrom}~${nextTo || nextFrom})가 기존 등록된 구간과 중복됩니다.\n중복되지 않는 번호로 수정해 주세요.`);
+          return;
+        }
+
         const oldInspectDate = String(row.inspectDate || '').trim();
         const oldWeekDate = String(row.weekDate || '').trim();
         const oldSourceWeekId = String(row.sourceWeekId || '').trim();
         const oldSourceYear = String(row.sourceYear || '').trim();
 
         row.inspectDate = document.getElementById('cert-edit-inspect-date').value.trim();
-        row.weekDate = document.getElementById('cert-edit-week-date').value.trim();
-        row.qty = Math.max(1, parseSafeInt(document.getElementById('cert-edit-qty').value) || 1);
-        row.lotNo = document.getElementById('cert-edit-lot').value.trim();
-        row.from = document.getElementById('cert-edit-from').value.trim();
-        row.to = document.getElementById('cert-edit-to').value.trim();
+        row.weekDate = nextWeekDate;
+        row.qty = nextQty;
+        row.lotNo = nextLot;
+        row.from = nextFrom;
+        row.to = nextTo;
         row.passNo = document.getElementById('cert-edit-passno').value.trim();
         row.color = document.getElementById('cert-edit-color').value.trim();
         row.dept = document.getElementById('cert-edit-dept').value.trim();
@@ -10497,9 +10534,16 @@
         const row = (state.certDraftRows || []).find(r => r.id === id);
         if (row && field) {
           if (field === 'qty' || field === 'from') {
+            const prevTo = row.to;
             const raw = target.value.replace(/[^0-9]/g, '');
             row[field] = raw ? parseInt(raw, 10) : '';
             updateDraftRowCalculations(row);
+            if (prevTo && row.to && row.to !== prevTo && parseSafeInt(row.from) > 0) {
+              if (checkSerialRangeOverlap(row.formatNo, row.from, row.to, row.id, row.code, row)) {
+                row.to = prevTo;
+                showToast(`⚠ 변경할 제조번호 TO가 기존 번호와 중복되어 변경하지 않았습니다.`);
+              }
+            }
             // 해당 행의 TO 필드 업데이트
             const tr = target.closest('tr');
             if (tr) {
