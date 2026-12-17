@@ -2456,7 +2456,13 @@
         }
         const rawFs = firebase.firestore();
         try {
-          rawFs.settings({ experimentalAutoDetectLongPolling: true, merge: true });
+          const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+          const isSafariOrIOS = /iPad|iPhone|iPod/.test(ua) || (/Safari/i.test(ua) && !/Chrome|CriOS|FxiOS|Edg|Android/i.test(ua));
+          if (isSafariOrIOS) {
+            rawFs.settings({ experimentalForceLongPolling: true });
+          } else {
+            rawFs.settings({ experimentalAutoDetectLongPolling: true });
+          }
         } catch (settingsErr) {
           console.warn('Firestore settings 적용 생략:', settingsErr);
         }
@@ -3605,7 +3611,13 @@
         }
         const rawFs = firebase.firestore();
         try {
-          rawFs.settings({ experimentalAutoDetectLongPolling: true, merge: true });
+          const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+          const isSafariOrIOS = /iPad|iPhone|iPod/.test(ua) || (/Safari/i.test(ua) && !/Chrome|CriOS|FxiOS|Edg|Android/i.test(ua));
+          if (isSafariOrIOS) {
+            rawFs.settings({ experimentalForceLongPolling: true });
+          } else {
+            rawFs.settings({ experimentalAutoDetectLongPolling: true });
+          }
         } catch (e) { /* ignore */ }
         db = instrumentFirestoreUsage(rawFs);
       }
