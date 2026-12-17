@@ -2454,7 +2454,13 @@
         if (!firebase.apps.length) {
           firebase.initializeApp(firebaseConfig);
         }
-        db = instrumentFirestoreUsage(firebase.firestore());
+        const rawFs = firebase.firestore();
+        try {
+          rawFs.settings({ experimentalAutoDetectLongPolling: true, merge: true });
+        } catch (settingsErr) {
+          console.warn('Firestore settings 적용 생략:', settingsErr);
+        }
+        db = instrumentFirestoreUsage(rawFs);
         isFirestoreActive = true;
         window.db = db;
         window.isFirestoreActive = true;
@@ -2463,32 +2469,14 @@
         const masterLoaded = await loadMasterDataFromDb();
         if (masterLoaded) {
           updateDbStatus(true, 'DB 연결됨');
+          await hydrateAllDbAfterConnect();
+        } else {
+          scheduleDbReconnectRetry(true);
         }
-        await loadInspectionSchedulesFromDb();
-        await loadInspectionDataFromDb(state.inspectionTargetDate);
-        await loadCertDataFromDb();
-        if (typeof startCertAndQualityRealtimeSync === 'function') startCertAndQualityRealtimeSync();
-        if (typeof startAttendanceRealtimeSync === 'function') startAttendanceRealtimeSync();
-        if (typeof startCalSchedNotesRealtimeSync === 'function') startCalSchedNotesRealtimeSync();
-        if (typeof startDocLedgerRealtimeSync === 'function') startDocLedgerRealtimeSync();
-        if (typeof startWorkTimerRealtimeSync === 'function') startWorkTimerRealtimeSync();
-        if (typeof startUserRequestsRealtimeSync === 'function') startUserRequestsRealtimeSync();
-        if (window.LotShipmentModule && typeof window.LotShipmentModule.loadFromDb === 'function') {
-          window.LotShipmentModule.loadFromDb(true);
-        }
-        if (window.NcrLedgerModule && typeof window.NcrLedgerModule.loadFromDb === 'function') {
-          window.NcrLedgerModule.loadFromDb();
-        }
-        if (window.BizPlanModule && typeof window.BizPlanModule.loadFromDb === 'function') {
-          window.BizPlanModule.loadFromDb();
-        }
-        if (typeof syncAllInspectionV2FromDb === 'function') await syncAllInspectionV2FromDb();
-        await loadPlanDataFromDb();
-        await loadReceiverPlanDataFromDb();
-        await flushFirestoreUsageDelta(true);
       } catch (err) {
         console.warn('Firebase 연결 실패, 로컬 모드로 작동합니다:', err);
         fallbackToLocal();
+        scheduleDbReconnectRetry(true);
       }
     } else {
       fallbackToLocal();
@@ -3558,13 +3546,118 @@
       }
 
       saveLocalMasterData();
+      _masterDbConnected = true;
       return true;
     } catch (err) {
       console.warn('마스터 데이터 DB 로드 오류 (로컬 유지):', err);
-      updateDbStatus(false, 'DB 연결 오류');
+      const errCode = (err && (err.code || err.name)) ? String(err.code || err.name) : 'offline';
+      updateDbStatus(false, `DB 재연결 중 (${errCode})`);
       return false;
     }
   }
+
+  let _masterDbConnected = false;
+  let _dbRetryTimer = null;
+  let _dbRetryAttempt = 0;
+  let _dbRetryInFlight = false;
+  let _dbHydratedOnce = false;
+
+  async function hydrateAllDbAfterConnect() {
+    if (_dbHydratedOnce) return;
+    _dbHydratedOnce = true;
+    try {
+      await loadInspectionSchedulesFromDb();
+      await loadInspectionDataFromDb(state.inspectionTargetDate);
+      await loadCertDataFromDb();
+      if (typeof startCertAndQualityRealtimeSync === 'function') startCertAndQualityRealtimeSync();
+      if (typeof startAttendanceRealtimeSync === 'function') startAttendanceRealtimeSync();
+      if (typeof startCalSchedNotesRealtimeSync === 'function') startCalSchedNotesRealtimeSync();
+      if (typeof startDocLedgerRealtimeSync === 'function') startDocLedgerRealtimeSync();
+      if (typeof startWorkTimerRealtimeSync === 'function') startWorkTimerRealtimeSync();
+      if (typeof startUserRequestsRealtimeSync === 'function') startUserRequestsRealtimeSync();
+      if (window.LotShipmentModule && typeof window.LotShipmentModule.loadFromDb === 'function') {
+        window.LotShipmentModule.loadFromDb(true);
+      }
+      if (window.NcrLedgerModule && typeof window.NcrLedgerModule.loadFromDb === 'function') {
+        window.NcrLedgerModule.loadFromDb();
+      }
+      if (window.BizPlanModule && typeof window.BizPlanModule.loadFromDb === 'function') {
+        window.BizPlanModule.loadFromDb();
+      }
+      if (typeof syncAllInspectionV2FromDb === 'function') await syncAllInspectionV2FromDb();
+      await loadPlanDataFromDb();
+      await loadReceiverPlanDataFromDb();
+      if (typeof syncActiveTabRealtimeListeners === 'function') syncActiveTabRealtimeListeners();
+      await flushFirestoreUsageDelta(true);
+    } catch (e) {
+      console.warn('DB 후속 동기화 중 일부 오류:', e);
+    }
+  }
+
+  async function tryReconnectDbNow() {
+    if (_masterDbConnected || _dbRetryInFlight) return;
+    if (typeof firebase === 'undefined' || !firebase.initializeApp) return;
+    _dbRetryInFlight = true;
+    try {
+      if (!db) {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        const rawFs = firebase.firestore();
+        try {
+          rawFs.settings({ experimentalAutoDetectLongPolling: true, merge: true });
+        } catch (e) { /* ignore */ }
+        db = instrumentFirestoreUsage(rawFs);
+      }
+      isFirestoreActive = true;
+      window.db = db;
+      window.isFirestoreActive = true;
+
+      const ok = await loadMasterDataFromDb();
+      if (ok) {
+        _dbRetryAttempt = 0;
+        if (_dbRetryTimer) {
+          clearTimeout(_dbRetryTimer);
+          _dbRetryTimer = null;
+        }
+        updateDbStatus(true, 'DB 연결됨');
+        await hydrateAllDbAfterConnect();
+        renderAll();
+        if (typeof syncAuthAfterDbLoad === 'function') syncAuthAfterDbLoad();
+        return;
+      }
+    } catch (e) {
+      console.warn('DB 자동 재연결 시도 실패:', e);
+    } finally {
+      _dbRetryInFlight = false;
+    }
+    scheduleDbReconnectRetry(false);
+  }
+
+  function scheduleDbReconnectRetry(reset = false) {
+    if (_masterDbConnected) return;
+    if (reset) _dbRetryAttempt = 0;
+    if (_dbRetryTimer) {
+      clearTimeout(_dbRetryTimer);
+      _dbRetryTimer = null;
+    }
+    const delays = [3000, 5000, 10000, 15000, 20000, 30000];
+    const delayMs = delays[Math.min(_dbRetryAttempt, delays.length - 1)];
+    _dbRetryAttempt += 1;
+    _dbRetryTimer = setTimeout(() => {
+      _dbRetryTimer = null;
+      tryReconnectDbNow();
+    }, delayMs);
+  }
+
+  window.addEventListener('online', () => {
+    if (!_masterDbConnected) tryReconnectDbNow();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !_masterDbConnected) {
+      tryReconnectDbNow();
+    }
+  });
 
   function saveLocalMasterData() {
     localStorage.setItem(STORAGE_KEYS.COMMON_ITEMS, JSON.stringify(state.commonItems));

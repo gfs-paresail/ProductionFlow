@@ -10,6 +10,8 @@ $listener.Start()
 $tempDir = Join-Path $env:TEMP 'pms_print_preview'
 if (-not (Test-Path $tempDir)) {
   New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+} else {
+  Get-ChildItem -Path $tempDir -Filter '*.xlsx' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host "====================================================" -ForegroundColor Cyan
@@ -55,6 +57,7 @@ while ($listener.IsListening) {
       $outPath = Join-Path $tempDir $safeName
 
       $bytes = [System.Convert]::FromBase64String([string]$payload.base64)
+      Get-ChildItem -Path $tempDir -Filter '*.xlsx' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $outPath } | Remove-Item -Force -ErrorAction SilentlyContinue
       [System.IO.File]::WriteAllBytes($outPath, $bytes)
 
       # 응답을 먼저 반환하여 브라우저 대기 방지
@@ -74,7 +77,15 @@ while ($listener.IsListening) {
       $scriptBody = @"
 `$ErrorActionPreference = 'Stop'
 try {
-  `$excel = New-Object -ComObject Excel.Application
+  `$excel = `$null
+  try {
+    `$excel = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application')
+  } catch {
+    `$excel = `$null
+  }
+  if (-not `$excel) {
+    `$excel = New-Object -ComObject Excel.Application
+  }
   `$excel.Visible = `$true
   `$excel.DisplayAlerts = `$false
   `$wb = `$excel.Workbooks.Open('$escapedOut')
@@ -82,7 +93,9 @@ try {
   `$ws.Activate() | Out-Null
   `$excel.WindowState = -4137
   try {
-    Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class WinApi { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); }' -ErrorAction SilentlyContinue
+    if (-not ([System.Management.Automation.PSTypeName]'WinApi').Type) {
+      Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class WinApi { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); }' -ErrorAction SilentlyContinue
+    }
     [WinApi]::SetForegroundWindow([IntPtr]`$excel.Hwnd) | Out-Null
   } catch {}
   `$ws.PrintPreview(`$true)
