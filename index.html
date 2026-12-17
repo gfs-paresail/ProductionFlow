@@ -1128,6 +1128,7 @@
                 <button type="button" class="plan-legend-chip" data-rp-status="일정완료"><span class="cal-status-dot st-done"></span>일정완료</button>
               </div>
               <span class="plan-legend-divider" aria-hidden="true">|</span>
+              <button type="button" class="plan-legend-chip rp-anomaly-chip" id="rp-filter-anomaly" data-rp-status="이상" title="로트번호와 제조번호가 다른 이상 건만 필터"><span class="rp-anomaly-dot"></span>이상 <span class="plan-filter-count-badge" id="rp-count-anomaly">0</span></button>
               <span class="rp-summary-chip is-urgent" id="rp-summary-urgent" style="display:none;">납기임박 0건</span>
             </div>
 
@@ -5184,7 +5185,7 @@
             </div>
             <div>
               <label class="form-label" style="font-size:12px; font-weight:600; color:var(--text-sub); display:block; margin-bottom:4px;">제조번호 TO</label>
-              <input type="text" id="cert-edit-to" class="form-input form-input-sm" style="width:100%;">
+              <input type="text" id="cert-edit-to" class="form-input form-input-sm" style="width:100%; background:#f1f5f9; color:#475569; cursor:not-allowed;" readonly tabindex="-1" title="신청수량과 제조번호 FROM에 의해 자동 계산됩니다">
             </div>
             <div>
               <label class="form-label" style="font-size:12px; font-weight:600; color:var(--text-sub); display:block; margin-bottom:4px;">합격표시번호</label>

@@ -9164,32 +9164,32 @@ tr.cert-master-row.is-editing[class*="ig-color-"] td .ui-custom-select-btn {
   background-color: var(--primary-light);
 }
 
-/* 수신기계획 전체 행 상태 하이라이트 (등록완료 / 검정신청 / 검정완료) */
+/* 수신기계획 전체 행 상태 하이라이트 (검정등록=회색 / 검정신청=연노랑 / 일정완료=연초록) */
 .rp-excel-table tbody tr.is-rp-row-registered td,
 .rp-excel-table tbody tr.is-rp-row-registered td.rp-fixed-col {
-  background-color: #ecfdf5;
+  background-color: #f1f5f9;
 }
 
 .rp-excel-table tbody tr.is-rp-row-applied td,
 .rp-excel-table tbody tr.is-rp-row-applied td.rp-fixed-col {
-  background-color: #eff6ff;
+  background-color: #fffbeb;
 }
 
 .rp-excel-table tbody tr.is-rp-row-completed td,
 .rp-excel-table tbody tr.is-rp-row-completed td.rp-fixed-col {
-  background-color: #e6f9ed !important;
+  background-color: #dcfce7 !important;
   color: #64748b !important;
   font-weight: 400 !important;
 }
 
 html.dark-mode .rp-excel-table tbody tr.is-rp-row-registered td,
 html.dark-mode .rp-excel-table tbody tr.is-rp-row-registered td.rp-fixed-col {
-  background-color: #0e241d;
+  background-color: #1e293b;
 }
 
 html.dark-mode .rp-excel-table tbody tr.is-rp-row-applied td,
 html.dark-mode .rp-excel-table tbody tr.is-rp-row-applied td.rp-fixed-col {
-  background-color: #14223b;
+  background-color: #29200e;
 }
 
 html.dark-mode .rp-excel-table tbody tr.is-rp-row-completed td,
@@ -9223,9 +9223,51 @@ html.dark-mode .rp-excel-table tbody tr.is-rp-overdue td.rp-col-date-due {
   color: #f87171;
 }
 
-.rp-excel-table tbody td.is-date-error {
+.rp-excel-table tbody td.is-date-error,
+.rp-excel-table tbody td.is-serial-anomaly {
   box-shadow: inset 0 0 0 1px #ef4444;
   background-color: var(--danger-light) !important;
+}
+
+.rp-anomaly-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #94a3b8;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.rp-anomaly-chip.has-anomaly {
+  border-color: #fca5a5;
+  color: #b91c1c;
+  background-color: #fef2f2;
+}
+
+.rp-anomaly-chip.has-anomaly .rp-anomaly-dot {
+  background-color: #ef4444;
+}
+
+.rp-anomaly-chip.active {
+  background-color: #b91c1c;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+
+.rp-anomaly-chip.active .rp-anomaly-dot {
+  background-color: #ffffff;
+}
+
+html.dark-mode .rp-anomaly-chip.has-anomaly {
+  background-color: #2c1519;
+  border-color: #7f1d1d;
+  color: #fca5a5;
+}
+
+html.dark-mode .rp-anomaly-chip.active {
+  background-color: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
 }
 
 .rp-code-autocomplete {
