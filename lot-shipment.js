@@ -468,17 +468,91 @@
       shipRows = loadedShip;
       prodRows = loadedProd;
       lotOverrides = (meta.overrides && typeof meta.overrides === 'object') ? meta.overrides : {};
+      syncOverridesBaseMap(lotOverrides);
       isDirty = false;
       isDbLoaded = true;
       saveToLocalCache();
       refreshAllViews();
+      startRealtimeSync();
     } catch (err) {
       console.error('[LotShipment] Firestore 로드 실패:', err);
     }
   }
 
+  let _lsUnsubscribe = null;
+  function startRealtimeSync() {
+    const db = deps.getDb();
+    if (!deps.isFirestoreActive() || !db || _lsUnsubscribe) return;
+    try {
+      _lsUnsubscribe = db.collection('pms_metadata').doc('lot_shipment_ledger').onSnapshot((snap) => {
+        if (!snap.exists) return;
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
+        if (_lsSaveInFlight) return;
+        const meta = snap.data() || {};
+        const nextOv = (meta.overrides && typeof meta.overrides === 'object') ? meta.overrides : {};
+        const nextShipCnt = Number(meta.shipCount) || 0;
+        const nextProdCnt = Number(meta.prodCount) || 0;
+        if (nextShipCnt !== shipRows.length || nextProdCnt !== prodRows.length) {
+          loadFromDb(true);
+          return;
+        }
+        let nextJson = '', prevJson = '';
+        try {
+          nextJson = JSON.stringify(nextOv);
+          prevJson = JSON.stringify(lotOverrides || {});
+        } catch (e) { /* ignore */ }
+        if (nextJson && nextJson === prevJson) {
+          syncOverridesBaseMap(nextOv);
+          return;
+        }
+        lotOverrides = nextOv;
+        syncOverridesBaseMap(lotOverrides);
+        saveToLocalCache();
+        const tab = document.getElementById('tab-lot-shipment');
+        if (tab && tab.classList.contains('active')) {
+          refreshAllViews();
+        }
+      }, (err) => {
+        console.warn('[LotShipment] 실시간 동기화 오류:', err);
+      });
+    } catch (e) {
+      console.warn('[LotShipment] 실시간 리스너 등록 실패:', e);
+    }
+  }
+
+  let _lsOverridesBaseMap = new Map();
+  let _lsSaveInFlight = null;
+
+  function syncOverridesBaseMap(ovObj) {
+    const m = new Map();
+    Object.entries(ovObj && typeof ovObj === 'object' ? ovObj : {}).forEach(([k, v]) => {
+      try { m.set(k, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    });
+    _lsOverridesBaseMap = m;
+  }
+
+  function mergeOverridesThreeWay(baseMap, localOv, remoteOv) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const lObj = (localOv && typeof localOv === 'object') ? localOv : {};
+    const merged = { ...((remoteOv && typeof remoteOv === 'object') ? remoteOv : {}) };
+    Object.entries(lObj).forEach(([k, v]) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(v); } catch (e) { /* ignore */ }
+      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+        merged[k] = v;
+      }
+    });
+    bMap.forEach((_, k) => {
+      if (!Object.prototype.hasOwnProperty.call(lObj, k)) delete merged[k];
+    });
+    return merged;
+  }
+
   async function saveToDb(silent = false) {
     if (deps.isGuestReadOnly(!silent)) return;
+    if (_lsSaveInFlight) {
+      try { await _lsSaveInFlight; } catch (e) { /* ignore */ }
+    }
     saveToLocalCache();
 
     const db = deps.getDb();
@@ -492,60 +566,77 @@
     const btnSave = document.getElementById('btn-ls-save-db');
     if (btnSave) { btnSave.disabled = true; btnSave.textContent = '저장 중...'; }
 
-    try {
-      const metaCol = db.collection('pms_metadata');
-      const metaRef = metaCol.doc('lot_shipment_ledger');
-      const prevMeta = await metaRef.get();
-      const prevShipChunks = prevMeta.exists ? (Number(prevMeta.data()?.shipChunkCount) || 0) : 0;
-      const prevProdChunks = prevMeta.exists ? (Number(prevMeta.data()?.prodChunkCount) || 0) : 0;
+    _lsSaveInFlight = (async () => {
+      try {
+        const metaCol = db.collection('pms_metadata');
+        const metaRef = metaCol.doc('lot_shipment_ledger');
+        const prevMeta = await metaRef.get();
+        const prevShipChunks = prevMeta.exists ? (Number(prevMeta.data()?.shipChunkCount) || 0) : 0;
+        const prevProdChunks = prevMeta.exists ? (Number(prevMeta.data()?.prodChunkCount) || 0) : 0;
 
-      const shipPacked = shipRows.map(packShipRow);
-      const prodPacked = prodRows.map(packProdRow);
-      const shipChunkCount = Math.ceil(shipPacked.length / SHIP_CHUNK_SIZE);
-      const prodChunkCount = Math.ceil(prodPacked.length / PROD_CHUNK_SIZE);
+        const shipPacked = shipRows.map(packShipRow);
+        const prodPacked = prodRows.map(packProdRow);
+        const shipChunkCount = Math.ceil(shipPacked.length / SHIP_CHUNK_SIZE);
+        const prodChunkCount = Math.ceil(prodPacked.length / PROD_CHUNK_SIZE);
 
-      const writes = [];
-      for (let i = 0; i < shipChunkCount; i++) {
-        writes.push(metaCol.doc(`lot_shipment_ship_${i}`).set({
-          rowsJson: JSON.stringify(shipPacked.slice(i * SHIP_CHUNK_SIZE, (i + 1) * SHIP_CHUNK_SIZE))
-        }));
-      }
-      for (let i = shipChunkCount; i < prevShipChunks; i++) {
-        writes.push(metaCol.doc(`lot_shipment_ship_${i}`).delete());
-      }
-      for (let i = 0; i < prodChunkCount; i++) {
-        writes.push(metaCol.doc(`lot_shipment_prod_${i}`).set({
-          rowsJson: JSON.stringify(prodPacked.slice(i * PROD_CHUNK_SIZE, (i + 1) * PROD_CHUNK_SIZE))
-        }));
-      }
-      for (let i = prodChunkCount; i < prevProdChunks; i++) {
-        writes.push(metaCol.doc(`lot_shipment_prod_${i}`).delete());
-      }
-      await Promise.all(writes);
+        const writes = [];
+        for (let i = 0; i < shipChunkCount; i++) {
+          writes.push(metaCol.doc(`lot_shipment_ship_${i}`).set({
+            rowsJson: JSON.stringify(shipPacked.slice(i * SHIP_CHUNK_SIZE, (i + 1) * SHIP_CHUNK_SIZE))
+          }));
+        }
+        for (let i = shipChunkCount; i < prevShipChunks; i++) {
+          writes.push(metaCol.doc(`lot_shipment_ship_${i}`).delete());
+        }
+        for (let i = 0; i < prodChunkCount; i++) {
+          writes.push(metaCol.doc(`lot_shipment_prod_${i}`).set({
+            rowsJson: JSON.stringify(prodPacked.slice(i * PROD_CHUNK_SIZE, (i + 1) * PROD_CHUNK_SIZE))
+          }));
+        }
+        for (let i = prodChunkCount; i < prevProdChunks; i++) {
+          writes.push(metaCol.doc(`lot_shipment_prod_${i}`).delete());
+        }
+        await Promise.all(writes);
 
-      const user = deps.getUser();
-      await metaRef.set({
-        version: 2,
-        shipChunkCount,
-        prodChunkCount,
-        shipCount: shipRows.length,
-        prodCount: prodRows.length,
-        overrides: lotOverrides,
-        updatedAt: new Date().toISOString(),
-        updatedBy: user ? `${user.name}(${user.loginId})` : ''
-      });
+        const user = deps.getUser();
+        const localOv = JSON.parse(JSON.stringify(lotOverrides || {}));
+        let finalOverrides = localOv;
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(metaRef);
+          const remoteOv = (snap.exists && snap.data()?.overrides && typeof snap.data().overrides === 'object')
+            ? snap.data().overrides
+            : {};
+          finalOverrides = mergeOverridesThreeWay(_lsOverridesBaseMap, localOv, remoteOv);
+          tx.set(metaRef, {
+            version: 2,
+            shipChunkCount,
+            prodChunkCount,
+            shipCount: shipRows.length,
+            prodCount: prodRows.length,
+            overrides: finalOverrides,
+            updatedAt: new Date().toISOString(),
+            updatedBy: user ? `${user.name}(${user.loginId})` : ''
+          });
+        });
 
-      isDirty = false;
-      updateSaveButtonState();
-      if (!silent) {
-        deps.showToast(`DB 저장 완료 (출하 ${formatNum(shipRows.length)}건 · 실적 ${formatNum(prodRows.length)}건 · 보정 ${Object.keys(lotOverrides).length}건)`);
+        lotOverrides = finalOverrides;
+        syncOverridesBaseMap(lotOverrides);
+        saveToLocalCache();
+        isDirty = false;
+        updateSaveButtonState();
+        if (!silent) {
+          deps.showToast(`DB 저장 완료 (출하 ${formatNum(shipRows.length)}건 · 실적 ${formatNum(prodRows.length)}건 · 보정 ${Object.keys(lotOverrides).length}건)`);
+        }
+      } catch (err) {
+        console.error('[LotShipment] Firestore 저장 실패:', err);
+        if (!silent) alert('DB 저장 중 오류가 발생했습니다: ' + (err.message || err));
+      } finally {
+        if (btnSave) { btnSave.disabled = false; updateSaveButtonState(); }
       }
-    } catch (err) {
-      console.error('[LotShipment] Firestore 저장 실패:', err);
-      if (!silent) alert('DB 저장 중 오류가 발생했습니다: ' + (err.message || err));
-    } finally {
-      if (btnSave) { btnSave.disabled = false; updateSaveButtonState(); }
-    }
+    })().finally(() => {
+      _lsSaveInFlight = null;
+    });
+    return _lsSaveInFlight;
   }
 
   async function resetAllData() {

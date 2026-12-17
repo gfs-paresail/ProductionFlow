@@ -2468,6 +2468,8 @@
         await loadInspectionDataFromDb(state.inspectionTargetDate);
         await loadCertDataFromDb();
         if (typeof startCertAndQualityRealtimeSync === 'function') startCertAndQualityRealtimeSync();
+        if (typeof startAttendanceRealtimeSync === 'function') startAttendanceRealtimeSync();
+        if (typeof startCalSchedNotesRealtimeSync === 'function') startCalSchedNotesRealtimeSync();
         if (typeof startDocLedgerRealtimeSync === 'function') startDocLedgerRealtimeSync();
         if (typeof startWorkTimerRealtimeSync === 'function') startWorkTimerRealtimeSync();
         if (typeof startUserRequestsRealtimeSync === 'function') startUserRequestsRealtimeSync();
@@ -3415,7 +3417,20 @@
 
     if (isFirestoreActive && db) {
       try {
-        await db.collection('pms_metadata').doc('st_config').set(norm);
+        const docRef = db.collection('pms_metadata').doc('st_config');
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const remote = snap.exists ? (snap.data() || {}) : {};
+          const merged = { ...norm };
+          const logMap = new Map();
+          [...(Array.isArray(norm.changeLogs) ? norm.changeLogs : []), ...(Array.isArray(remote.changeLogs) ? remote.changeLogs : [])].forEach(l => {
+            if (l && l.id && !logMap.has(l.id)) logMap.set(l.id, l);
+          });
+          merged.changeLogs = Array.from(logMap.values())
+            .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')))
+            .slice(0, 50);
+          tx.set(docRef, merged);
+        });
         if (!silent) showToast('공수/ST 기준 설정이 저장되었습니다.');
       } catch (err) {
         console.warn('ST 설정 DB 저장 오류:', err);
@@ -5341,6 +5356,9 @@
         console.error(`[PMS] 탭(${tabId}) 렌더링 중 오류 발생:`, renderErr);
       }
 
+      if (typeof syncActiveTabRealtimeListeners === 'function') {
+        syncActiveTabRealtimeListeners();
+      }
       return true;
     }
 
@@ -6917,6 +6935,9 @@
         if (Array.isArray(ad.types) && ad.types.length > 0) state.attendanceTypes = ad.types;
         if (Array.isArray(ad.records)) state.attendanceRecords = ad.records;
         if (ad.holidays && typeof ad.holidays === 'object') state.attendanceHolidays = ad.holidays;
+        if (typeof syncAttendanceBaseSnapshot === 'function') {
+          syncAttendanceBaseSnapshot(state.attendanceTypes, state.attendanceRecords, state.attendanceHolidays);
+        }
         saveLocalAttendanceData();
       } else {
         metaRef.doc('attendance_data').set({
@@ -6924,6 +6945,9 @@
           records: state.attendanceRecords || [],
           holidays: state.attendanceHolidays || {}
         });
+        if (typeof syncAttendanceBaseSnapshot === 'function') {
+          syncAttendanceBaseSnapshot(state.attendanceTypes, state.attendanceRecords, state.attendanceHolidays);
+        }
       }
 
       if (docLedgerDoc && docLedgerDoc.exists) {
@@ -13149,6 +13173,9 @@
       });
       switchPlanYear(next, targetYear);
       state.planData = next;
+      if (typeof syncPlanDbBaseSnapshot === 'function') {
+        syncPlanDbBaseSnapshot(next.rowsByYear || {});
+      }
       saveLocalPlanData();
       capturePlanBaseline();
     };
@@ -13174,8 +13201,55 @@
     }
   }
 
+  let _planDbBaseRowsByYear = {};
+  let _planSaveInFlight = null;
+
+  function syncPlanDbBaseSnapshot(rowsByYear) {
+    const nextBase = {};
+    Object.entries(rowsByYear && typeof rowsByYear === 'object' ? rowsByYear : {}).forEach(([yr, yrObj]) => {
+      const m = new Map();
+      Object.entries(yrObj && typeof yrObj === 'object' ? yrObj : {}).forEach(([code, rowObj]) => {
+        try { m.set(code, JSON.stringify(rowObj)); } catch (e) { /* ignore */ }
+      });
+      nextBase[yr] = m;
+    });
+    _planDbBaseRowsByYear = nextBase;
+  }
+
+  function mergePlanRowsByYearThreeWay(baseByYear, localByYear, remoteByYear) {
+    const merged = {};
+    const allYears = new Set([
+      ...Object.keys(baseByYear || {}),
+      ...Object.keys(localByYear || {}),
+      ...Object.keys(remoteByYear || {})
+    ]);
+    allYears.forEach(yr => {
+      const bMap = (baseByYear && baseByYear[yr] instanceof Map) ? baseByYear[yr] : new Map();
+      const lObj = (localByYear && localByYear[yr] && typeof localByYear[yr] === 'object') ? localByYear[yr] : {};
+      const rObj = (remoteByYear && remoteByYear[yr] && typeof remoteByYear[yr] === 'object') ? remoteByYear[yr] : {};
+      const yrMerged = { ...rObj };
+      Object.entries(lObj).forEach(([code, rowObj]) => {
+        let lJson = '';
+        try { lJson = JSON.stringify(rowObj); } catch (e) { /* ignore */ }
+        if (!bMap.has(code) || !lJson || lJson !== bMap.get(code)) {
+          yrMerged[code] = rowObj;
+        }
+      });
+      bMap.forEach((_, code) => {
+        if (!Object.prototype.hasOwnProperty.call(lObj, code)) {
+          delete yrMerged[code];
+        }
+      });
+      if (Object.keys(yrMerged).length > 0) merged[yr] = yrMerged;
+    });
+    return merged;
+  }
+
   async function savePlanToDb(silent = false) {
     if (isGuestReadOnly(true)) return false;
+    if (_planSaveInFlight) {
+      try { await _planSaveInFlight; } catch (e) { /* ignore */ }
+    }
     if (!state.planData) state.planData = getDefaultPlanData();
 
     // 수동 [저장] 시 직전 저장 스냅샷과 비교하여 변경이력 기록 & 증감 색상 자동 표시
@@ -13202,29 +13276,64 @@
     let dbSaved = false;
     window._lastPlanDbError = '';
     if (isFirestoreActive && db) {
-      // Firestore 인덱스 엔트리 한도(40,000개) 초과 방지를 위해 rowsByYear를 JSON 문자열로 직렬화 저장
       const cleanPlan = JSON.parse(JSON.stringify(state.planData));
-      const rowsByYearObj = cleanPlan.rowsByYear || {};
+      const localRowsByYear = cleanPlan.rowsByYear || {};
       cleanPlan.rowsByCode = {};
       cleanPlan.rowsByYear = {};
-      const rowsJson = JSON.stringify(rowsByYearObj);
       const saveToCollection = async (colName) => {
         const colRef = db.collection(colName);
+        const mainRef = colRef.doc('production_plan');
+        const mainSnap = await mainRef.get();
+        let remoteRowsByYear = {};
+        if (mainSnap.exists) {
+          const rd = mainSnap.data() || {};
+          if (rd.chunkCount && rd.chunkCount > 0) {
+            const cDocs = await Promise.all(
+              Array.from({ length: rd.chunkCount }, (_, i) => colRef.doc(`production_plan_chunk_${i}`).get())
+            );
+            cDocs.forEach(cd => {
+              if (!cd.exists) return;
+              const cdd = cd.data() || {};
+              const cRows = typeof cdd.rowsByYearJson === 'string'
+                ? JSON.parse(cdd.rowsByYearJson || '{}')
+                : (cdd.rowsByYear || {});
+              Object.entries(cRows).forEach(([yr, yrObj]) => {
+                if (!remoteRowsByYear[yr]) remoteRowsByYear[yr] = {};
+                Object.assign(remoteRowsByYear[yr], yrObj || {});
+              });
+            });
+          } else if (typeof rd.rowsByYearJson === 'string') {
+            remoteRowsByYear = JSON.parse(rd.rowsByYearJson || '{}');
+          } else if (rd.rowsByYear && typeof rd.rowsByYear === 'object') {
+            remoteRowsByYear = rd.rowsByYear;
+          }
+        }
+        const mergedRowsByYear = mergePlanRowsByYearThreeWay(_planDbBaseRowsByYear, localRowsByYear, remoteRowsByYear);
+        const rowsJson = JSON.stringify(mergedRowsByYear);
         const rawBytes = new TextEncoder().encode(rowsJson).length;
         if (rawBytes <= 750000) {
-          await colRef.doc('production_plan').set({
-            ...cleanPlan,
-            rowsByYearJson: rowsJson,
-            chunkCount: 0,
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          await db.runTransaction(async (tx) => {
+            const txSnap = await tx.get(mainRef);
+            let finalByYear = mergedRowsByYear;
+            if (txSnap.exists && !txSnap.data()?.chunkCount && typeof txSnap.data()?.rowsByYearJson === 'string') {
+              const latestRemote = JSON.parse(txSnap.data().rowsByYearJson || '{}');
+              finalByYear = mergePlanRowsByYearThreeWay(_planDbBaseRowsByYear, localRowsByYear, latestRemote);
+            }
+            tx.set(mainRef, {
+              ...cleanPlan,
+              rowsByYearJson: JSON.stringify(finalByYear),
+              chunkCount: 0,
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
           });
+          syncPlanDbBaseSnapshot(mergedRowsByYear);
           return;
         }
-        // 750KB 초과 시 연도/품목 단위로 청크 분할 저장 (각 청크도 rowsByYearJson 문자열 사용)
+        // 750KB 초과 시 연도/품목 단위로 청크 분할 저장
         const chunks = [];
         let curChunk = {};
         let curSize = 20;
-        Object.entries(rowsByYearObj).forEach(([yr, yrRows]) => {
+        Object.entries(mergedRowsByYear).forEach(([yr, yrRows]) => {
           Object.entries(yrRows || {}).forEach(([code, rowObj]) => {
             const entryBytes = new TextEncoder().encode(JSON.stringify({ [code]: rowObj })).length + 16;
             if (curSize + entryBytes > 650000 && Object.keys(curChunk).length > 0) {
@@ -13243,24 +13352,30 @@
             colRef.doc(`production_plan_chunk_${idx}`).set({ rowsByYearJson: JSON.stringify(cData) })
           )
         );
-        await colRef.doc('production_plan').set({
+        await mainRef.set({
           ...cleanPlan,
           chunkCount: chunks.length,
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         });
+        syncPlanDbBaseSnapshot(mergedRowsByYear);
       };
-      try {
-        await saveToCollection('pms_data');
-        dbSaved = true;
-      } catch (err) {
+      _planSaveInFlight = (async () => {
         try {
-          await saveToCollection('pms_metadata');
+          await saveToCollection('pms_data');
           dbSaved = true;
-        } catch (fbErr) {
-          window._lastPlanDbError = fbErr?.message || String(fbErr);
-          console.warn('생산계획 DB 저장 실패:', fbErr);
+        } catch (err) {
+          try {
+            await saveToCollection('pms_metadata');
+            dbSaved = true;
+          } catch (fbErr) {
+            window._lastPlanDbError = fbErr?.message || String(fbErr);
+            console.warn('생산계획 DB 저장 실패:', fbErr);
+          }
         }
-      }
+      })().finally(() => {
+        _planSaveInFlight = null;
+      });
+      await _planSaveInFlight;
     }
     markAsDirty(false);
     capturePlanBaseline();
@@ -18383,6 +18498,7 @@
     if (!st.excludedProcs) st.excludedProcs = {};
     if (!state.inspV2DirtyWeeks) state.inspV2DirtyWeeks = new Set();
     state.inspV2DirtyWeeks.add(ownerWeek);
+    state._inspV2EditGen = (state._inspV2EditGen || 0) + 1;
     return st;
   }
 
@@ -18488,6 +18604,53 @@
       : 0;
 
     return { visibleByProc, outsideByProc, totalByProc, outsideMaxQty };
+  }
+
+  function tryAutoCompleteNonQualityCertRow(cRow) {
+    if (!cRow || !cRow.id) return false;
+    if ((cRow.type || '').trim() === '품질') return false;
+    if (cRow.status === '일정완료') return false;
+    const targetQty = parseSafeInt(cRow.qty);
+    if (targetQty <= 0) return false;
+
+    const itemState = getInspItemState(cRow);
+    const lineName = String(cRow.group || '감지기반').trim();
+    const itemCfg = typeof getInspItemLinkConfig === 'function'
+      ? getInspItemLinkConfig(cRow.code, lineName)
+      : { fromStConfig: false, excludedProcs: {} };
+    const rawExcl = (itemState && itemState.excludedProcs) || {};
+    const excl = {
+      assembly: itemCfg.fromStConfig ? !!itemCfg.excludedProcs.assembly : (rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs.assembly),
+      inspect: itemCfg.fromStConfig ? !!itemCfg.excludedProcs.inspect : (rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs.inspect),
+      pack: itemCfg.fromStConfig ? !!itemCfg.excludedProcs.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs.pack)
+    };
+
+    // 포장 공정이 활성화되어 있어야 하며, 조립·검사(활성 시) 및 포장이 모두 목표 수량 이상이어야 완료 처리
+    if (excl.pack) return false;
+
+    const totals = { assembly: 0, inspect: 0, pack: 0 };
+    Object.values(itemState.dailyPlans || {}).forEach(pObj => {
+      if (!pObj) return;
+      INSP_PROCS.forEach(p => {
+        if (!excl[p]) totals[p] += parseSafeInt(pObj[p]);
+      });
+    });
+
+    if (totals.pack < targetQty) return false;
+    if (!excl.assembly && totals.assembly < targetQty) return false;
+    if (!excl.inspect && totals.inspect < targetQty) return false;
+
+    cRow.status = '일정완료';
+    cRow.completedAt = Date.now();
+    if (typeof saveCertDataToDb === 'function') saveCertDataToDb(true);
+    if (typeof renderCertSavedTable === 'function') renderCertSavedTable();
+    if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
+    if (typeof updateNavBadges === 'function') updateNavBadges();
+    if (typeof window.appendAdminAuditLog === 'function') {
+      window.appendAdminAuditLog('생산실적 완료', '생산실적', `${cRow.name || cRow.code || cRow.id} (${cRow.lotNo || '-'}) 포장 완료 → 일정완료`);
+    }
+    showToast(`[${cRow.name || cRow.code || '품목'}] 포장까지 실적이 완료되어 검정현황이 '일정완료' 처리되었습니다.`);
+    return true;
   }
 
   function getMondayOfWeek(dateStr) {
@@ -18625,6 +18788,7 @@
         }
       }));
       if (typeof updateNavTabBadges === 'function') updateNavTabBadges();
+      if (typeof syncActiveTabRealtimeListeners === 'function') syncActiveTabRealtimeListeners();
     } catch (e) {
       console.warn('일정계획 v2 로드 실패:', e);
     }
@@ -18766,113 +18930,146 @@
     return merged;
   }
 
+  let _inspV2DirectSaveInFlight = null;
+  let _inspV2SaveQueued = false;
+  let _inspV2SaveQueuedSilent = true;
+
   async function saveInspectionV2ToDb(silent = false) {
     if (isGuestReadOnly(!silent)) return;
-    const weekDate = state.inspectionTargetDate || '';
-    const weeksToSave = new Set();
-    if (weekDate && state.inspV2Data) weeksToSave.add(weekDate);
-    if (state.inspV2DirtyWeeks) {
-      state.inspV2DirtyWeeks.forEach(w => { if (w) weeksToSave.add(w); });
+    if (_inspV2DirectSaveInFlight) {
+      _inspV2SaveQueued = true;
+      if (!silent) _inspV2SaveQueuedSilent = false;
+      return _inspV2DirectSaveInFlight;
     }
-    if (weeksToSave.size === 0) return;
 
-    saveLocalInspectionV2();
+    const executeSave = async (curSilent) => {
+      const weekDate = state.inspectionTargetDate || '';
+      const weeksToSave = new Set();
+      if (weekDate && state.inspV2Data) weeksToSave.add(weekDate);
+      if (state.inspV2DirtyWeeks) {
+        state.inspV2DirtyWeeks.forEach(w => { if (w) weeksToSave.add(w); });
+      }
+      if (weeksToSave.size === 0) return;
 
-    let dbSaved = false;
-    if (isFirestoreActive && db) {
-      for (const wk of weeksToSave) {
-        const doc = (wk === weekDate && state.inspV2Data) ? state.inspV2Data : (state.inspV2Cache && state.inspV2Cache[wk]);
-        if (!doc) continue;
-        const baseMap = (state._inspV2BaseMap && state._inspV2BaseMap[wk]) || new Map();
-        const basePulled = (state._inspV2BasePulled && state._inspV2BasePulled[wk]) || new Set();
-        const localItems = doc.items || {};
-        const localPulled = Array.isArray(doc.pulledRowIds) ? doc.pulledRowIds : [];
-        const localPulledSet = new Set(localPulled);
+      saveLocalInspectionV2();
 
-        let finalItems = localItems;
-        let finalPulled = localPulled;
-        const docRef = db.collection('pms_insp_v2').doc(wk);
+      let dbSaved = false;
+      const savedCleanWeeks = [];
+      if (isFirestoreActive && db) {
+        for (const wk of weeksToSave) {
+          const doc = (wk === weekDate && state.inspV2Data) ? state.inspV2Data : (state.inspV2Cache && state.inspV2Cache[wk]);
+          if (!doc) continue;
+          const genAtStart = state._inspV2EditGen || 0;
+          const baseMap = (state._inspV2BaseMap && state._inspV2BaseMap[wk]) || new Map();
+          const basePulled = (state._inspV2BasePulled && state._inspV2BasePulled[wk]) || new Set();
+          const localItems = JSON.parse(JSON.stringify(doc.items || {}));
+          const localPulled = Array.isArray(doc.pulledRowIds) ? [...doc.pulledRowIds] : [];
+          const localPulledSet = new Set(localPulled);
 
-        try {
-          await db.runTransaction(async (tx) => {
-            const snap = await tx.get(docRef);
-            const rData = snap.exists ? (snap.data() || {}) : {};
-            const remoteItems = (rData.items && typeof rData.items === 'object') ? rData.items : {};
-            const remotePulled = Array.isArray(rData.pulledRowIds) ? rData.pulledRowIds : [];
+          let finalItems = localItems;
+          let finalPulled = localPulled;
+          const docRef = db.collection('pms_insp_v2').doc(wk);
 
-            const mergedItems = { ...remoteItems };
-            Object.entries(localItems).forEach(([rowId, localItem]) => {
-              let localJson = '';
-              try { localJson = JSON.stringify(localItem); } catch (e) { /* ignore */ }
-              const baseJson = baseMap.get(rowId);
-              if (!baseMap.has(rowId) || !remoteItems[rowId]) {
-                mergedItems[rowId] = localItem;
-              } else if (!localJson || localJson !== baseJson) {
-                mergedItems[rowId] = mergeInspItemThreeWay(baseJson, localItem, remoteItems[rowId]);
-              }
+          try {
+            await db.runTransaction(async (tx) => {
+              const snap = await tx.get(docRef);
+              const rData = snap.exists ? (snap.data() || {}) : {};
+              const remoteItems = (rData.items && typeof rData.items === 'object') ? rData.items : {};
+              const remotePulled = Array.isArray(rData.pulledRowIds) ? rData.pulledRowIds : [];
+
+              const mergedItems = { ...remoteItems };
+              Object.entries(localItems).forEach(([rowId, localItem]) => {
+                let localJson = '';
+                try { localJson = JSON.stringify(localItem); } catch (e) { /* ignore */ }
+                const baseJson = baseMap.get(rowId);
+                if (!baseMap.has(rowId) || !remoteItems[rowId]) {
+                  mergedItems[rowId] = localItem;
+                } else if (!localJson || localJson !== baseJson) {
+                  mergedItems[rowId] = mergeInspItemThreeWay(baseJson, localItem, remoteItems[rowId]);
+                }
+              });
+              baseMap.forEach((_, baseId) => {
+                if (!Object.prototype.hasOwnProperty.call(localItems, baseId)) {
+                  delete mergedItems[baseId];
+                }
+              });
+
+              const mergedPulledSet = new Set(remotePulled);
+              localPulled.forEach(id => mergedPulledSet.add(id));
+              basePulled.forEach(id => {
+                if (!localPulledSet.has(id)) mergedPulledSet.delete(id);
+              });
+
+              finalItems = mergedItems;
+              finalPulled = Array.from(mergedPulledSet);
+              const remoteLineCfg = (rData.lineConfig && typeof rData.lineConfig === 'object') ? rData.lineConfig : {};
+              const localLineCfg = (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : {};
+              const mergedLineConfig = { ...remoteLineCfg, ...localLineCfg };
+              tx.set(docRef, {
+                weekDate: wk,
+                startDate: doc.startDate || getMondayOfWeek(wk),
+                dayCount: Number(doc.dayCount) || 10,
+                items: finalItems,
+                pulledRowIds: finalPulled,
+                lineConfig: Object.keys(mergedLineConfig).length > 0 ? mergedLineConfig : null,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+              });
             });
-            baseMap.forEach((_, baseId) => {
-              if (!Object.prototype.hasOwnProperty.call(localItems, baseId)) {
-                delete mergedItems[baseId];
-              }
-            });
-
-            const mergedPulledSet = new Set(remotePulled);
-            localPulled.forEach(id => mergedPulledSet.add(id));
-            basePulled.forEach(id => {
-              if (!localPulledSet.has(id)) mergedPulledSet.delete(id);
-            });
-
-            finalItems = mergedItems;
-            finalPulled = Array.from(mergedPulledSet);
-            const remoteLineCfg = (rData.lineConfig && typeof rData.lineConfig === 'object') ? rData.lineConfig : {};
-            const localLineCfg = (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : {};
-            const mergedLineConfig = { ...remoteLineCfg, ...localLineCfg };
-            tx.set(docRef, {
+            if ((state._inspV2EditGen || 0) === genAtStart) {
+              doc.items = finalItems;
+              doc.pulledRowIds = finalPulled;
+              savedCleanWeeks.push(wk);
+            } else {
+              _inspV2SaveQueued = true;
+            }
+            syncInspV2Snapshot(wk, { ...doc, items: finalItems, pulledRowIds: finalPulled });
+            dbSaved = true;
+          } catch (err) {
+            const payload = {
               weekDate: wk,
               startDate: doc.startDate || getMondayOfWeek(wk),
               dayCount: Number(doc.dayCount) || 10,
-              items: finalItems,
-              pulledRowIds: finalPulled,
-              lineConfig: Object.keys(mergedLineConfig).length > 0 ? mergedLineConfig : null,
+              items: localItems,
+              pulledRowIds: localPulled,
+              lineConfig: (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : null,
               updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
-          });
-          doc.items = finalItems;
-          doc.pulledRowIds = finalPulled;
-          syncInspV2Snapshot(wk, doc);
-          dbSaved = true;
-        } catch (err) {
-          const payload = {
-            weekDate: wk,
-            startDate: doc.startDate || getMondayOfWeek(wk),
-            dayCount: Number(doc.dayCount) || 10,
-            items: localItems,
-            pulledRowIds: localPulled,
-            lineConfig: (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : null,
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-          };
-          try {
-            await db.collection('pms_metadata').doc(`insp_v2__${wk}`).set(payload);
-            syncInspV2Snapshot(wk, doc);
-            dbSaved = true;
-          } catch (fbErr) {
-            console.warn(`일정계획 DB 저장 실패 (${wk}):`, fbErr);
+            };
+            try {
+              await db.collection('pms_metadata').doc(`insp_v2__${wk}`).set(payload);
+              if ((state._inspV2EditGen || 0) === genAtStart) savedCleanWeeks.push(wk);
+              syncInspV2Snapshot(wk, { ...doc, items: localItems, pulledRowIds: localPulled });
+              dbSaved = true;
+            } catch (fbErr) {
+              console.warn(`일정계획 DB 저장 실패 (${wk}):`, fbErr);
+            }
           }
         }
+        if (dbSaved) saveLocalInspectionV2();
       }
-      if (dbSaved) saveLocalInspectionV2();
-    }
-    if (state.inspV2DirtyWeeks) {
-      weeksToSave.forEach(w => state.inspV2DirtyWeeks.delete(w));
-    }
-    markAsDirty(false);
-    if (!silent) {
-      const labelWeek = weekDate || Array.from(weeksToSave)[0] || '';
-      showToast(dbSaved ? `${labelWeek} 일정계획이 DB에 저장되었습니다.` : `${labelWeek} 일정계획이 로컬에 저장되었습니다.`);
-      renderSidebarSchedulesV2();
-      renderInspectionV2();
-    }
+      if (state.inspV2DirtyWeeks) {
+        savedCleanWeeks.forEach(w => state.inspV2DirtyWeeks.delete(w));
+      }
+      if (!_inspV2SaveQueued) markAsDirty(false);
+      if (!curSilent) {
+        const labelWeek = weekDate || Array.from(weeksToSave)[0] || '';
+        showToast(dbSaved ? `${labelWeek} 일정계획이 DB에 저장되었습니다.` : `${labelWeek} 일정계획이 로컬에 저장되었습니다.`);
+        renderSidebarSchedulesV2();
+        renderInspectionV2();
+      }
+    };
+
+    _inspV2DirectSaveInFlight = (async () => {
+      await executeSave(silent);
+      while (_inspV2SaveQueued) {
+        const nextSilent = _inspV2SaveQueuedSilent;
+        _inspV2SaveQueued = false;
+        _inspV2SaveQueuedSilent = true;
+        await executeSave(nextSilent);
+      }
+    })().finally(() => {
+      _inspV2DirectSaveInFlight = null;
+    });
+    return _inspV2DirectSaveInFlight;
   }
 
   let _inspV2AutoSaveTimer = null;
@@ -18981,6 +19178,7 @@
     } catch (e) {
       console.warn('생산일보 v2 로드 실패:', e);
     }
+    if (typeof syncActiveTabRealtimeListeners === 'function') syncActiveTabRealtimeListeners();
   }
 
   function mergeDailyV2EntryThreeWay(baseJson, localEnt, remoteEnt) {
@@ -19119,6 +19317,7 @@
     let dbSaved = false;
 
     if (isFirestoreActive && db) {
+      state._dailyV2SavingInProgress = true;
       const docRef = db.collection('pms_daily_v2').doc(dateStr);
       try {
         await db.runTransaction(async (tx) => {
@@ -19151,6 +19350,8 @@
         } catch (fbErr) {
           console.warn('생산일보 DB 저장 실패:', fbErr);
         }
+      } finally {
+        state._dailyV2SavingInProgress = false;
       }
     }
 
@@ -19161,6 +19362,245 @@
     showToast(dbSaved ? `${dateStr} 생산일보가 DB에 저장되었습니다.` : `${dateStr} 생산일보가 로컬에 저장되었습니다.`);
     if (typeof renderProductionTable === 'function') {
       renderProductionTable();
+    }
+  }
+
+  // 현재 활성화된 탭·주차·날짜에 맞춰 pms_insp_v2 / pms_daily_v2 실시간 구독 (DB Read 최소화)
+  const _activeInspV2Unsubs = new Map();
+  let _activeDailyV2Sub = null; // { dateStr, unsub }
+  let _activePlanUnsub = null;
+  let _activeRpUnsub = null;
+  let _activeStCfgUnsub = null;
+  let _activeAuthUsersUnsub = null;
+
+  function getActiveInspV2WatchWeeks() {
+    const weeks = new Set();
+    if (state.currentTab === 'tab-inspection' && state.inspectionTargetDate) {
+      weeks.add(state.inspectionTargetDate);
+      if (Array.isArray(INSP_VIEW_LINES)) {
+        INSP_VIEW_LINES.forEach(ln => {
+          const bw = typeof getInspLineBaseWeekDate === 'function'
+            ? getInspLineBaseWeekDate(state.inspectionTargetDate, ln)
+            : '';
+          if (bw) weeks.add(bw);
+        });
+      }
+    } else if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule') {
+      const mStr = state.attendanceMonth || getTodayDateString().slice(0, 7);
+      const [y, m] = mStr.split('-').map(Number);
+      const rangeStart = formatDateYMD(new Date(y, m - 1, -14));
+      const rangeEnd = formatDateYMD(new Date(y, m, 14));
+      if (state.inspectionTargetDate) weeks.add(state.inspectionTargetDate);
+      Object.entries(state.inspV2Cache || {}).forEach(([wk, doc]) => {
+        const sd = (doc && doc.startDate) || wk;
+        if (sd >= rangeStart && sd <= rangeEnd) weeks.add(wk);
+      });
+    }
+    return weeks;
+  }
+
+  function syncActiveTabRealtimeListeners() {
+    if (!isFirestoreActive || !db) return;
+
+    // 1) pms_insp_v2 활성 주차 구독 관리
+    const desiredWeeks = getActiveInspV2WatchWeeks();
+    Array.from(_activeInspV2Unsubs.keys()).forEach(wk => {
+      if (!desiredWeeks.has(wk)) {
+        try { _activeInspV2Unsubs.get(wk)(); } catch (e) { /* ignore */ }
+        _activeInspV2Unsubs.delete(wk);
+      }
+    });
+    desiredWeeks.forEach(wk => {
+      if (_activeInspV2Unsubs.has(wk)) return;
+      try {
+        const unsub = db.collection('pms_insp_v2').doc(wk).onSnapshot((snap) => {
+          if (!snap.exists) return;
+          if (snap.metadata && snap.metadata.hasPendingWrites) return;
+          if (_inspV2DirectSaveInFlight || _inspV2SaveInFlight) return;
+          if (state.inspV2DirtyWeeks && state.inspV2DirtyWeeks.has(wk)) return;
+          const d = snap.data() || {};
+          const items = d.items || {};
+          const pulledRowIds = Array.isArray(d.pulledRowIds) ? d.pulledRowIds : [];
+          const meta = getInspV2PlanMeta({ items }, wk);
+          const normalized = {
+            startDate: d.startDate || meta.effectiveStartDate,
+            dayCount: Number(d.dayCount) || 10,
+            items,
+            pulledRowIds,
+            lineConfig: (d.lineConfig && typeof d.lineConfig === 'object') ? d.lineConfig : null
+          };
+          const prevDoc = (wk === state.inspectionTargetDate && state.inspV2Data)
+            ? state.inspV2Data
+            : (state.inspV2Cache && state.inspV2Cache[wk]);
+          let nextJson = '', prevJson = '';
+          try {
+            nextJson = JSON.stringify({ items: normalized.items, pulledRowIds: normalized.pulledRowIds, lineConfig: normalized.lineConfig });
+            prevJson = prevDoc ? JSON.stringify({ items: prevDoc.items || {}, pulledRowIds: prevDoc.pulledRowIds || [], lineConfig: prevDoc.lineConfig || null }) : '';
+          } catch (e) { /* ignore */ }
+          if (nextJson && nextJson === prevJson) {
+            syncInspV2Snapshot(wk, normalized);
+            return;
+          }
+          if (!state.inspV2Cache) state.inspV2Cache = {};
+          state.inspV2Cache[wk] = normalized;
+          if (wk === state.inspectionTargetDate) {
+            state.inspV2Data = normalized;
+          }
+          syncInspV2Snapshot(wk, normalized);
+          try {
+            localStorage.setItem(STORAGE_KEYS.INSP_V2_PREFIX + wk, JSON.stringify({ ...normalized, updatedAt: Date.now() }));
+          } catch (e) { /* ignore */ }
+          if (state.currentTab === 'tab-inspection' && typeof renderInspectionV2 === 'function') {
+            renderSidebarSchedulesV2();
+            renderInspectionV2();
+          } else if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule' && typeof renderAttendanceModule === 'function') {
+            renderAttendanceModule();
+          }
+        }, (err) => {
+          console.warn(`일정계획 실시간 동기화 오류 (${wk}):`, err);
+        });
+        _activeInspV2Unsubs.set(wk, unsub);
+      } catch (e) {
+        console.warn(`일정계획 실시간 리스너 등록 실패 (${wk}):`, e);
+      }
+    });
+
+    // 2) pms_daily_v2 활성 날짜 구독 관리
+    const desiredDailyDate = (state.currentTab === 'tab-production' && state.productionDate) ? state.productionDate : '';
+    if (_activeDailyV2Sub && _activeDailyV2Sub.dateStr !== desiredDailyDate) {
+      try { _activeDailyV2Sub.unsub(); } catch (e) { /* ignore */ }
+      _activeDailyV2Sub = null;
+    }
+    if (desiredDailyDate && !_activeDailyV2Sub) {
+      try {
+        const unsub = db.collection('pms_daily_v2').doc(desiredDailyDate).onSnapshot((snap) => {
+          if (!snap.exists) return;
+          if (snap.metadata && snap.metadata.hasPendingWrites) return;
+          if (state._dailyV2SavingInProgress) return;
+          if (state.productionDate !== desiredDailyDate) return;
+          const normalized = normalizeDailyV2(snap.data());
+          let nextJson = '', prevJson = '';
+          try {
+            nextJson = JSON.stringify(normalized);
+            prevJson = JSON.stringify(normalizeDailyV2(state.dailyV2Data));
+          } catch (e) { /* ignore */ }
+          if (nextJson && nextJson === prevJson) {
+            syncDailyV2Snapshot(desiredDailyDate, normalized);
+            return;
+          }
+          state.dailyV2Data = normalized;
+          syncDailyV2Snapshot(desiredDailyDate, normalized);
+          saveLocalDailyV2();
+          if (state.currentTab === 'tab-production' && typeof renderProductionTable === 'function') {
+            renderProductionTable();
+          }
+        }, (err) => {
+          console.warn(`생산일보 실시간 동기화 오류 (${desiredDailyDate}):`, err);
+        });
+        _activeDailyV2Sub = { dateStr: desiredDailyDate, unsub };
+      } catch (e) {
+        console.warn(`생산일보 실시간 리스너 등록 실패 (${desiredDailyDate}):`, e);
+      }
+    }
+
+    // 3) 생산계획(tab-plan) 활성 시 실시간 구독
+    if (state.currentTab === 'tab-plan') {
+      if (!_activePlanUnsub) {
+        try {
+          _activePlanUnsub = db.collection('pms_data').doc('production_plan').onSnapshot(async (snap) => {
+            if (!snap.exists) return;
+            if (snap.metadata && snap.metadata.hasPendingWrites) return;
+            if (_planSaveInFlight) return;
+            if (state.currentTab !== 'tab-plan') return;
+            await loadPlanDataFromDb();
+            if (typeof renderPlanModule === 'function') renderPlanModule();
+          }, (err) => {
+            console.warn('생산계획 실시간 동기화 오류:', err);
+          });
+        } catch (e) { /* ignore */ }
+      }
+    } else if (_activePlanUnsub) {
+      try { _activePlanUnsub(); } catch (e) { /* ignore */ }
+      _activePlanUnsub = null;
+    }
+
+    // 4) 수신기 생산계획(tab-receiver-plan) 활성 시 실시간 구독
+    if (state.currentTab === 'tab-receiver-plan') {
+      if (!_activeRpUnsub) {
+        try {
+          _activeRpUnsub = db.collection('pms_data').doc('receiver_plan').onSnapshot((snap) => {
+            if (!snap.exists) return;
+            if (snap.metadata && snap.metadata.hasPendingWrites) return;
+            if (_rpSaveInFlight) return;
+            if (state.currentTab !== 'tab-receiver-plan') return;
+            const d = snap.data() || {};
+            if (!Array.isArray(d.rows)) return;
+            const nextRows = d.rows.map(r => trimRpRow(createEmptyReceiverPlanRow(r)));
+            let nextJson = '', prevJson = '';
+            try {
+              nextJson = JSON.stringify(nextRows);
+              prevJson = JSON.stringify(state.receiverPlanRows || []);
+            } catch (e) { /* ignore */ }
+            if (nextJson && nextJson === prevJson) {
+              if (typeof syncRpBaseSnapshot === 'function') syncRpBaseSnapshot(nextRows);
+              return;
+            }
+            state.receiverPlanRows = nextRows;
+            if (typeof syncRpBaseSnapshot === 'function') syncRpBaseSnapshot(nextRows);
+            saveLocalReceiverPlanData();
+            if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
+          }, (err) => {
+            console.warn('수신기계획 실시간 동기화 오류:', err);
+          });
+        } catch (e) { /* ignore */ }
+      }
+    } else if (_activeRpUnsub) {
+      try { _activeRpUnsub(); } catch (e) { /* ignore */ }
+      _activeRpUnsub = null;
+    }
+
+    // 5) 설정/권한(tab-settings) 활성 시 실시간 구독
+    if (state.currentTab === 'tab-settings') {
+      if (!_activeStCfgUnsub) {
+        try {
+          _activeStCfgUnsub = db.collection('pms_metadata').doc('st_config').onSnapshot((snap) => {
+            if (!snap.exists) return;
+            if (snap.metadata && snap.metadata.hasPendingWrites) return;
+            const d = snap.data() || {};
+            state.stConfig = normalizeStConfig(d);
+            try { localStorage.setItem(STORAGE_KEYS.ST_CONFIG, JSON.stringify(state.stConfig)); } catch (e) { /* ignore */ }
+          }, (err) => {
+            console.warn('ST 설정 실시간 동기화 오류:', err);
+          });
+        } catch (e) { /* ignore */ }
+      }
+      if (!_activeAuthUsersUnsub) {
+        try {
+          _activeAuthUsersUnsub = db.collection('pms_metadata').doc('auth_users').onSnapshot((snap) => {
+            if (!snap.exists) return;
+            if (snap.metadata && snap.metadata.hasPendingWrites) return;
+            const d = snap.data() || {};
+            if (Array.isArray(d.users)) {
+              state.authUsers = normalizeAuthUsers(d.users);
+              try { localStorage.setItem(STORAGE_KEYS.AUTH_USERS, JSON.stringify(state.authUsers)); } catch (e) { /* ignore */ }
+            }
+            if (state.currentTab === 'tab-settings' && typeof window.renderSettingsAccountPane === 'function') {
+              window.renderSettingsAccountPane();
+            }
+          }, (err) => {
+            console.warn('권한 설정 실시간 동기화 오류:', err);
+          });
+        } catch (e) { /* ignore */ }
+      }
+    } else {
+      if (_activeStCfgUnsub) {
+        try { _activeStCfgUnsub(); } catch (e) { /* ignore */ }
+        _activeStCfgUnsub = null;
+      }
+      if (_activeAuthUsersUnsub) {
+        try { _activeAuthUsersUnsub(); } catch (e) { /* ignore */ }
+        _activeAuthUsersUnsub = null;
+      }
     }
   }
 
@@ -21001,6 +21441,9 @@
       if (typeof syncDailyV2ActualsForDate === 'function') {
         syncDailyV2ActualsForDate(dateStr);
         clearedOtherDates.forEach(d => syncDailyV2ActualsForDate(d));
+      }
+      if (isCommit && cRow && cRow.id) {
+        tryAutoCompleteNonQualityCertRow(cRow);
       }
       markAsDirty(true);
       scheduleInspV2AutoSave(isCommit ? 150 : 600);
@@ -26158,23 +26601,203 @@
     }
   }
 
+  function getAttendanceTypeKey(t) {
+    return (t && t.id) ? String(t.id) : String((t && t.name) || '');
+  }
+
+  function getAttendanceRecordKey(r) {
+    if (r && r.id) return String(r.id);
+    return `${(r && r.workerId) || ''}__${(r && r.date) || ''}`;
+  }
+
+  function syncAttendanceBaseSnapshot(types, records, holidays) {
+    const typesMap = new Map();
+    (Array.isArray(types) ? types : []).forEach(t => {
+      const k = getAttendanceTypeKey(t);
+      if (k) {
+        try { typesMap.set(k, JSON.stringify(t)); } catch (e) { /* ignore */ }
+      }
+    });
+    const recordsMap = new Map();
+    (Array.isArray(records) ? records : []).forEach(r => {
+      const k = getAttendanceRecordKey(r);
+      if (k) {
+        try { recordsMap.set(k, JSON.stringify(r)); } catch (e) { /* ignore */ }
+      }
+    });
+    const holidaysMap = new Map();
+    Object.entries(holidays && typeof holidays === 'object' ? holidays : {}).forEach(([d, v]) => {
+      try { holidaysMap.set(d, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    });
+    state._attendanceBaseSnap = { typesMap, recordsMap, holidaysMap };
+  }
+
+  function mergeAttendanceArrayThreeWay(baseMap, localArr, remoteArr, keyFn) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const localMap = new Map();
+    (Array.isArray(localArr) ? localArr : []).forEach(item => {
+      const k = keyFn(item);
+      if (k) localMap.set(k, item);
+    });
+    const mergedMap = new Map();
+    (Array.isArray(remoteArr) ? remoteArr : []).forEach(item => {
+      const k = keyFn(item);
+      if (k) mergedMap.set(k, item);
+    });
+    localMap.forEach((lItem, k) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(lItem); } catch (e) { /* ignore */ }
+      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+        mergedMap.set(k, lItem);
+      }
+    });
+    bMap.forEach((_, k) => {
+      if (!localMap.has(k)) {
+        mergedMap.delete(k);
+      }
+    });
+    return Array.from(mergedMap.values());
+  }
+
+  function mergeAttendanceHolidaysThreeWay(baseMap, localObj, remoteObj) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const lObj = (localObj && typeof localObj === 'object') ? localObj : {};
+    const merged = { ...((remoteObj && typeof remoteObj === 'object') ? remoteObj : {}) };
+    Object.entries(lObj).forEach(([d, v]) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(v); } catch (e) { /* ignore */ }
+      if (!bMap.has(d) || !lJson || lJson !== bMap.get(d)) {
+        merged[d] = v;
+      }
+    });
+    bMap.forEach((_, d) => {
+      if (!Object.prototype.hasOwnProperty.call(lObj, d)) {
+        delete merged[d];
+      }
+    });
+    return merged;
+  }
+
+  let _attSaveInFlight = null;
+  let _attSavePending = false;
+  let _attSavePendingSilent = true;
+  let _attSaveGeneration = 0;
+
   async function saveAttendanceToDb(silent = false) {
     if (isGuestReadOnly(!silent)) return;
+    _attSaveGeneration += 1;
     saveLocalAttendanceData();
     if (!isFirestoreActive || !db) {
       if (!silent) showToast('근태 정보가 로컬에 저장되었습니다.');
       return;
     }
+    if (_attSaveInFlight) {
+      _attSavePending = true;
+      if (!silent) _attSavePendingSilent = false;
+      return _attSaveInFlight;
+    }
+
+    const runSave = async (curSilent) => {
+      const genAtStart = _attSaveGeneration;
+      state._attSavingInProgress = true;
+      try {
+        const docRef = db.collection('pms_metadata').doc('attendance_data');
+        const baseSnap = state._attendanceBaseSnap || { typesMap: new Map(), recordsMap: new Map(), holidaysMap: new Map() };
+        const localTypes = JSON.parse(JSON.stringify(state.attendanceTypes || []));
+        const localRecords = JSON.parse(JSON.stringify(state.attendanceRecords || []));
+        const localHolidays = JSON.parse(JSON.stringify(state.attendanceHolidays || {}));
+
+        let finalTypes = localTypes;
+        let finalRecords = localRecords;
+        let finalHolidays = localHolidays;
+
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const remote = snap.exists ? (snap.data() || {}) : {};
+          const rTypes = Array.isArray(remote.types) && remote.types.length > 0 ? remote.types : [];
+          const rRecords = Array.isArray(remote.records) ? remote.records : [];
+          const rHolidays = (remote.holidays && typeof remote.holidays === 'object') ? remote.holidays : {};
+
+          finalTypes = mergeAttendanceArrayThreeWay(baseSnap.typesMap, localTypes, rTypes, getAttendanceTypeKey);
+          if (finalTypes.length === 0 && localTypes.length > 0) finalTypes = localTypes;
+          finalRecords = mergeAttendanceArrayThreeWay(baseSnap.recordsMap, localRecords, rRecords, getAttendanceRecordKey);
+          finalHolidays = mergeAttendanceHolidaysThreeWay(baseSnap.holidaysMap, localHolidays, rHolidays);
+
+          tx.set(docRef, {
+            types: finalTypes,
+            records: finalRecords,
+            holidays: finalHolidays,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        });
+
+        if (_attSaveGeneration === genAtStart) {
+          state.attendanceTypes = finalTypes;
+          state.attendanceRecords = finalRecords;
+          state.attendanceHolidays = finalHolidays;
+          saveLocalAttendanceData();
+        }
+        syncAttendanceBaseSnapshot(finalTypes, finalRecords, finalHolidays);
+        if (!curSilent) showToast('근태 정보가 DB에 저장되었습니다.');
+      } catch (e) {
+        console.error('근태 DB 저장 실패:', e);
+        if (!curSilent) showToast('로컬에 임시 저장되었습니다 (DB 오류)');
+      } finally {
+        state._attSavingInProgress = false;
+      }
+    };
+
+    _attSaveInFlight = (async () => {
+      await runSave(silent);
+      while (_attSavePending) {
+        const nextSilent = _attSavePendingSilent;
+        _attSavePending = false;
+        _attSavePendingSilent = true;
+        await runSave(nextSilent);
+      }
+    })().finally(() => {
+      _attSaveInFlight = null;
+    });
+    return _attSaveInFlight;
+  }
+
+  let attendanceUnsubscribe = null;
+  function startAttendanceRealtimeSync() {
+    if (!isFirestoreActive || !db || attendanceUnsubscribe) return;
     try {
-      await db.collection('pms_metadata').doc('attendance_data').set({
-        types: state.attendanceTypes || [],
-        records: state.attendanceRecords || [],
-        holidays: state.attendanceHolidays || {}
+      attendanceUnsubscribe = db.collection('pms_metadata').doc('attendance_data').onSnapshot((snap) => {
+        if (!snap.exists) return;
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
+        if (state._attSavingInProgress || _attSaveInFlight) return;
+        const ad = snap.data() || {};
+        const nextTypes = (Array.isArray(ad.types) && ad.types.length > 0) ? ad.types : (state.attendanceTypes || []);
+        const nextRecords = Array.isArray(ad.records) ? ad.records : [];
+        const nextHolidays = (ad.holidays && typeof ad.holidays === 'object') ? ad.holidays : {};
+        let nextJson = '', prevJson = '';
+        try {
+          nextJson = JSON.stringify({ t: nextTypes, r: nextRecords, h: nextHolidays });
+          prevJson = JSON.stringify({ t: state.attendanceTypes || [], r: state.attendanceRecords || [], h: state.attendanceHolidays || {} });
+        } catch (e) { /* ignore */ }
+        if (nextJson && nextJson === prevJson) {
+          syncAttendanceBaseSnapshot(nextTypes, nextRecords, nextHolidays);
+          return;
+        }
+        state.attendanceTypes = nextTypes;
+        state.attendanceRecords = nextRecords;
+        state.attendanceHolidays = nextHolidays;
+        syncAttendanceBaseSnapshot(nextTypes, nextRecords, nextHolidays);
+        saveLocalAttendanceData();
+        if (state.currentTab === 'tab-attendance' && typeof renderAttendanceModule === 'function') {
+          renderAttendanceModule();
+        }
+        if (state.currentTab === 'tab-settings' && typeof renderAttendanceTypeSettings === 'function') {
+          renderAttendanceTypeSettings();
+        }
+      }, (err) => {
+        console.warn('근태 실시간 동기화 오류:', err);
       });
-      if (!silent) showToast('근태 정보가 DB에 저장되었습니다.');
-    } catch (e) {
-      console.error('근태 DB 저장 실패:', e);
-      if (!silent) showToast('로컬에 임시 저장되었습니다 (DB 오류)');
+    } catch (err) {
+      console.warn('근태 실시간 리스너 등록 실패:', err);
     }
   }
 
@@ -26779,6 +27402,7 @@
   }
 
   function renderAttendanceModule() {
+    if (typeof syncActiveTabRealtimeListeners === 'function') syncActiveTabRealtimeListeners();
     const monthStr = state.attendanceMonth || getTodayDateString().slice(0, 7);
     const [yearNum, monthNum] = monthStr.split('-').map(Number);
 
@@ -27729,23 +28353,99 @@
     return `<button type="button" class="cal-day-note-trigger has-notes" data-note-date="${ds}" title="${escapeHtmlPlan(notes.join('\n'))}"><span class="cal-day-note-text">${escapeHtmlPlan(notes[0])}</span><span class="cal-day-note-count">+${notes.length - 1} ▾</span></button>`;
   }
 
+  function syncCalSchedNotesBaseSnapshot(notesObj) {
+    const map = new Map();
+    Object.entries(notesObj && typeof notesObj === 'object' ? notesObj : {}).forEach(([ds, arr]) => {
+      try { map.set(ds, JSON.stringify(arr)); } catch (e) { /* ignore */ }
+    });
+    state._calSchedNotesBaseMap = map;
+  }
+
+  function mergeCalSchedNotesThreeWay(baseMap, localObj, remoteObj) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const lObj = (localObj && typeof localObj === 'object') ? localObj : {};
+    const merged = { ...((remoteObj && typeof remoteObj === 'object') ? remoteObj : {}) };
+    Object.entries(lObj).forEach(([ds, arr]) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(arr); } catch (e) { /* ignore */ }
+      if (!bMap.has(ds) || !lJson || lJson !== bMap.get(ds)) {
+        merged[ds] = arr;
+      }
+    });
+    bMap.forEach((_, ds) => {
+      if (!Object.prototype.hasOwnProperty.call(lObj, ds)) {
+        delete merged[ds];
+      }
+    });
+    return merged;
+  }
+
   let calNoteSaveTimer = null;
+  let _calNotesSaveInFlight = null;
+  let _calNotesSavePending = false;
+  let _calNotesSaveGeneration = 0;
+
   function saveCalSchedNotesToDb(immediate = false) {
+    _calNotesSaveGeneration += 1;
     try {
       localStorage.setItem('pms_cal_sched_notes_v1', JSON.stringify(state.calSchedNotes || {}));
     } catch (e) {}
     if (!isFirestoreActive || !db) return;
-    if (calNoteSaveTimer) clearTimeout(calNoteSaveTimer);
-    const runSave = async () => {
+    if (calNoteSaveTimer) {
+      clearTimeout(calNoteSaveTimer);
+      calNoteSaveTimer = null;
+    }
+
+    const executeTxSave = async () => {
+      const genAtStart = _calNotesSaveGeneration;
+      state._calNotesSavingInProgress = true;
       try {
-        await db.collection('pms_metadata').doc('cal_sched_notes').set({
-          notes: state.calSchedNotes || {},
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        const docRef = db.collection('pms_metadata').doc('cal_sched_notes');
+        const baseMap = state._calSchedNotesBaseMap instanceof Map ? state._calSchedNotesBaseMap : new Map();
+        const localNotes = JSON.parse(JSON.stringify(state.calSchedNotes || {}));
+        let finalNotes = localNotes;
+
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const rNotes = (snap.exists && snap.data()?.notes && typeof snap.data().notes === 'object')
+            ? snap.data().notes
+            : {};
+          finalNotes = mergeCalSchedNotesThreeWay(baseMap, localNotes, rNotes);
+          tx.set(docRef, {
+            notes: finalNotes,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
         });
+
+        if (_calNotesSaveGeneration === genAtStart) {
+          state.calSchedNotes = finalNotes;
+          try { localStorage.setItem('pms_cal_sched_notes_v1', JSON.stringify(finalNotes)); } catch (e) {}
+        }
+        syncCalSchedNotesBaseSnapshot(finalNotes);
       } catch (e) {
         console.warn('캘린더 중요사항 저장 실패:', e);
+      } finally {
+        state._calNotesSavingInProgress = false;
       }
     };
+
+    const runSave = () => {
+      if (_calNotesSaveInFlight) {
+        _calNotesSavePending = true;
+        return _calNotesSaveInFlight;
+      }
+      _calNotesSaveInFlight = (async () => {
+        await executeTxSave();
+        while (_calNotesSavePending) {
+          _calNotesSavePending = false;
+          await executeTxSave();
+        }
+      })().finally(() => {
+        _calNotesSaveInFlight = null;
+      });
+      return _calNotesSaveInFlight;
+    };
+
     if (immediate) runSave();
     else calNoteSaveTimer = setTimeout(runSave, 400);
   }
@@ -27758,6 +28458,7 @@
         const d = doc.data() || {};
         if (d.notes && typeof d.notes === 'object') {
           state.calSchedNotes = d.notes;
+          syncCalSchedNotesBaseSnapshot(state.calSchedNotes);
           try { localStorage.setItem('pms_cal_sched_notes_v1', JSON.stringify(state.calSchedNotes)); } catch (e) {}
           if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule') {
             renderAttendanceModule();
@@ -27765,6 +28466,39 @@
         }
       }
     } catch (e) { /* ignore */ }
+  }
+
+  let calSchedNotesUnsubscribe = null;
+  function startCalSchedNotesRealtimeSync() {
+    if (!isFirestoreActive || !db || calSchedNotesUnsubscribe) return;
+    try {
+      calSchedNotesUnsubscribe = db.collection('pms_metadata').doc('cal_sched_notes').onSnapshot((snap) => {
+        if (!snap.exists) return;
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
+        if (state._calNotesSavingInProgress || _calNotesSaveInFlight || calNoteSaveTimer) return;
+        const d = snap.data() || {};
+        if (!d.notes || typeof d.notes !== 'object') return;
+        let nextJson = '', prevJson = '';
+        try {
+          nextJson = JSON.stringify(d.notes);
+          prevJson = JSON.stringify(state.calSchedNotes || {});
+        } catch (e) { /* ignore */ }
+        if (nextJson && nextJson === prevJson) {
+          syncCalSchedNotesBaseSnapshot(d.notes);
+          return;
+        }
+        state.calSchedNotes = d.notes;
+        syncCalSchedNotesBaseSnapshot(d.notes);
+        try { localStorage.setItem('pms_cal_sched_notes_v1', JSON.stringify(state.calSchedNotes)); } catch (e) {}
+        if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule' && typeof renderAttendanceModule === 'function') {
+          renderAttendanceModule();
+        }
+      }, (err) => {
+        console.warn('캘린더 메모 실시간 동기화 오류:', err);
+      });
+    } catch (err) {
+      console.warn('캘린더 메모 실시간 리스너 등록 실패:', err);
+    }
   }
 
   function initAttendanceModule() {
@@ -29561,6 +30295,7 @@
       const doc = await db.collection('pms_data').doc('receiver_plan').get();
       if (doc.exists && Array.isArray(doc.data()?.rows)) {
         state.receiverPlanRows = doc.data().rows.map(r => trimRpRow(createEmptyReceiverPlanRow(r)));
+        if (typeof syncRpBaseSnapshot === 'function') syncRpBaseSnapshot(state.receiverPlanRows);
         applyCloudRpColOrderIfNoUserPref(doc.data()?.colOrder);
         saveLocalReceiverPlanData();
         return;
@@ -29570,6 +30305,7 @@
       const fbDoc = await db.collection('pms_metadata').doc('receiver_plan').get();
       if (fbDoc.exists && Array.isArray(fbDoc.data()?.rows)) {
         state.receiverPlanRows = fbDoc.data().rows.map(r => trimRpRow(createEmptyReceiverPlanRow(r)));
+        if (typeof syncRpBaseSnapshot === 'function') syncRpBaseSnapshot(state.receiverPlanRows);
         applyCloudRpColOrderIfNoUserPref(fbDoc.data()?.colOrder);
         saveLocalReceiverPlanData();
       }
@@ -29578,28 +30314,86 @@
     }
   }
 
+  let _rpBaseMap = new Map();
+  let _rpSaveInFlight = null;
+
+  function rpRowKey(r, idx) {
+    if (r && r.id) return String(r.id);
+    if (r && r.rowId) return String(r.rowId);
+    return `idx_${idx}_${(r && (r.code || r.name)) || ''}`;
+  }
+
+  function syncRpBaseSnapshot(rows) {
+    const m = new Map();
+    (Array.isArray(rows) ? rows : []).forEach((r, idx) => {
+      const k = rpRowKey(r, idx);
+      try { m.set(k, JSON.stringify(r)); } catch (e) { /* ignore */ }
+    });
+    _rpBaseMap = m;
+  }
+
+  function mergeRpRowsThreeWay(baseMap, localRows, remoteRows) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const localMap = new Map();
+    (Array.isArray(localRows) ? localRows : []).forEach((r, idx) => localMap.set(rpRowKey(r, idx), r));
+    const mergedMap = new Map();
+    (Array.isArray(remoteRows) ? remoteRows : []).forEach((r, idx) => mergedMap.set(rpRowKey(r, idx), r));
+    localMap.forEach((r, k) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(r); } catch (e) { /* ignore */ }
+      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+        mergedMap.set(k, r);
+      }
+    });
+    bMap.forEach((_, k) => {
+      if (!localMap.has(k)) mergedMap.delete(k);
+    });
+    return Array.from(mergedMap.values());
+  }
+
   async function saveReceiverPlanToDb(silent = false) {
     if (isGuestReadOnly(!silent)) return;
+    if (_rpSaveInFlight) {
+      try { await _rpSaveInFlight; } catch (e) { /* ignore */ }
+    }
     saveLocalReceiverPlanData();
     const cleanRows = JSON.parse(JSON.stringify(state.receiverPlanRows || []));
     let dbSaved = false;
     if (isFirestoreActive && db) {
-      const payload = {
-        rows: cleanRows,
-        colOrder: (rpGridState?.columns || RP_GRID_COLUMNS).slice(2).map(c => c.key),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      const colOrder = (rpGridState?.columns || RP_GRID_COLUMNS).slice(2).map(c => c.key);
+      const saveTx = async (colName) => {
+        const docRef = db.collection(colName).doc('receiver_plan');
+        let finalRows = cleanRows;
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const rRows = (snap.exists && Array.isArray(snap.data()?.rows)) ? snap.data().rows : [];
+          finalRows = mergeRpRowsThreeWay(_rpBaseMap, cleanRows, rRows);
+          tx.set(docRef, {
+            rows: finalRows,
+            colOrder,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        });
+        state.receiverPlanRows = finalRows.map(r => trimRpRow(createEmptyReceiverPlanRow(r)));
+        syncRpBaseSnapshot(state.receiverPlanRows);
+        saveLocalReceiverPlanData();
       };
-      try {
-        await db.collection('pms_data').doc('receiver_plan').set(payload);
-        dbSaved = true;
-      } catch (err) {
+      _rpSaveInFlight = (async () => {
         try {
-          await db.collection('pms_metadata').doc('receiver_plan').set(payload);
+          await saveTx('pms_data');
           dbSaved = true;
-        } catch (fbErr) {
-          console.warn('수신기계획 Firestore 저장 오류:', fbErr);
+        } catch (err) {
+          try {
+            await saveTx('pms_metadata');
+            dbSaved = true;
+          } catch (fbErr) {
+            console.warn('수신기계획 Firestore 저장 오류:', fbErr);
+          }
         }
-      }
+      })().finally(() => {
+        _rpSaveInFlight = null;
+      });
+      await _rpSaveInFlight;
     } else {
       dbSaved = true;
     }
@@ -29916,6 +30710,20 @@
     fillSelect('rp-filter-item', '품목그룹', yearFilteredRows.map(r => getEffectiveRpItemGroup(r)));
   }
 
+  function isReceiverPlanSerialAnomaly(row) {
+    if (!row) return false;
+    const lot = String(row.lotNo || '').trim();
+    const sfRaw = String(row.serialFrom || '').trim();
+    const stRaw = String(row.serialTo || '').trim();
+    if (!lot || !sfRaw) return false;
+    const lotMatch = lot.match(/^\d{2}-(\d+)$/);
+    if (!lotMatch) return true;
+    const lotSeq = parseInt(lotMatch[1], 10);
+    const sf = parseSafeInt(sfRaw);
+    const st = stRaw ? parseSafeInt(stRaw) : sf;
+    return sf <= 0 || lotSeq !== sf || st !== lotSeq;
+  }
+
   function getFilteredReceiverPlanRows(certIdx = null) {
     const rows = state.receiverPlanRows || [];
     const currentYear = String(new Date().getFullYear());
@@ -29928,7 +30736,7 @@
     const hideCompleted = hideCompletedEl ? hideCompletedEl.checked : true;
 
     return rows.filter(row => {
-      if (hideCompleted && fStatus !== '일정완료') {
+      if (hideCompleted && fStatus !== '일정완료' && fStatus !== '이상') {
         const stQuick = getReceiverPlanCertStatus(row, certIdx);
         if (stQuick.normStatus === '일정완료') return false;
       }
@@ -29944,10 +30752,14 @@
       if (fWeek !== 'ALL' && String(row.weekDate || '').trim() !== fWeek) return false;
       if (fItem !== 'ALL' && getEffectiveRpItemGroup(row) !== fItem) return false;
       if (fStatus !== 'ALL') {
-        const st = getReceiverPlanCertStatus(row, certIdx);
-        if (fStatus === '미신청' && st.isSent) return false;
-        if (fStatus === '신청완료' && !st.isSent) return false;
-        if (['등록완료', '검정신청', '품검요청', '일정완료'].includes(fStatus) && st.normStatus !== fStatus) return false;
+        if (fStatus === '이상') {
+          if (!isReceiverPlanSerialAnomaly(row)) return false;
+        } else {
+          const st = getReceiverPlanCertStatus(row, certIdx);
+          if (fStatus === '미신청' && st.isSent) return false;
+          if (fStatus === '신청완료' && !st.isSent) return false;
+          if (['등록완료', '검정신청', '품검요청', '일정완료'].includes(fStatus) && st.normStatus !== fStatus) return false;
+        }
       }
       return true;
     });
@@ -30278,17 +31090,26 @@
     rpGridState.rows = displayRows;
     rpGridState.editing = null;
 
-    // 요약 배지(동그라미 숫자) & 납기임박 칩 업데이트 (단일 순회)
+    // 요약 배지(동그라미 숫자) & 이상 필터 & 납기임박 칩 업데이트 (단일 순회)
     let allPendingCnt = 0;
     let urgentCnt = 0;
+    let anomalyCnt = 0;
     allRows.forEach(r => {
       const st = getReceiverPlanCertStatus(r, certIdx);
       if (!st.isSent) allPendingCnt++;
       if (getRpDueClass(r.dueDate, st.isSent)) urgentCnt++;
+      if (isReceiverPlanSerialAnomaly(r)) anomalyCnt++;
+    });
+
+    const curRpStatus = state.rpStatusFilter || 'ALL';
+    document.querySelectorAll('.rp-hint-left .plan-legend-chip[data-rp-status]').forEach(btn => {
+      btn.classList.toggle('active', (btn.dataset.rpStatus || 'ALL') === curRpStatus);
     });
 
     const elCountAll = document.getElementById('rp-count-all');
     const elCountPending = document.getElementById('rp-count-pending');
+    const elAnomalyChip = document.getElementById('rp-filter-anomaly');
+    const elCountAnomaly = document.getElementById('rp-count-anomaly');
     const elUrgent = document.getElementById('rp-summary-urgent');
     if (elCountAll) {
       elCountAll.textContent = displayRows.length < filtered.length
@@ -30296,6 +31117,13 @@
         : String(allRows.length);
     }
     if (elCountPending) elCountPending.textContent = String(allPendingCnt);
+    if (elCountAnomaly) {
+      elCountAnomaly.textContent = String(anomalyCnt);
+      elCountAnomaly.classList.toggle('is-pending', anomalyCnt > 0);
+    }
+    if (elAnomalyChip) {
+      elAnomalyChip.classList.toggle('has-anomaly', anomalyCnt > 0);
+    }
     if (elUrgent) {
       elUrgent.textContent = `납기임박 ${urgentCnt}건`;
       elUrgent.style.display = urgentCnt > 0 ? '' : 'none';
@@ -30329,6 +31157,7 @@
       const isChecked = selSet.has(row.id);
       const dueCls = getRpDueClass(row.dueDate, st.isSent);
       const dateErrCls = (row.receiptDate && row.dueDate && row.dueDate < row.receiptDate) ? 'is-date-error' : '';
+      const hasSerialAnomaly = isReceiverPlanSerialAnomaly(row);
 
       const cellsHtml = rpGridState.columns.map((col, cIdx) => {
         const fixedCls = col.isFixed ? 'rp-fixed-col ' : '';
@@ -30356,10 +31185,15 @@
             : `${st.label}${val ? ' · ' + escVal : ''}`;
           return `<td class="${fullCls} ${st.dotCls}"${styleAttr} data-r="${rIdx}" data-c="${cIdx}" title="${titleText}">${escVal}</td>`;
         }
-        const errCls = (col.key === 'dueDate' && dateErrCls) ? ` ${dateErrCls}` : '';
+        const isSerialMismatchCol = hasSerialAnomaly && (col.key === 'lotNo' || col.key === 'serialFrom' || col.key === 'serialTo');
+        const errCls = (col.key === 'dueDate' && dateErrCls)
+          ? ` ${dateErrCls}`
+          : (isSerialMismatchCol ? ' is-serial-anomaly' : '');
         let titleAttr = '';
         if (col.key === 'dueDate' && dateErrCls) {
           titleAttr = ' title="접수일보다 납기일자가 빠릅니다"';
+        } else if (isSerialMismatchCol) {
+          titleAttr = ' title="로트번호와 제조번호가 다릅니다"';
         } else if (st.isLocked) {
           titleAttr = ` title="${escVal ? escVal + ' · ' : ''}검정신청/완료된 건은 수정할 수 없습니다"`;
         } else if (escVal) {
@@ -30805,9 +31639,9 @@
       });
     });
 
-    document.querySelectorAll('#rp-status-filters .plan-legend-chip').forEach(btn => {
+    document.querySelectorAll('.rp-hint-left .plan-legend-chip[data-rp-status]').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('#rp-status-filters .plan-legend-chip').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.rp-hint-left .plan-legend-chip[data-rp-status]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         state.rpStatusFilter = btn.dataset.rpStatus || 'ALL';
         state.rpPage = 1;
@@ -32312,12 +33146,32 @@
     syncAuthDeptDropdown();
     if (isFirestoreActive && db) {
       try {
-        await db.collection('pms_metadata').doc('auth_users').set({
-          users: state.authUsers,
-          depts,
-          rolePresets,
-          mailWebhookUrl
+        const docRef = db.collection('pms_metadata').doc('auth_users');
+        let finalUsers = state.authUsers;
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const remote = snap.exists ? (snap.data() || {}) : {};
+          const rUsers = Array.isArray(remote.users) ? remote.users : [];
+          const userMap = new Map();
+          rUsers.forEach(u => {
+            const k = u && (u.id || u.loginId);
+            if (k) userMap.set(String(k), u);
+          });
+          (state.authUsers || []).forEach(u => {
+            const k = u && (u.id || u.loginId);
+            if (k) userMap.set(String(k), u);
+          });
+          finalUsers = normalizeAuthUsers(Array.from(userMap.values()));
+          const mergedDepts = Array.from(new Set([...(Array.isArray(remote.depts) ? remote.depts : []), ...depts]));
+          tx.set(docRef, {
+            users: finalUsers,
+            depts: mergedDepts,
+            rolePresets,
+            mailWebhookUrl
+          });
         });
+        state.authUsers = finalUsers;
+        localStorage.setItem(STORAGE_KEYS.AUTH_USERS, JSON.stringify(state.authUsers));
         if (!silent) showToast('사용자 및 권한 설정이 DB에 저장되었습니다.');
         return { ok: true };
       } catch (err) {
@@ -36426,7 +37280,23 @@
       } catch (e) { /* ignore */ }
       if (isFirestoreActive && db) {
         try {
-          await db.collection('pms_metadata').doc('admin_audit_logs').set({ logs: trimmed });
+          const docRef = db.collection('pms_metadata').doc('admin_audit_logs');
+          await db.runTransaction(async (tx) => {
+            const snap = await tx.get(docRef);
+            const rLogs = (snap.exists && Array.isArray(snap.data()?.logs)) ? snap.data().logs : [];
+            const seen = new Set();
+            const merged = [];
+            [...trimmed, ...rLogs].forEach(l => {
+              if (!l) return;
+              const k = `${l.ts || ''}_${l.user || ''}_${l.actionType || ''}_${l.targetLabel || ''}`;
+              if (!seen.has(k)) {
+                seen.add(k);
+                merged.push(l);
+              }
+            });
+            merged.sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));
+            tx.set(docRef, { logs: pruneAuditLogs(merged) });
+          });
         } catch (e) { /* ignore */ }
       }
       renderAdminAuditTable();
@@ -40134,6 +41004,77 @@
   }
 
   let docLedgerUnsubscribe = null;
+  let _docLedgerBaseSnap = null;
+  let _docLedgerSaveInFlight = null;
+  let _docLedgerSavePending = false;
+  let _docLedgerSavePendingSilent = true;
+  let _docLedgerSavingInProgress = false;
+
+  function docLedgerImportedKey(r) {
+    if (!r || typeof r !== 'object') return '';
+    if (r.id) return String(r.id);
+    if (r.key) return String(r.key);
+    return `${r.date || ''}__${r.code || ''}__${r.lotNo || ''}__${r.certNo || ''}`;
+  }
+
+  function syncDocLedgerBaseSnapshot(entries, importedRows) {
+    const eMap = new Map();
+    Object.entries(entries && typeof entries === 'object' ? entries : {}).forEach(([k, v]) => {
+      try { eMap.set(k, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    });
+    const iMap = new Map();
+    (Array.isArray(importedRows) ? importedRows : []).forEach(r => {
+      const k = docLedgerImportedKey(r);
+      if (k) {
+        try { iMap.set(k, JSON.stringify(r)); } catch (e) { /* ignore */ }
+      }
+    });
+    _docLedgerBaseSnap = { eMap, iMap };
+  }
+
+  function mergeDocLedgerThreeWay(baseSnap, localEntries, localImported, remoteEntries, remoteImported) {
+    const eBase = (baseSnap && baseSnap.eMap) ? baseSnap.eMap : new Map();
+    const lEntries = (localEntries && typeof localEntries === 'object') ? localEntries : {};
+    const mergedEntries = { ...((remoteEntries && typeof remoteEntries === 'object') ? remoteEntries : {}) };
+    Object.entries(lEntries).forEach(([k, v]) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(v); } catch (e) { /* ignore */ }
+      if (!eBase.has(k) || !lJson || lJson !== eBase.get(k)) {
+        mergedEntries[k] = v;
+      }
+    });
+    eBase.forEach((_, k) => {
+      if (!Object.prototype.hasOwnProperty.call(lEntries, k)) {
+        delete mergedEntries[k];
+      }
+    });
+
+    const iBase = (baseSnap && baseSnap.iMap) ? baseSnap.iMap : new Map();
+    const lImpMap = new Map();
+    (Array.isArray(localImported) ? localImported : []).forEach(r => {
+      const k = docLedgerImportedKey(r);
+      if (k) lImpMap.set(k, r);
+    });
+    const mergedImpMap = new Map();
+    (Array.isArray(remoteImported) ? remoteImported : []).forEach(r => {
+      const k = docLedgerImportedKey(r);
+      if (k) mergedImpMap.set(k, r);
+    });
+    lImpMap.forEach((r, k) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(r); } catch (e) { /* ignore */ }
+      if (!iBase.has(k) || !lJson || lJson !== iBase.get(k)) {
+        mergedImpMap.set(k, r);
+      }
+    });
+    iBase.forEach((_, k) => {
+      if (!lImpMap.has(k)) {
+        mergedImpMap.delete(k);
+      }
+    });
+
+    return { entries: mergedEntries, importedRows: Array.from(mergedImpMap.values()) };
+  }
 
   function startDocLedgerRealtimeSync() {
     if (!isFirestoreActive || !db || docLedgerUnsubscribe) return;
@@ -40142,6 +41083,7 @@
         .onSnapshot((snap) => {
           if (!snap.exists) return;
           if (snap.metadata && snap.metadata.hasPendingWrites) return;
+          if (_docLedgerSavingInProgress || _docLedgerSaveInFlight) return;
           const data = snap.data() || {};
           const payload = {
             entries: (data.entries && typeof data.entries === 'object') ? data.entries : {},
@@ -40149,6 +41091,7 @@
             _fromDb: true
           };
 
+          syncDocLedgerBaseSnapshot(payload.entries, payload.importedRows);
           const nextJson = JSON.stringify(payload);
           const prevJson = localStorage.getItem(STORAGE_KEYS.DOC_PASS_LEDGER) || '';
           if (nextJson === prevJson) return;
@@ -40186,21 +41129,66 @@
       return;
     }
 
-    try {
-      await db.collection('pms_metadata').doc('doc_pass_ledger').set({
-        entries: payload.entries,
-        importedRows: payload.importedRows,
-        updatedAt: new Date().toISOString(),
-        updatedBy: state.currentUser ? `${state.currentUser.name}(${state.currentUser.loginId})` : ''
-      });
-      if (!silent) {
-        renderDocLedgerTable(true);
-        showToast('합격표시관리대장이 DB에 저장 및 확정되었습니다.');
-      }
-    } catch (err) {
-      console.error('합격표시관리대장 DB 저장 실패:', err);
-      if (!silent) alert('DB 저장 중 오류가 발생했습니다. 로컬에는 임시 저장되었습니다.');
+    if (_docLedgerSaveInFlight) {
+      _docLedgerSavePending = true;
+      if (!silent) _docLedgerSavePendingSilent = false;
+      return _docLedgerSaveInFlight;
     }
+
+    const executeSave = async (curSilent) => {
+      _docLedgerSavingInProgress = true;
+      try {
+        const curPayload = buildDocLedgerPayload();
+        const docRef = db.collection('pms_metadata').doc('doc_pass_ledger');
+        const baseSnap = _docLedgerBaseSnap || { eMap: new Map(), iMap: new Map() };
+        let merged = { entries: curPayload.entries, importedRows: curPayload.importedRows };
+
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const r = snap.exists ? (snap.data() || {}) : {};
+          merged = mergeDocLedgerThreeWay(
+            baseSnap,
+            curPayload.entries,
+            curPayload.importedRows,
+            r.entries,
+            r.importedRows
+          );
+          tx.set(docRef, {
+            entries: merged.entries,
+            importedRows: merged.importedRows,
+            updatedAt: new Date().toISOString(),
+            updatedBy: state.currentUser ? `${state.currentUser.name}(${state.currentUser.loginId})` : ''
+          });
+        });
+
+        const nextLocalPayload = { entries: merged.entries, importedRows: merged.importedRows, _fromDb: true };
+        try { localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(nextLocalPayload)); } catch (e) { /* ignore */ }
+        syncDocLedgerBaseSnapshot(merged.entries, merged.importedRows);
+        loadDocLedgerRows();
+        if (!curSilent) {
+          renderDocLedgerTable(true);
+          showToast('합격표시관리대장이 DB에 저장 및 확정되었습니다.');
+        }
+      } catch (err) {
+        console.error('합격표시관리대장 DB 저장 실패:', err);
+        if (!curSilent) alert('DB 저장 중 오류가 발생했습니다. 로컬에는 임시 저장되었습니다.');
+      } finally {
+        _docLedgerSavingInProgress = false;
+      }
+    };
+
+    _docLedgerSaveInFlight = (async () => {
+      await executeSave(silent);
+      while (_docLedgerSavePending) {
+        const nextSilent = _docLedgerSavePendingSilent;
+        _docLedgerSavePending = false;
+        _docLedgerSavePendingSilent = true;
+        await executeSave(nextSilent);
+      }
+    })().finally(() => {
+      _docLedgerSaveInFlight = null;
+    });
+    return _docLedgerSaveInFlight;
   }
 
   function populateDocLedgerYearSelect() {
@@ -42551,6 +43539,7 @@
 
     saveLocalInspectionV2();
     if (typeof syncDailyV2ActualsForDate === 'function') syncDailyV2ActualsForDate(todayStr);
+    tryAutoCompleteNonQualityCertRow(cRow);
     if (typeof saveInspectionV2ToDb === 'function') saveInspectionV2ToDb(true);
     markAsDirty(true);
 
@@ -43159,17 +44148,89 @@
     } catch (e) { /* ignore */ }
   }
 
+  let _userReqBaseMap = new Map();
+  let _userReqSaveInFlight = null;
+  let _userReqSavePending = false;
+  let _userReqSavingInProgress = false;
+
+  function syncUserRequestsBaseSnapshot(items) {
+    const m = new Map();
+    (Array.isArray(items) ? items : []).forEach(it => {
+      if (it && it.id) {
+        try { m.set(String(it.id), JSON.stringify(it)); } catch (e) { /* ignore */ }
+      }
+    });
+    _userReqBaseMap = m;
+  }
+
+  function mergeUserRequestsThreeWay(baseMap, localItems, remoteItems) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const localMap = new Map();
+    (Array.isArray(localItems) ? localItems : []).forEach(it => {
+      if (it && it.id) localMap.set(String(it.id), it);
+    });
+    const mergedMap = new Map();
+    (Array.isArray(remoteItems) ? remoteItems : []).forEach(it => {
+      if (it && it.id) mergedMap.set(String(it.id), it);
+    });
+    localMap.forEach((it, id) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(it); } catch (e) { /* ignore */ }
+      if (!bMap.has(id) || !lJson || lJson !== bMap.get(id)) {
+        mergedMap.set(id, it);
+      }
+    });
+    bMap.forEach((_, id) => {
+      if (!localMap.has(id)) {
+        mergedMap.delete(id);
+      }
+    });
+    return pruneUserRequests(Array.from(mergedMap.values()));
+  }
+
   async function saveUserRequestsToDb() {
     saveLocalUserRequests();
     if (!isFirestoreActive || !db) return;
-    try {
-      await db.collection('pms_metadata').doc('user_requests').set({
-        items: state.userRequests,
-        updatedAtMs: Date.now()
-      });
-    } catch (err) {
-      console.warn('업무 알림/요청 DB 저장 실패:', err);
+    if (_userReqSaveInFlight) {
+      _userReqSavePending = true;
+      return _userReqSaveInFlight;
     }
+
+    const executeSave = async () => {
+      _userReqSavingInProgress = true;
+      try {
+        const docRef = db.collection('pms_metadata').doc('user_requests');
+        const localItems = JSON.parse(JSON.stringify(state.userRequests || []));
+        let finalItems = localItems;
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const rItems = (snap.exists && Array.isArray(snap.data()?.items)) ? snap.data().items : [];
+          finalItems = mergeUserRequestsThreeWay(_userReqBaseMap, localItems, rItems);
+          tx.set(docRef, {
+            items: finalItems,
+            updatedAtMs: Date.now()
+          });
+        });
+        state.userRequests = finalItems;
+        syncUserRequestsBaseSnapshot(finalItems);
+        saveLocalUserRequests();
+      } catch (err) {
+        console.warn('업무 알림/요청 DB 저장 실패:', err);
+      } finally {
+        _userReqSavingInProgress = false;
+      }
+    };
+
+    _userReqSaveInFlight = (async () => {
+      await executeSave();
+      while (_userReqSavePending) {
+        _userReqSavePending = false;
+        await executeSave();
+      }
+    })().finally(() => {
+      _userReqSaveInFlight = null;
+    });
+    return _userReqSaveInFlight;
   }
 
   function playUserNotificationChime() {
@@ -43265,9 +44326,12 @@
     let isFirst = true;
     try {
       userRequestsUnsubscribe = db.collection('pms_metadata').doc('user_requests').onSnapshot((doc) => {
+        if (doc.metadata && doc.metadata.hasPendingWrites) return;
+        if (_userReqSavingInProgress || _userReqSaveInFlight) return;
         const data = doc.exists ? doc.data() : null;
         const items = pruneUserRequests(Array.isArray(data?.items) ? data.items : []);
         state.userRequests = items;
+        syncUserRequestsBaseSnapshot(items);
         saveLocalUserRequests();
         checkAndNotifyIncomingUserRequests(items, isFirst);
         isFirst = false;

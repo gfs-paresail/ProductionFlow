@@ -375,15 +375,85 @@
           const d = doc.data() || {};
           if (d.data && typeof d.data === 'object') {
             bucket[sk] = d.data;
+            syncSliceBaseSnapshot(y, sk, d.data);
             saveLocalSlice(y, sk);
           }
         }
       });
       bpState.loadedYears.add(y);
       renderAll();
+      startYearRealtimeSync(y);
     } catch (err) {
       console.warn('사업계획 DB 조회 실패:', err);
     }
+  }
+
+  const _bpSliceUnsubs = new Map();
+  function startYearRealtimeSync(year) {
+    const y = String(year || bpState.year || new Date().getFullYear());
+    const { active, db: firestoreDb } = getFirestoreHandle();
+    if (!active || !firestoreDb) return;
+    SLICE_KEYS.forEach(sk => {
+      const subKey = `${y}__${sk}`;
+      if (_bpSliceUnsubs.has(subKey)) return;
+      try {
+        const unsub = firestoreDb.collection('pms_metadata').doc(`biz_plan_${y}__${sk}`).onSnapshot((snap) => {
+          if (!snap.exists) return;
+          if (snap.metadata && snap.metadata.hasPendingWrites) return;
+          if (_bpSaveInFlight) return;
+          const d = snap.data() || {};
+          if (!d.data || typeof d.data !== 'object') return;
+          const bucket = ensureYearBucket(y);
+          let nextJson = '', prevJson = '';
+          try {
+            nextJson = JSON.stringify(d.data);
+            prevJson = JSON.stringify(bucket[sk] || {});
+          } catch (e) { /* ignore */ }
+          if (nextJson && nextJson === prevJson) {
+            syncSliceBaseSnapshot(y, sk, d.data);
+            return;
+          }
+          bucket[sk] = d.data;
+          syncSliceBaseSnapshot(y, sk, d.data);
+          saveLocalSlice(y, sk);
+          const tab = document.getElementById('tab-biz-plan');
+          if (tab && tab.classList.contains('active') && String(bpState.year) === y) {
+            renderAll();
+          }
+        }, (err) => {
+          console.warn(`사업계획 실시간 동기화 오류 (${subKey}):`, err);
+        });
+        _bpSliceUnsubs.set(subKey, unsub);
+      } catch (e) { /* ignore */ }
+    });
+  }
+
+  const _bpBaseMapBySlice = new Map();
+  let _bpSaveInFlight = null;
+
+  function syncSliceBaseSnapshot(year, sliceKey, dataObj) {
+    const m = new Map();
+    Object.entries(dataObj && typeof dataObj === 'object' ? dataObj : {}).forEach(([k, v]) => {
+      try { m.set(k, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    });
+    _bpBaseMapBySlice.set(`${year}__${sliceKey}`, m);
+  }
+
+  function mergeSliceObjThreeWay(baseMap, localObj, remoteObj) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const lObj = (localObj && typeof localObj === 'object') ? localObj : {};
+    const merged = { ...((remoteObj && typeof remoteObj === 'object') ? remoteObj : {}) };
+    Object.entries(lObj).forEach(([k, v]) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(v); } catch (e) { /* ignore */ }
+      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+        merged[k] = v;
+      }
+    });
+    bMap.forEach((_, k) => {
+      if (!Object.prototype.hasOwnProperty.call(lObj, k)) delete merged[k];
+    });
+    return merged;
   }
 
   async function saveSliceToDb(year, sliceKey, silent = false) {
@@ -398,25 +468,46 @@
       }
       return;
     }
-    try {
-      const cleanData = JSON.parse(JSON.stringify(bucket[sliceKey] || {}));
-      await firestoreDb.collection('pms_metadata').doc(`biz_plan_${y}__${sliceKey}`).set({
-        year: y,
-        sliceKey,
-        data: cleanData,
-        updatedAt: Date.now(),
-        updatedBy: getCurrentUser()?.name || getCurrentUser()?.loginId || ''
-      });
-      if (!silent && typeof root.showToast === 'function') {
-        const label = sliceKey === 'prod' ? '생산계획(사업)' : (sliceKey === 'prices' ? '단가' : (TEAM_DEFS.find(t => t.key === sliceKey)?.label || sliceKey));
-        root.showToast(`${y}년 사업계획 [${label}]이 DB에 저장되었습니다.`);
-      }
-    } catch (err) {
-      console.error('사업계획 DB 저장 실패:', err);
-      if (!silent && typeof root.showToast === 'function') {
-        root.showToast(`DB 저장 실패: ${err?.message || '알 수 없는 오류'}`);
-      }
+    if (_bpSaveInFlight) {
+      try { await _bpSaveInFlight; } catch (e) { /* ignore */ }
     }
+    _bpSaveInFlight = (async () => {
+      try {
+        const cleanData = JSON.parse(JSON.stringify(bucket[sliceKey] || {}));
+        const docRef = firestoreDb.collection('pms_metadata').doc(`biz_plan_${y}__${sliceKey}`);
+        const baseMap = _bpBaseMapBySlice.get(`${y}__${sliceKey}`) || new Map();
+        let finalData = cleanData;
+        await firestoreDb.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const remoteData = (snap.exists && snap.data()?.data && typeof snap.data().data === 'object')
+            ? snap.data().data
+            : {};
+          finalData = mergeSliceObjThreeWay(baseMap, cleanData, remoteData);
+          tx.set(docRef, {
+            year: y,
+            sliceKey,
+            data: finalData,
+            updatedAt: Date.now(),
+            updatedBy: getCurrentUser()?.name || getCurrentUser()?.loginId || ''
+          });
+        });
+        bucket[sliceKey] = finalData;
+        syncSliceBaseSnapshot(y, sliceKey, finalData);
+        saveLocalSlice(y, sliceKey);
+        if (!silent && typeof root.showToast === 'function') {
+          const label = sliceKey === 'prod' ? '생산계획(사업)' : (sliceKey === 'prices' ? '단가' : (TEAM_DEFS.find(t => t.key === sliceKey)?.label || sliceKey));
+          root.showToast(`${y}년 사업계획 [${label}]이 DB에 저장되었습니다.`);
+        }
+      } catch (err) {
+        console.error('사업계획 DB 저장 실패:', err);
+        if (!silent && typeof root.showToast === 'function') {
+          root.showToast(`DB 저장 실패: ${err?.message || '알 수 없는 오류'}`);
+        }
+      }
+    })().finally(() => {
+      _bpSaveInFlight = null;
+    });
+    return _bpSaveInFlight;
   }
 
   function renderMonthsDropdown() {

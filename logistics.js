@@ -161,8 +161,151 @@
     } catch (e) { /* ignore */ }
   }
 
+  let _lgBaseSnap = null;
+  let _lgSaveInFlight = null;
+  let _lgSavePending = false;
+  let _lgSavePendingSilent = true;
+  let _lgSaveGen = 0;
+  let _lgSavingInProgress = false;
+  let _lgUnsubscribe = null;
+
+  function lgItemKey(item, fallbackPrefix) {
+    if (!item || typeof item !== 'object') return '';
+    if (item.id) return String(item.id);
+    if (item.lotKey) return String(item.lotKey);
+    if (item.lotNo && item.code) return `${item.code}__${item.lotNo}`;
+    return fallbackPrefix ? `${fallbackPrefix}__${JSON.stringify(item)}` : JSON.stringify(item);
+  }
+
+  function snapshotObjToMap(obj) {
+    const m = new Map();
+    Object.entries(obj && typeof obj === 'object' ? obj : {}).forEach(([k, v]) => {
+      try { m.set(k, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    });
+    return m;
+  }
+
+  function snapshotArrToMap(arr, prefix) {
+    const m = new Map();
+    (Array.isArray(arr) ? arr : []).forEach(item => {
+      const k = lgItemKey(item, prefix);
+      if (k) {
+        try { m.set(k, JSON.stringify(item)); } catch (e) { /* ignore */ }
+      }
+    });
+    return m;
+  }
+
+  function syncLogisticsBaseSnapshot(src) {
+    const s = src || lgState;
+    _lgBaseSnap = {
+      zones: snapshotArrToMap(s.zones, 'z'),
+      rackPositions: snapshotObjToMap(s.rackPositions),
+      disabledSlots: snapshotObjToMap(s.disabledSlots),
+      palletStandards: snapshotObjToMap(s.palletStandards),
+      lotRecords: snapshotObjToMap(s.lotRecords),
+      outboundHistory: snapshotArrToMap(s.outboundHistory, 'oh'),
+      outboundPending: snapshotArrToMap(s.outboundPending, 'op'),
+      manualLots: snapshotArrToMap(s.manualLots, 'ml'),
+      excludedCertIds: snapshotObjToMap(s.excludedCertIds),
+      rackNames: snapshotObjToMap(s.rackNames),
+      gridRows: Number(s.gridRows) || 6,
+      gridCols: Number(s.gridCols) || 8
+    };
+  }
+
+  function mergeLgObjThreeWay(baseMap, localObj, remoteObj) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const lObj = (localObj && typeof localObj === 'object') ? localObj : {};
+    const merged = { ...((remoteObj && typeof remoteObj === 'object') ? remoteObj : {}) };
+    Object.entries(lObj).forEach(([k, v]) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(v); } catch (e) { /* ignore */ }
+      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+        merged[k] = v;
+      }
+    });
+    bMap.forEach((_, k) => {
+      if (!Object.prototype.hasOwnProperty.call(lObj, k)) {
+        delete merged[k];
+      }
+    });
+    return merged;
+  }
+
+  function mergeLgArrThreeWay(baseMap, localArr, remoteArr, prefix) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const localMap = new Map();
+    (Array.isArray(localArr) ? localArr : []).forEach(item => {
+      const k = lgItemKey(item, prefix);
+      if (k) localMap.set(k, item);
+    });
+    const mergedMap = new Map();
+    (Array.isArray(remoteArr) ? remoteArr : []).forEach(item => {
+      const k = lgItemKey(item, prefix);
+      if (k) mergedMap.set(k, item);
+    });
+    localMap.forEach((lItem, k) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(lItem); } catch (e) { /* ignore */ }
+      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+        mergedMap.set(k, lItem);
+      }
+    });
+    bMap.forEach((_, k) => {
+      if (!localMap.has(k)) {
+        mergedMap.delete(k);
+      }
+    });
+    return Array.from(mergedMap.values());
+  }
+
+  function applyRemoteLogisticsData(d) {
+    if (!d || typeof d !== 'object') return;
+    if (Array.isArray(d.zones) && d.zones.length > 0) lgState.zones = d.zones;
+    if (d.rackPositions && typeof d.rackPositions === 'object') lgState.rackPositions = d.rackPositions;
+    if (d.disabledSlots && typeof d.disabledSlots === 'object') lgState.disabledSlots = d.disabledSlots;
+    if (d.palletStandards && typeof d.palletStandards === 'object') lgState.palletStandards = d.palletStandards;
+    if (d.lotRecords && typeof d.lotRecords === 'object') lgState.lotRecords = d.lotRecords;
+    if (Array.isArray(d.outboundHistory)) lgState.outboundHistory = d.outboundHistory;
+    if (Array.isArray(d.outboundPending)) lgState.outboundPending = d.outboundPending;
+    if (Array.isArray(d.manualLots)) lgState.manualLots = d.manualLots;
+    if (d.excludedCertIds && typeof d.excludedCertIds === 'object') lgState.excludedCertIds = d.excludedCertIds;
+    if (Number(d.gridRows) >= 4) lgState.gridRows = Number(d.gridRows);
+    if (Number(d.gridCols) >= 4) lgState.gridCols = Number(d.gridCols);
+    if (d.rackNames && typeof d.rackNames === 'object') lgState.rackNames = d.rackNames;
+    syncLogisticsBaseSnapshot(lgState);
+    saveLocal();
+  }
+
+  function startRealtimeSync() {
+    const db = deps.getDb();
+    const active = deps.isFirestoreActive();
+    if (!active || !db || _lgUnsubscribe) return;
+    try {
+      _lgUnsubscribe = db.collection('pms_metadata').doc('logistics_data').onSnapshot((snap) => {
+        if (!snap.exists) return;
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
+        if (_lgSavingInProgress || _lgSaveInFlight) return;
+        const d = snap.data() || {};
+        applyRemoteLogisticsData(d);
+        const tab = document.getElementById('tab-logistics');
+        if (tab && tab.classList.contains('active')) {
+          render();
+        }
+      }, (err) => {
+        console.warn('[Logistics] 실시간 동기화 오류:', err);
+      });
+    } catch (e) {
+      console.warn('[Logistics] 실시간 리스너 등록 실패:', e);
+    }
+  }
+
   async function loadFromDb() {
-    if (lgState.dbLoaded) return;
+    if (lgState.dbLoaded) {
+      startRealtimeSync();
+      return;
+    }
     const db = deps.getDb();
     const active = deps.isFirestoreActive();
     if (!active || !db) return;
@@ -170,27 +313,18 @@
       const doc = await db.collection('pms_metadata').doc('logistics_data').get();
       lgState.dbLoaded = true;
       if (doc.exists && doc.data()) {
-        const d = doc.data();
-        if (Array.isArray(d.zones) && d.zones.length > 0) lgState.zones = d.zones;
-        if (d.rackPositions && typeof d.rackPositions === 'object') lgState.rackPositions = d.rackPositions;
-        if (d.disabledSlots && typeof d.disabledSlots === 'object') lgState.disabledSlots = d.disabledSlots;
-        if (d.palletStandards && typeof d.palletStandards === 'object') lgState.palletStandards = d.palletStandards;
-        if (d.lotRecords && typeof d.lotRecords === 'object') lgState.lotRecords = d.lotRecords;
-        if (Array.isArray(d.outboundHistory)) lgState.outboundHistory = d.outboundHistory;
-        if (Array.isArray(d.outboundPending)) lgState.outboundPending = d.outboundPending;
-        if (Array.isArray(d.manualLots)) lgState.manualLots = d.manualLots;
-        if (d.excludedCertIds && typeof d.excludedCertIds === 'object') lgState.excludedCertIds = d.excludedCertIds;
-        if (Number(d.gridRows) >= 4) lgState.gridRows = Number(d.gridRows);
-        if (Number(d.gridCols) >= 4) lgState.gridCols = Number(d.gridCols);
-        if (d.rackNames && typeof d.rackNames === 'object') lgState.rackNames = d.rackNames;
-        saveLocal();
+        applyRemoteLogisticsData(doc.data());
+      } else {
+        syncLogisticsBaseSnapshot(lgState);
       }
+      startRealtimeSync();
     } catch (e) {
       console.warn('[Logistics] DB 로드 실패:', e);
     }
   }
 
   async function saveToDb(silent = false) {
+    _lgSaveGen += 1;
     saveLocal();
     const db = deps.getDb();
     const active = deps.isFirestoreActive();
@@ -198,29 +332,90 @@
       if (!silent) deps.showToast('로컬에 저장되었습니다. (DB 미연결)');
       return false;
     }
-    try {
-      await db.collection('pms_metadata').doc('logistics_data').set({
-        zones: lgState.zones,
-        rackPositions: lgState.rackPositions,
-        disabledSlots: lgState.disabledSlots,
-        palletStandards: lgState.palletStandards,
-        lotRecords: lgState.lotRecords,
-        outboundHistory: lgState.outboundHistory,
-        outboundPending: lgState.outboundPending,
-        manualLots: lgState.manualLots,
-        excludedCertIds: lgState.excludedCertIds,
-        gridRows: lgState.gridRows,
-        gridCols: lgState.gridCols,
-        rackNames: lgState.rackNames,
-        updatedAt: Date.now()
-      });
-      if (!silent) deps.showToast('물류관리 데이터가 DB에 저장되었습니다.');
-      return true;
-    } catch (e) {
-      console.error('[Logistics] DB 저장 실패:', e);
-      if (!silent) deps.showToast('DB 저장에 실패했습니다.');
-      return false;
+    if (_lgSaveInFlight) {
+      _lgSavePending = true;
+      if (!silent) _lgSavePendingSilent = false;
+      return _lgSaveInFlight;
     }
+
+    const executeSave = async (curSilent) => {
+      const genAtStart = _lgSaveGen;
+      _lgSavingInProgress = true;
+      try {
+        const docRef = db.collection('pms_metadata').doc('logistics_data');
+        const base = _lgBaseSnap || {
+          zones: new Map(), rackPositions: new Map(), disabledSlots: new Map(),
+          palletStandards: new Map(), lotRecords: new Map(), outboundHistory: new Map(),
+          outboundPending: new Map(), manualLots: new Map(), excludedCertIds: new Map(),
+          rackNames: new Map(), gridRows: lgState.gridRows, gridCols: lgState.gridCols
+        };
+        const localSnap = JSON.parse(JSON.stringify({
+          zones: lgState.zones,
+          rackPositions: lgState.rackPositions,
+          disabledSlots: lgState.disabledSlots,
+          palletStandards: lgState.palletStandards,
+          lotRecords: lgState.lotRecords,
+          outboundHistory: lgState.outboundHistory,
+          outboundPending: lgState.outboundPending,
+          manualLots: lgState.manualLots,
+          excludedCertIds: lgState.excludedCertIds,
+          gridRows: lgState.gridRows,
+          gridCols: lgState.gridCols,
+          rackNames: lgState.rackNames
+        }));
+
+        let finalPayload = localSnap;
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const r = snap.exists ? (snap.data() || {}) : {};
+          const mergedZones = mergeLgArrThreeWay(base.zones, localSnap.zones, r.zones, 'z');
+          finalPayload = {
+            zones: mergedZones.length > 0 ? mergedZones : localSnap.zones,
+            rackPositions: mergeLgObjThreeWay(base.rackPositions, localSnap.rackPositions, r.rackPositions),
+            disabledSlots: mergeLgObjThreeWay(base.disabledSlots, localSnap.disabledSlots, r.disabledSlots),
+            palletStandards: mergeLgObjThreeWay(base.palletStandards, localSnap.palletStandards, r.palletStandards),
+            lotRecords: mergeLgObjThreeWay(base.lotRecords, localSnap.lotRecords, r.lotRecords),
+            outboundHistory: mergeLgArrThreeWay(base.outboundHistory, localSnap.outboundHistory, r.outboundHistory, 'oh'),
+            outboundPending: mergeLgArrThreeWay(base.outboundPending, localSnap.outboundPending, r.outboundPending, 'op'),
+            manualLots: mergeLgArrThreeWay(base.manualLots, localSnap.manualLots, r.manualLots, 'ml'),
+            excludedCertIds: mergeLgObjThreeWay(base.excludedCertIds, localSnap.excludedCertIds, r.excludedCertIds),
+            rackNames: mergeLgObjThreeWay(base.rackNames, localSnap.rackNames, r.rackNames),
+            gridRows: (localSnap.gridRows !== base.gridRows) ? localSnap.gridRows : (Number(r.gridRows) >= 4 ? Number(r.gridRows) : localSnap.gridRows),
+            gridCols: (localSnap.gridCols !== base.gridCols) ? localSnap.gridCols : (Number(r.gridCols) >= 4 ? Number(r.gridCols) : localSnap.gridCols),
+            updatedAt: Date.now()
+          };
+          tx.set(docRef, finalPayload);
+        });
+
+        if (_lgSaveGen === genAtStart) {
+          applyRemoteLogisticsData(finalPayload);
+        } else {
+          syncLogisticsBaseSnapshot(finalPayload);
+        }
+        if (!curSilent) deps.showToast('물류관리 데이터가 DB에 저장되었습니다.');
+        return true;
+      } catch (e) {
+        console.error('[Logistics] DB 저장 실패:', e);
+        if (!curSilent) deps.showToast('DB 저장에 실패했습니다.');
+        return false;
+      } finally {
+        _lgSavingInProgress = false;
+      }
+    };
+
+    _lgSaveInFlight = (async () => {
+      const ok = await executeSave(silent);
+      while (_lgSavePending) {
+        const nextSilent = _lgSavePendingSilent;
+        _lgSavePending = false;
+        _lgSavePendingSilent = true;
+        await executeSave(nextSilent);
+      }
+      return ok;
+    })().finally(() => {
+      _lgSaveInFlight = null;
+    });
+    return _lgSaveInFlight;
   }
 
   function buildAllSlots() {

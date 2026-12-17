@@ -502,7 +502,108 @@
     return { active, db: firestoreDb };
   }
 
+  let _ncrBaseSnap = null;
+  let _ncrSaveInFlight = null;
+  let _ncrSavePending = false;
+  let _ncrSavePendingSilent = true;
+  let _ncrSaveGen = 0;
+  let _ncrSavingInProgress = false;
+  let _ncrUnsubscribe = null;
+
+  function ncrRowKey(r) {
+    if (!r || typeof r !== 'object') return '';
+    if (r.id) return String(r.id);
+    return `${r.date || ''}__${r.code || ''}__${r.lotNo || ''}__${r.pbaCode || ''}`;
+  }
+
+  function ncrBomKey(b) {
+    if (!b || typeof b !== 'object') return '';
+    if (b.id) return String(b.id);
+    if (b.code) return String(b.code).trim().toUpperCase();
+    return JSON.stringify(b);
+  }
+
+  function syncNcrBaseSnapshot(rows, boms) {
+    const rowsMap = new Map();
+    (Array.isArray(rows) ? rows : []).forEach(r => {
+      const k = ncrRowKey(r);
+      if (k) {
+        try { rowsMap.set(k, JSON.stringify(r)); } catch (e) { /* ignore */ }
+      }
+    });
+    const bomsMap = new Map();
+    (Array.isArray(boms) ? boms : []).forEach(b => {
+      const k = ncrBomKey(b);
+      if (k) {
+        try { bomsMap.set(k, JSON.stringify(b)); } catch (e) { /* ignore */ }
+      }
+    });
+    _ncrBaseSnap = { rowsMap, bomsMap };
+  }
+
+  function mergeNcrArrThreeWay(baseMap, localArr, remoteArr, keyFn) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const localMap = new Map();
+    (Array.isArray(localArr) ? localArr : []).forEach(item => {
+      const k = keyFn(item);
+      if (k) localMap.set(k, item);
+    });
+    const mergedMap = new Map();
+    (Array.isArray(remoteArr) ? remoteArr : []).forEach(item => {
+      const k = keyFn(item);
+      if (k) mergedMap.set(k, item);
+    });
+    localMap.forEach((lItem, k) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(lItem); } catch (e) { /* ignore */ }
+      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+        mergedMap.set(k, lItem);
+      }
+    });
+    bMap.forEach((_, k) => {
+      if (!localMap.has(k)) {
+        mergedMap.delete(k);
+      }
+    });
+    return Array.from(mergedMap.values());
+  }
+
+  function applyRemoteNcrData(d) {
+    if (!d || typeof d !== 'object') return;
+    if (Array.isArray(d.rows) && (d.rows.length > 0 || ncrState.rows.length === 0)) {
+      ncrState.rows = d.rows;
+    }
+    if (Array.isArray(d.boms) && d.boms.length > 0) ncrState.boms = mergeDefaultPbaBoms(d.boms);
+    if (d.erpOrders && typeof d.erpOrders === 'object' && (Object.keys(d.erpOrders).length > 0 || Object.keys(ncrState.erpOrders || {}).length === 0)) {
+      ncrState.erpOrders = d.erpOrders;
+    }
+    if (Array.isArray(d.erpMats) && (d.erpMats.length > 0 || (ncrState.erpMats || []).length === 0)) {
+      ncrState.erpMats = d.erpMats;
+    }
+    syncNcrBaseSnapshot(ncrState.rows, ncrState.boms);
+    saveLocal();
+    renderAll();
+  }
+
+  function startRealtimeSync() {
+    const { active, db: firestoreDb } = getFirestoreHandle();
+    if (!active || !firestoreDb || _ncrUnsubscribe) return;
+    try {
+      _ncrUnsubscribe = firestoreDb.collection('pms_metadata').doc('ncr_ledger').onSnapshot((snap) => {
+        if (!snap.exists) return;
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
+        if (_ncrSavingInProgress || _ncrSaveInFlight) return;
+        applyRemoteNcrData(snap.data() || {});
+      }, (err) => {
+        console.warn('부적합관리대장 실시간 동기화 오류:', err);
+      });
+    } catch (e) {
+      console.warn('부적합관리대장 실시간 리스너 등록 실패:', e);
+    }
+  }
+
   async function saveToDb(silent = false) {
+    _ncrSaveGen += 1;
     saveLocal();
     const { active, db: firestoreDb } = getFirestoreHandle();
     if (!active || !firestoreDb) {
@@ -511,28 +612,81 @@
       }
       return;
     }
-    try {
-      const payload = {
-        rows: ncrState.rows,
-        boms: ncrState.boms,
-        updatedAt: Date.now()
-      };
-      const erpJsonLen = JSON.stringify(ncrState.erpOrders || {}).length + JSON.stringify(ncrState.erpMats || []).length;
-      if (erpJsonLen < 650000) {
-        payload.erpOrders = ncrState.erpOrders || {};
-        payload.erpMats = ncrState.erpMats || [];
-      }
-      const cleanPayload = JSON.parse(JSON.stringify(payload));
-      await firestoreDb.collection('pms_metadata').doc('ncr_ledger').set(cleanPayload);
-      if (!silent && typeof root.showToast === 'function') {
-        root.showToast('부적합관리대장이 DB에 저장되었습니다.');
-      }
-    } catch (err) {
-      console.error('부적합관리대장 DB 저장 실패:', err);
-      if (!silent && typeof root.showToast === 'function') {
-        root.showToast(`DB 저장 실패: ${err?.message || '알 수 없는 오류'}`);
-      }
+    if (_ncrSaveInFlight) {
+      _ncrSavePending = true;
+      if (!silent) _ncrSavePendingSilent = false;
+      return _ncrSaveInFlight;
     }
+
+    const executeSave = async (curSilent) => {
+      const genAtStart = _ncrSaveGen;
+      _ncrSavingInProgress = true;
+      try {
+        const docRef = firestoreDb.collection('pms_metadata').doc('ncr_ledger');
+        const base = _ncrBaseSnap || { rowsMap: new Map(), bomsMap: new Map() };
+        const localRows = JSON.parse(JSON.stringify(ncrState.rows || []));
+        const localBoms = JSON.parse(JSON.stringify(ncrState.boms || []));
+        const erpJsonLen = JSON.stringify(ncrState.erpOrders || {}).length + JSON.stringify(ncrState.erpMats || []).length;
+
+        let finalRows = localRows;
+        let finalBoms = localBoms;
+
+        await firestoreDb.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const r = snap.exists ? (snap.data() || {}) : {};
+          const rRows = Array.isArray(r.rows) ? r.rows : [];
+          const rBoms = Array.isArray(r.boms) ? r.boms : [];
+
+          finalRows = mergeNcrArrThreeWay(base.rowsMap, localRows, rRows, ncrRowKey);
+          finalBoms = mergeNcrArrThreeWay(base.bomsMap, localBoms, rBoms, ncrBomKey);
+          if (finalBoms.length === 0 && localBoms.length > 0) finalBoms = localBoms;
+
+          const payload = {
+            rows: finalRows,
+            boms: finalBoms,
+            updatedAt: Date.now()
+          };
+          if (erpJsonLen < 650000) {
+            payload.erpOrders = ncrState.erpOrders || {};
+            payload.erpMats = ncrState.erpMats || [];
+          } else if (r.erpOrders || r.erpMats) {
+            if (r.erpOrders) payload.erpOrders = r.erpOrders;
+            if (r.erpMats) payload.erpMats = r.erpMats;
+          }
+          tx.set(docRef, JSON.parse(JSON.stringify(payload)));
+        });
+
+        if (_ncrSaveGen === genAtStart) {
+          ncrState.rows = finalRows;
+          ncrState.boms = mergeDefaultPbaBoms(finalBoms);
+          saveLocal();
+        }
+        syncNcrBaseSnapshot(finalRows, finalBoms);
+        if (!curSilent && typeof root.showToast === 'function') {
+          root.showToast('부적합관리대장이 DB에 저장되었습니다.');
+        }
+      } catch (err) {
+        console.error('부적합관리대장 DB 저장 실패:', err);
+        if (!curSilent && typeof root.showToast === 'function') {
+          root.showToast(`DB 저장 실패: ${err?.message || '알 수 없는 오류'}`);
+        }
+      } finally {
+        _ncrSavingInProgress = false;
+      }
+    };
+
+    _ncrSaveInFlight = (async () => {
+      await executeSave(silent);
+      while (_ncrSavePending) {
+        const nextSilent = _ncrSavePendingSilent;
+        _ncrSavePending = false;
+        _ncrSavePendingSilent = true;
+        await executeSave(nextSilent);
+      }
+    })().finally(() => {
+      _ncrSaveInFlight = null;
+    });
+    return _ncrSaveInFlight;
   }
 
   async function loadFromDb() {
@@ -542,20 +696,11 @@
     try {
       const doc = await firestoreDb.collection('pms_metadata').doc('ncr_ledger').get();
       if (doc.exists) {
-        const d = doc.data() || {};
-        if (Array.isArray(d.rows) && (d.rows.length > 0 || ncrState.rows.length === 0)) {
-          ncrState.rows = d.rows;
-        }
-        if (Array.isArray(d.boms) && d.boms.length > 0) ncrState.boms = mergeDefaultPbaBoms(d.boms);
-        if (d.erpOrders && typeof d.erpOrders === 'object' && (Object.keys(d.erpOrders).length > 0 || Object.keys(ncrState.erpOrders || {}).length === 0)) {
-          ncrState.erpOrders = d.erpOrders;
-        }
-        if (Array.isArray(d.erpMats) && (d.erpMats.length > 0 || (ncrState.erpMats || []).length === 0)) {
-          ncrState.erpMats = d.erpMats;
-        }
-        saveLocal();
-        renderAll();
+        applyRemoteNcrData(doc.data() || {});
+      } else {
+        syncNcrBaseSnapshot(ncrState.rows, ncrState.boms);
       }
+      startRealtimeSync();
     } catch (err) {
       console.warn('부적합관리대장 DB 조회 실패:', err);
     }

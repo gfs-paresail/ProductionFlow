@@ -127,15 +127,71 @@
         const d = doc.data();
         if (d.overrides && typeof d.overrides === 'object') {
           wfState.overrides = d.overrides;
+          syncWfBaseSnapshot(d.overrides);
           saveWfOverrides();
         }
         if (Number(d.dailyHours) > 0) {
           wfState.dailyHours = Number(d.dailyHours);
         }
       }
+      startWfRealtimeSync();
     } catch (e) {
       console.warn('[BizPlanWorkforce] DB 로드 실패:', e);
     }
+  }
+
+  let _wfUnsubscribe = null;
+  function startWfRealtimeSync() {
+    const ctx = getCtx();
+    const db = typeof ctx.getDb === 'function' ? ctx.getDb() : null;
+    const active = typeof ctx.isFirestoreActive === 'function' ? ctx.isFirestoreActive() : false;
+    if (!active || !db || _wfUnsubscribe) return;
+    try {
+      _wfUnsubscribe = db.collection('pms_metadata').doc('bp_workforce_overrides').onSnapshot((snap) => {
+        if (!snap.exists) return;
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
+        if (_wfSaveInFlight) return;
+        const d = snap.data() || {};
+        if (d.overrides && typeof d.overrides === 'object') {
+          wfState.overrides = d.overrides;
+          syncWfBaseSnapshot(d.overrides);
+          saveWfOverrides();
+        }
+        if (Number(d.dailyHours) > 0) {
+          wfState.dailyHours = Number(d.dailyHours);
+        }
+      }, (err) => {
+        console.warn('[BizPlanWorkforce] 실시간 동기화 오류:', err);
+      });
+    } catch (e) { /* ignore */ }
+  }
+
+  let _wfBaseMap = new Map();
+  let _wfSaveInFlight = null;
+
+  function syncWfBaseSnapshot(ovObj) {
+    const m = new Map();
+    Object.entries(ovObj && typeof ovObj === 'object' ? ovObj : {}).forEach(([k, v]) => {
+      try { m.set(k, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    });
+    _wfBaseMap = m;
+  }
+
+  function mergeWfOverridesThreeWay(baseMap, localObj, remoteObj) {
+    const bMap = baseMap instanceof Map ? baseMap : new Map();
+    const lObj = (localObj && typeof localObj === 'object') ? localObj : {};
+    const merged = { ...((remoteObj && typeof remoteObj === 'object') ? remoteObj : {}) };
+    Object.entries(lObj).forEach(([k, v]) => {
+      let lJson = '';
+      try { lJson = JSON.stringify(v); } catch (e) { /* ignore */ }
+      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+        merged[k] = v;
+      }
+    });
+    bMap.forEach((_, k) => {
+      if (!Object.prototype.hasOwnProperty.call(lObj, k)) delete merged[k];
+    });
+    return merged;
   }
 
   async function saveWfOverridesToDb() {
@@ -147,19 +203,40 @@
       if (typeof root.showToast === 'function') root.showToast('로컬에 저장되었습니다. (DB 미연결)');
       return false;
     }
-    try {
-      await db.collection('pms_metadata').doc('bp_workforce_overrides').set({
-        overrides: wfState.overrides || {},
-        dailyHours: Number(wfState.dailyHours) || 8,
-        updatedAt: Date.now()
-      });
-      if (typeof root.showToast === 'function') root.showToast('공수·인원 집계 내역이 DB에 저장되었습니다.');
-      return true;
-    } catch (e) {
-      console.error('[BizPlanWorkforce] DB 저장 실패:', e);
-      if (typeof root.showToast === 'function') root.showToast('DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
-      return false;
+    if (_wfSaveInFlight) {
+      try { await _wfSaveInFlight; } catch (e) { /* ignore */ }
     }
+    _wfSaveInFlight = (async () => {
+      try {
+        const docRef = db.collection('pms_metadata').doc('bp_workforce_overrides');
+        const localOv = JSON.parse(JSON.stringify(wfState.overrides || {}));
+        let finalOv = localOv;
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const remoteOv = (snap.exists && snap.data()?.overrides && typeof snap.data().overrides === 'object')
+            ? snap.data().overrides
+            : {};
+          finalOv = mergeWfOverridesThreeWay(_wfBaseMap, localOv, remoteOv);
+          tx.set(docRef, {
+            overrides: finalOv,
+            dailyHours: Number(wfState.dailyHours) || 8,
+            updatedAt: Date.now()
+          });
+        });
+        wfState.overrides = finalOv;
+        syncWfBaseSnapshot(finalOv);
+        saveWfOverrides();
+        if (typeof root.showToast === 'function') root.showToast('공수·인원 집계 내역이 DB에 저장되었습니다.');
+        return true;
+      } catch (e) {
+        console.error('[BizPlanWorkforce] DB 저장 실패:', e);
+        if (typeof root.showToast === 'function') root.showToast('DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        return false;
+      }
+    })().finally(() => {
+      _wfSaveInFlight = null;
+    });
+    return _wfSaveInFlight;
   }
 
   function populateYearSelect(selEl, curYear) {
