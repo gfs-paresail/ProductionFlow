@@ -12003,6 +12003,129 @@ html.dark-mode .cal-day-note-pop-input {
   color: #0f172a;
 }
 
+/* 자재요청 요청번호 그룹 카드 (상단 요청번호 + 하단 다중 칩) */
+.cal-issue-group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  border-left: 3px solid #64748b;
+  background: #f8fafc;
+  color: #1e293b;
+  cursor: pointer;
+  transition: transform 0.1s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+  min-width: 0;
+}
+.cal-issue-group-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+.cal-issue-group-card.line-sensor {
+  border-left-color: #ef4444;
+  background: #fef2f2;
+  border-color: rgba(239, 68, 68, 0.24);
+}
+.cal-issue-group-card.line-guide {
+  border-left-color: #10b981;
+  background: #ecfdf5;
+  border-color: rgba(16, 185, 129, 0.24);
+}
+.cal-issue-group-card.line-receiver {
+  border-left-color: #3b82f6;
+  background: #eff6ff;
+  border-color: rgba(59, 130, 246, 0.24);
+}
+.cal-issue-group-card.is-dimmed {
+  opacity: 0.22;
+}
+.cal-issue-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.25;
+  min-width: 0;
+}
+.cal-issue-group-lot {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-issue-group-cnt {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+.cal-issue-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+.cal-issue-subchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: #1e293b;
+}
+.cal-issue-subchip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.cal-issue-subchip-qty {
+  flex-shrink: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #2563eb;
+}
+html.dark-mode .cal-issue-group-card {
+  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+}
+html.dark-mode .cal-issue-group-card.line-sensor { background: rgba(239, 68, 68, 0.16); }
+html.dark-mode .cal-issue-group-card.line-guide { background: rgba(16, 185, 129, 0.16); }
+html.dark-mode .cal-issue-group-card.line-receiver { background: rgba(59, 130, 246, 0.16); }
+html.dark-mode .cal-issue-group-head { color: #f1f5f9; }
+html.dark-mode .cal-issue-group-cnt { color: #94a3b8; }
+html.dark-mode .cal-issue-subchip {
+  background: rgba(15, 23, 42, 0.65);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+html.dark-mode .cal-issue-subchip-qty { color: #93c5fd; }
+.cal-issue-modal-row {
+  display: grid;
+  grid-template-columns: 1fr 88px 30px;
+  gap: 6px;
+  align-items: center;
+}
+.cal-issue-row-del {
+  width: 30px;
+  height: 32px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #dc2626;
+}
+
 .cal-status-dot {
   width: 7px;
   height: 7px;
@@ -12186,6 +12309,43 @@ html.dark-mode #plan-legend-filters .plan-legend-chip[data-color]:not([data-colo
   border-left-width: 3px;
   border-radius: 5px;
   font-size: 11px;
+}
+#cal-issue-day-detail .cal-detail-item {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+}
+#cal-issue-day-detail .cal-detail-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.35);
+}
+#cal-issue-day-detail .cal-detail-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#cal-issue-day-detail .cal-detail-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #334155;
+  padding: 3px 6px;
+  background: #f8fafc;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+html.dark-mode #cal-issue-day-detail .cal-detail-subrow {
+  background: rgba(15, 23, 42, 0.5);
+  color: #cbd5e1;
 }
 .cal-detail-item.line-sensor { border-left-color: #ef4444; }
 .cal-detail-item.line-guide { border-left-color: #10b981; }
@@ -13012,16 +13172,17 @@ html:not(.guest-readonly) #tab-receiver-plan:not(.auth-readonly-pane) #rp-excel-
 .dash-container {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   padding: 2px 0 18px;
 }
 
 .dash-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 12px 18px;
 }
 
 .dash-header-left {
@@ -13029,7 +13190,6 @@ html:not(.guest-readonly) #tab-receiver-plan:not(.auth-readonly-pane) #rp-excel-
   align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
-  justify-self: start;
   min-width: 0;
 }
 
@@ -13037,7 +13197,7 @@ html:not(.guest-readonly) #tab-receiver-plan:not(.auth-readonly-pane) #rp-excel-
   display: flex;
   align-items: center;
   justify-content: center;
-  justify-self: center;
+  margin: 0 auto;
 }
 
 .dash-view-switcher {
@@ -13110,21 +13270,20 @@ html.dark-mode .dash-view-switcher {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  justify-self: end;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
   min-width: 0;
 }
 
 @media (max-width: 1200px) {
   .dash-header {
-    grid-template-columns: 1fr;
+    justify-content: space-between;
   }
   .dash-header-center {
-    justify-self: center;
+    margin: 0 auto;
   }
   .dash-header-right {
-    justify-self: end;
+    justify-content: flex-end;
   }
 }
 
@@ -13777,13 +13936,14 @@ html.dark-mode .dash-badge.is-amber {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
+  table-layout: auto;
 }
 
 .dash-issue-table th {
   position: sticky;
   top: 0;
   z-index: 5;
-  padding: 8px 10px;
+  padding: 9px 12px;
   background: var(--th-bg, #f1f5f9);
   color: var(--th-text, #334155);
   font-weight: 700;
@@ -13793,7 +13953,7 @@ html.dark-mode .dash-badge.is-amber {
 }
 
 .dash-issue-table td {
-  padding: 7px 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--td-border, #e2e8f0);
   vertical-align: middle;
 }

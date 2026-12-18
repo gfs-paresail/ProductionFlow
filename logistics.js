@@ -3069,6 +3069,54 @@
     return { ok: true, cart: lgState.outboundCart };
   }
 
+  function findOutboundLotByQr(code, lotNo, slotId) {
+    const normCode = String(code || '').trim().toUpperCase();
+    const normLot = String(lotNo || '').trim().toUpperCase();
+    const normSlot = String(slotId || '').trim().toUpperCase();
+
+    const lots = getCompletedCertLots();
+    const lot = lots.find(l => {
+      if (String(l.code || '').trim().toUpperCase() !== normCode) return false;
+      if (normLot && String(l.lotNo || '').trim().toUpperCase() !== normLot) return false;
+      return (l.placements || []).some(p => Number(p.qty) > 0 && (!normSlot || String(p.slotId || '').toUpperCase() === normSlot));
+    });
+
+    if (!lot) {
+      return { ok: false, message: `적치된 재고에서 일치하는 품목/로트(${normCode} / ${normLot || '-'})를 찾을 수 없습니다.` };
+    }
+
+    const validPlacements = (lot.placements || []).filter(p => Number(p.qty) > 0 && (!normSlot || String(p.slotId || '').toUpperCase() === normSlot));
+    if (!validPlacements.length) {
+      return { ok: false, message: '해당 품목의 적치 재고가 없습니다.' };
+    }
+
+    const availSlots = validPlacements
+      .map(pl => {
+        const inCart = getCartReservedQty(lot.certId, pl.slotId);
+        const avail = Math.max(0, Number(pl.qty) - inCart);
+        return { slotId: pl.slotId, avail };
+      })
+      .filter(s => s.avail > 0);
+
+    const totalAvail = availSlots.reduce((s, x) => s + x.avail, 0);
+    if (totalAvail <= 0) {
+      return { ok: false, message: '해당 품목의 가용 재고가 이미 모두 출고리스트에 담겼습니다.' };
+    }
+
+    return {
+      ok: true,
+      lot: {
+        certId: lot.certId,
+        code: lot.code,
+        name: lot.name,
+        lotNo: lot.lotNo,
+        totalQty: lot.totalQty,
+        availQty: totalAvail,
+        slots: availSlots
+      }
+    };
+  }
+
   function addCartItemByQr(code, lotNo, qty, slotId) {
     if (!lgState.outboundCart) {
       return { ok: false, message: '먼저 출고 현장명을 설정해 주세요.' };
@@ -3165,6 +3213,7 @@
     acceptAndPlaceByQr,
     getOutboundState,
     startOrSetOutboundCart,
+    findOutboundLotByQr,
     addCartItemByQr,
     saveOutboundCartToPending,
     confirmPendingById,

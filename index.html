@@ -27,8 +27,8 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=10.68">
-  <link rel="stylesheet" href="mobile.css?v=1.54">
+  <link rel="stylesheet" href="style.css?v=10.71">
+  <link rel="stylesheet" href="mobile.css?v=1.65">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 </head>
@@ -170,6 +170,10 @@
             <button type="button" class="nav-dropdown-item" data-parent-tab="tab-attendance" data-line="schedule" data-line-name="생산일정">
               <span class="line-dot line-detector"></span>
               생산일정
+            </button>
+            <button type="button" class="nav-dropdown-item" data-parent-tab="tab-attendance" data-line="issue" data-line-name="자재요청">
+              <span class="line-dot line-guide"></span>
+              자재요청
             </button>
             <button type="button" class="nav-dropdown-item active" data-parent-tab="tab-attendance" data-line="attendance" data-line-name="근태관리">
               <span class="line-dot line-workhours"></span>
@@ -1321,6 +1325,12 @@
                     <button type="button" class="plan-seg-btn active" data-mode="week" title="생산주차 날짜 기준으로 표시">생산주차로 보기</button>
                     <button type="button" class="plan-seg-btn" data-mode="cert" title="검정(수검) 마무리 날짜 기준으로 표시">검정주차로 보기</button>
                   </div>
+
+                  <!-- 통합검색 (해당 연도 전체 주차 품명/로트번호 검색) -->
+                  <div class="insp-global-search-wrap" style="position:relative; display:inline-flex; align-items:center; margin-left:4px;">
+                    <input type="text" id="insp-global-search" class="form-input form-input-sm" placeholder="통합검색" title="품명 / 로트번호 통합검색 (전체주차)" style="width:210px; padding-right:26px;" autocomplete="off">
+                    <button type="button" id="btn-insp-global-search-clear" title="검색어 지우기" style="display:none; position:absolute; right:6px; border:none; background:none; color:#94a3b8; cursor:pointer; font-size:15px; line-height:1; padding:2px 4px;">×</button>
+                  </div>
                 </div>
 
                 <div class="toolbar-group" style="gap: 6px;">
@@ -2405,6 +2415,17 @@
                   생산실적 보기
                 </button>
               </div>
+              <div class="att-action-group" id="cal-issue-actions" style="display:none;">
+                <span class="att-tip-text">생산주차 전주(-7일) 자동 반영 · 칩 드래그로 날짜 이동</span>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-cal-issue-collapse-week" style="display:none;" title="펼쳐진 주차 접기 (ESC)">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                  접기 (ESC)
+                </button>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-cal-goto-rp" title="수신기계획 화면으로 이동">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                  수신기계획 보기
+                </button>
+              </div>
             </div>
           </div>
 
@@ -2492,6 +2513,21 @@
                   <div id="cal-sched-weekly-groups" class="att-sidebar-list cal-sched-weekly-list"></div>
                 </div>
               </div>
+
+              <div id="cal-issue-sidebar-wrap" class="cal-sidebar-pane" style="display:none;">
+                <div class="att-sidebar-header">
+                  <div class="att-sidebar-title-row">
+                    <h3>
+                      <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px; margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path></svg>
+                      자재요청 관리
+                    </h3>
+                    <span class="badge" id="cal-issue-month-badge">2026년 12월</span>
+                  </div>
+                  <input type="text" id="cal-issue-search" class="form-input form-input-sm" placeholder="통합검색" title="품명 / 색상 / 비고 / 요청번호 검색" style="width:100%; box-sizing:border-box; margin-top:6px;">
+                </div>
+                <div id="cal-issue-day-detail" class="cal-sched-day-detail" style="display:none;"></div>
+                <div id="cal-issue-weekly-groups" class="att-sidebar-list cal-sched-weekly-list"></div>
+              </div>
             </aside>
           </div>
         </div>
@@ -2511,6 +2547,73 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:7px; flex-shrink:0; pointer-events:none;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
             <span>삭제</span>
           </button>
+        </div>
+
+        <!-- 자재요청 캘린더 날짜 칸 우클릭 컨텍스트 메뉴 -->
+        <div id="cal-issue-context-menu" class="rp-context-menu" role="menu">
+          <div style="padding:6px 12px; font-size:11.5px; font-weight:700; color:#475569; pointer-events:none;">자재요청 등록 <span id="cal-issue-ctx-date" style="color:#2563eb; font-weight:600;"></span></div>
+          <div class="rp-ctx-divider"></div>
+          <button type="button" class="rp-ctx-item" data-issue-add-line="감지기반">
+            <span class="line-dot line-detector" style="margin-right:8px;"></span>
+            <span>감지기반</span>
+          </button>
+          <button type="button" class="rp-ctx-item" data-issue-add-line="유도등반">
+            <span class="line-dot line-guide" style="margin-right:8px;"></span>
+            <span>유도등반</span>
+          </button>
+          <button type="button" class="rp-ctx-item" data-issue-add-line="수신기반">
+            <span class="line-dot line-receiver" style="margin-right:8px;"></span>
+            <span>수신기반</span>
+          </button>
+          <div class="rp-ctx-divider" id="cal-issue-ctx-del-divider" style="display:none;"></div>
+          <button type="button" class="rp-ctx-item" id="btn-cal-issue-ctx-edit" data-issue-edit-chip="1" style="display:none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:7px; flex-shrink:0; pointer-events:none;"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+            <span>수정</span>
+          </button>
+          <button type="button" class="rp-ctx-item" id="btn-cal-issue-ctx-add-to-lot" data-issue-add-to-lot="1" style="display:none;">
+            <span>+ 이 요청번호에 칩 추가</span>
+          </button>
+          <button type="button" class="rp-ctx-item is-danger" id="btn-cal-issue-ctx-delete" data-issue-del-chip="1" style="display:none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:7px; flex-shrink:0; pointer-events:none;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <span id="cal-issue-ctx-del-label">삭제</span>
+          </button>
+          <button type="button" class="rp-ctx-item is-danger" id="btn-cal-issue-ctx-delete-group" data-issue-del-group="1" style="display:none;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:7px; flex-shrink:0; pointer-events:none;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <span>요청번호 전체 삭제</span>
+          </button>
+        </div>
+
+        <!-- 자재요청 칩 내용 입력 모달 -->
+        <div class="att-modal-overlay" id="cal-issue-add-modal" aria-hidden="true">
+          <div class="att-modal-box" role="dialog" aria-modal="true" style="max-width:460px;">
+            <div class="att-modal-head">
+              <h3 id="cal-issue-add-modal-title">자재요청 등록</h3>
+              <button type="button" class="btn-close-modal" id="btn-close-cal-issue-add-modal">×</button>
+            </div>
+            <div class="att-modal-body">
+              <div id="cal-issue-add-info" style="font-size:12.5px; color:#334155; margin-bottom:10px; display:flex; align-items:center; gap:8px;"></div>
+              <div class="form-group">
+                <label class="form-label" for="cal-issue-add-lot">요청번호</label>
+                <input type="text" id="cal-issue-add-lot" class="form-input" autocomplete="off">
+              </div>
+              <div class="form-group" style="margin-top:12px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+                  <label class="form-label" style="margin:0;">요청 품목 (칩)</label>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-cal-issue-add-row">+ 칩 추가</button>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 88px 30px; gap:6px; font-size:11px; color:#64748b; padding:0 2px 4px;">
+                  <span>내용</span>
+                  <span>수량</span>
+                  <span></span>
+                </div>
+                <div id="cal-issue-add-rows" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
+              </div>
+              <div class="att-modal-foot" style="margin-top:14px; display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn btn-sm btn-outline" id="btn-cancel-cal-issue-add">취소</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-cal-issue-add">등록</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- 생산일정 칩 분할 모달 -->
@@ -4200,7 +4303,7 @@
                     </div>
                   </div>
 
-                  <div class="header-action-group" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                  <div class="cert-master-center-controls" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; margin: 0 auto;">
                     <div class="cert-master-tab-filter" id="cert-master-tab-filter" style="display: flex; gap: 4px; background: var(--bg-subtle); border: 1px solid var(--border-light); padding: 3px; border-radius: 8px;">
                       <button type="button" class="btn-cert-tab active" data-group="ALL">전체 (<span id="count-cert-tab-all">0</span>)</button>
                       <button type="button" class="btn-cert-tab" data-group="유도등반">유도등반 (<span id="count-cert-tab-guide">0</span>)</button>
@@ -4209,7 +4312,10 @@
                       <button type="button" class="btn-cert-tab" data-group="기타">기타/- (<span id="count-cert-tab-etc">0</span>)</button>
                     </div>
 
-                    <input type="text" id="cert-master-search" class="form-input form-input-sm" placeholder="통합검색" style="width: 150px;">
+                    <input type="text" id="cert-master-search" class="form-input form-input-sm" placeholder="통합검색" style="width: 240px;">
+                  </div>
+
+                  <div class="header-action-group" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
 
                     <button type="button" class="btn btn-sm btn-outline" id="btn-cert-selected-edit">편집</button>
                     <button type="button" class="btn btn-sm btn-primary" id="btn-cert-inline-add-row" style="display:none;">+ 행 추가</button>
@@ -4930,7 +5036,7 @@
               <div class="cert-master-add-grid">
                 <div class="cert-add-field"><label for="cert-add-use">사용여부</label><select id="cert-add-use" class="form-select"><option value="사용" selected>사용</option><option value="미사용">미사용</option></select></div>
                 <div class="cert-add-field"><label for="cert-add-apply-type">신청유형</label><select id="cert-add-apply-type" class="form-select"><option value="자동" selected>자동</option><option value="수동">수동</option></select></div>
-                <div class="cert-add-field"><label for="cert-add-type">검사유형</label><select id="cert-add-type" class="form-select"><option value="품질" selected>품질</option><option value="생산">생산</option><option value="-">-</option></select></div>
+                <div class="cert-add-field"><label for="cert-add-type">검사유형</label><select id="cert-add-type" class="form-select"><option value="품질" selected>품질</option><option value="생산">생산</option><option value="내작">내작</option><option value="외작">외작</option></select></div>
                 <div class="cert-add-field"><label for="cert-add-group">작업반</label><select id="cert-add-group" class="form-select"><option value="유도등반">유도등반</option><option value="수신기반">수신기반</option><option value="감지기반" selected>감지기반</option><option value="-">-</option><option value="기타">기타</option></select></div>
                 <div class="cert-add-field"><label for="cert-add-item-group">품목그룹</label><input type="text" id="cert-add-item-group" class="form-input" placeholder="예: 감지기"></div>
                 <div class="cert-add-field"><label for="cert-add-code">품목코드 *</label><input type="text" id="cert-add-code" class="form-input" placeholder="품목코드" required></div>
@@ -5996,10 +6102,10 @@
   <script src="biz-plan.js?v=1.1"></script>
   <script src="biz-plan-reports.js?v=1.2"></script>
   <!-- 물류관리 모듈 -->
-  <script src="logistics.js?v=1.6"></script>
-  <script src="app.js?v=13.19"></script>
+  <script src="logistics.js?v=1.7"></script>
+  <script src="app.js?v=13.48"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <script src="mobile.js?v=1.38"></script>
+  <script src="mobile.js?v=1.53"></script>
   <!-- 사업계획 고정열 개별 숨김 팝오버 (NO. / 고정열 헤더 클릭·우클릭) -->
   <div class="plan-dropdown-menu" id="bp-fixed-cols-popover" style="position:fixed; display:none; z-index:2600; right:auto; width:195px; min-width:195px;">
     <label class="plan-opt-item" style="font-weight:700; border-bottom:1px solid var(--border-light); padding-bottom:6px; margin-bottom:4px;">
@@ -6051,5 +6157,13 @@
   <div id="doc-ledger-print-area" aria-hidden="true"></div>
   <!-- 작업시간 측정 플로팅 위젯 & 우측 도크 -->
   <div id="work-timer-dock-root" class="work-timer-dock-root" aria-live="polite"></div>
+
+  <!-- 상단 메뉴 · 서브메뉴 우클릭 새 창 열기 컨텍스트 메뉴 -->
+  <div id="nav-open-new-window-menu" class="rp-context-menu" role="menu" style="z-index: 9800;">
+    <button type="button" class="rp-ctx-item" id="btn-nav-open-new-window">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:7px; flex-shrink:0; pointer-events:none;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+      <span id="nav-open-new-window-label">새 창에서 열기</span>
+    </button>
+  </div>
 </body>
 </html>
