@@ -7647,6 +7647,34 @@
     return null;
   }
 
+  function getCertRowYearForKfi(row) {
+    if (!row) return '';
+    const lotM = String(row.lotNo || '').trim().match(/^(\d{2})-/);
+    if (lotM) return `20${lotM[1]}`;
+    const ref = String(row.inspectDate || row.weekDate || row.writeDate || '').trim();
+    const ym = ref.match(/^(20\d{2})-/);
+    return ym ? ym[1] : '';
+  }
+
+  function getKfiRecordYears(rec) {
+    const years = new Set();
+    if (!rec) return years;
+    [rec.inspectDate, rec.applyDate, rec.receiptDate].forEach(d => {
+      const s = String(d || '').trim();
+      const m = s.match(/^(20\d{2})/);
+      if (m) {
+        years.add(m[1]);
+      } else if (/^\d{5}$/.test(s)) {
+        const serial = Number(s);
+        if (serial >= 40000 && serial <= 60000) {
+          const yr = new Date((serial - 25569) * 86400000).getUTCFullYear();
+          if (yr >= 2010 && yr <= 2099) years.add(String(yr));
+        }
+      }
+    });
+    return years;
+  }
+
   function findKfiPassNoForRow(row) {
     if (!row) return '';
     const fmt = String(row.formatNo || '').trim();
@@ -7659,6 +7687,37 @@
     const numQty = parseSafeInt(row.qty);
     const numTo = parseSafeInt(rawTo) || (numFrom > 0 && numQty > 0 ? numFrom + numQty - 1 : (numFrom > 0 ? numFrom : 0));
     if (!rawFrom && numFrom <= 0) return '';
+
+    const rowYear = getCertRowYearForKfi(row);
+    const recs = Array.isArray(state.kfiRecords) ? state.kfiRecords : [];
+
+    // 1) 연도 정보가 있는 kfiRecords 우선 매칭 (연도가 다르면 매칭하지 않음)
+    if (numFrom > 0 && numTo > 0 && recs.length > 0) {
+      let exactRecMatch = '';
+      let containedRecMatch = '';
+      let hasAnyFmtRangeInOtherYear = false;
+      for (const rec of recs) {
+        if (!rec || !rec.passNo) continue;
+        if (normalizeKfiFormatNo(rec.formatNo) !== normFmt) continue;
+        const rRange = parseKfiMfgRange(rec.mfgRange);
+        if (!rRange) continue;
+        const isExact = (rRange.from === numFrom && rRange.to === numTo);
+        const isContained = (rRange.from <= numFrom && rRange.to >= numTo);
+        if (!isExact && !isContained) continue;
+
+        const recYears = getKfiRecordYears(rec);
+        if (rowYear && recYears.size > 0 && !recYears.has(rowYear)) {
+          hasAnyFmtRangeInOtherYear = true;
+          continue;
+        }
+        if (isExact) { exactRecMatch = rec.passNo; break; }
+        if (!containedRecMatch) containedRecMatch = rec.passNo;
+      }
+      if (exactRecMatch) return exactRecMatch;
+      if (containedRecMatch) return containedRecMatch;
+      // 다른 연도 기록에만 존재하는 범위라면 kfiDataMap으로 폴백하지 않음
+      if (hasAnyFmtRangeInOtherYear) return '';
+    }
 
     const kfiMap = state.kfiDataMap || {};
     const candKeys = [];
@@ -7690,25 +7749,70 @@
         }
       }
       if (containedMatch) return containedMatch;
-
-      const recs = Array.isArray(state.kfiRecords) ? state.kfiRecords : [];
-      for (const rec of recs) {
-        if (!rec || !rec.passNo) continue;
-        if (normalizeKfiFormatNo(rec.formatNo) !== normFmt) continue;
-        const rRange = parseKfiMfgRange(rec.mfgRange);
-        if (!rRange) continue;
-        if (rRange.from === numFrom && rRange.to === numTo) return rec.passNo;
-        if (!containedMatch && rRange.from <= numFrom && rRange.to >= numTo) {
-          containedMatch = rec.passNo;
-        }
-      }
-      if (containedMatch) return containedMatch;
     }
 
     return '';
   }
 
+  function cleanWrongYearKfiPassNos() {
+    const recs = Array.isArray(state.kfiRecords) ? state.kfiRecords : [];
+    const saved = Array.isArray(state.certSavedRows) ? state.certSavedRows : [];
+    const normPass = (v) => String(v || '').replace(/\s+/g, '').trim();
+    let cleaned = 0;
+
+    // 다른 연도 certSavedRows에서 이미 사용중인 (normFmt + normPass) 연도 맵
+    const usedPassYearsMap = new Map();
+    saved.forEach(sr => {
+      const p = normPass(sr?.passNo);
+      const f = normalizeKfiFormatNo(sr?.formatNo);
+      const y = getCertRowYearForKfi(sr);
+      if (!p || !f || !y) return;
+      const k = `${f}__${p}`;
+      if (!usedPassYearsMap.has(k)) usedPassYearsMap.set(k, new Set());
+      usedPassYearsMap.get(k).add(y);
+    });
+
+    const checkRow = (row) => {
+      if (!row) return;
+      const curPass = String(row.passNo || '').trim();
+      const curPassNorm = normPass(curPass);
+      if (!curPassNorm) return;
+      const rowYear = getCertRowYearForKfi(row);
+      const normFmt = normalizeKfiFormatNo(row.formatNo);
+      if (!rowYear || !normFmt) return;
+
+      const numFrom = parseSafeInt(String(row.from ?? '').replace(/,/g, ''));
+      const numQty = parseSafeInt(row.qty);
+      const numTo = parseSafeInt(String(row.to ?? '').replace(/,/g, '')) || (numFrom > 0 && numQty > 0 ? numFrom + numQty - 1 : numFrom);
+      const matchedCur = recs.filter(rec => rec && normPass(rec.passNo) === curPassNorm && normalizeKfiFormatNo(rec.formatNo) === normFmt);
+      const wrongInRecs = matchedCur.length > 0 && matchedCur.every(rec => {
+        const yrs = getKfiRecordYears(rec);
+        const wrongYear = yrs.size > 0 && !yrs.has(rowYear);
+        const rRange = parseKfiMfgRange(rec.mfgRange);
+        const wrongRange = (numFrom > 0 && numTo > 0 && rRange)
+          ? !(rRange.from <= numFrom && rRange.to >= numTo)
+          : false;
+        return wrongYear || wrongRange;
+      });
+      const hasSameYearInRecs = matchedCur.some(rec => getKfiRecordYears(rec).has(rowYear));
+      const usedYrs = usedPassYearsMap.get(`${normFmt}__${curPassNorm}`);
+      const usedInEarlierYear = !hasSameYearInRecs && usedYrs && Array.from(usedYrs).some(y => y < rowYear);
+
+      if (wrongInRecs || usedInEarlierYear) {
+        row.passNo = '';
+        const reMatched = findKfiPassNoForRow(row);
+        if (reMatched) row.passNo = reMatched;
+        cleaned++;
+      }
+    };
+    (state.certSavedRows || []).forEach(checkRow);
+    (state.certDraftRows || []).forEach(checkRow);
+    (state.qualityRows || []).forEach(checkRow);
+    return cleaned;
+  }
+
   function syncKfiPassNoToCertRows() {
+    let savedPassUpdated = cleanWrongYearKfiPassNos();
     const applyToRow = (row) => {
       if (!row || String(row.passNo || '').trim()) return false;
       const matchedPass = findKfiPassNoForRow(row);
@@ -7719,7 +7823,6 @@
       return false;
     };
 
-    let savedPassUpdated = 0;
     let draftPassUpdated = 0;
     let qualPassUpdated = 0;
     (state.certSavedRows || []).forEach(r => { if (applyToRow(r)) savedPassUpdated++; });
@@ -8555,6 +8658,10 @@
   function renderCertSavedTable() {
     const tbody = document.getElementById('cert-saved-tbody');
     if (!tbody) return;
+    if (typeof cleanWrongYearKfiPassNos === 'function' && cleanWrongYearKfiPassNos() > 0) {
+      if (typeof saveLocalCertData === 'function') saveLocalCertData();
+      if (typeof saveCertDataToDb === 'function') saveCertDataToDb(true);
+    }
 
     const allSaved = state.certSavedRows || [];
     const rowLimitVal = document.getElementById('cert-row-limit')?.value || '100';
