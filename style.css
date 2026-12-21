@@ -1875,18 +1875,18 @@ html.dark-mode .inspection-split-container .inspection-table thead th {
 }
 
 .schedule-plan-badge.is-empty {
-  background-color: #f1f5f9;
-  color: #64748b;
+  background-color: #fee2e2;
+  color: #dc2626;
 }
 
 .schedule-item-btn.active .schedule-plan-badge.is-done {
-  background-color: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  background-color: #dcfce7;
+  color: #15803d;
 }
 
 .schedule-item-btn.active .schedule-plan-badge.is-empty {
-  background-color: rgba(255, 255, 255, 0.16);
-  color: rgba(255, 255, 255, 0.85);
+  background-color: #fee2e2;
+  color: #dc2626;
 }
 
 .schedule-date-text {
@@ -8515,9 +8515,9 @@ html.dark-mode .schedule-empty-msg {
 }
 
 html.dark-mode .schedule-plan-badge.is-empty {
-  background-color: #1e293b;
-  color: #94a3b8;
-  border-color: #334155;
+  background-color: rgba(220, 38, 38, 0.24);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.45);
 }
 
 html.dark-mode .schedule-plan-badge.is-done {
@@ -18162,7 +18162,7 @@ html.dark-mode .insp-timer-btn.is-running {
 }
 .wt-card {
   position: fixed;
-  width: min(600px, 95vw);
+  width: min(630px, 95vw);
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 16px;
@@ -18405,6 +18405,278 @@ html.dark-mode .wt-proc-box.is-assembly.is-running {
 html.dark-mode .wt-proc-box.is-inspect.is-running {
   border-color: #10b981;
   background: rgba(16, 185, 129, 0.24);
+}
+.wt-mode-seg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wt-proc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.wt-proc-head-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wt-proc-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  white-space: nowrap;
+}
+.wt-proc-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #475569;
+  white-space: nowrap;
+}
+.wt-proc-badge.is-running {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.wt-proc-badge.is-paused {
+  background: #fef3c7;
+  color: #b45309;
+}
+.wt-proc-badge.is-done {
+  background: #dcfce7;
+  color: #15803d;
+}
+.wt-proc-badge.is-linked {
+  background: #e2e8f0;
+  color: #64748b;
+}
+.wt-reset-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.wt-reset-btn:hover:not(:disabled) {
+  border-color: #ef4444;
+  color: #dc2626;
+  background: #fef2f2;
+}
+.wt-reset-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.wt-proc-timer-display {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.wt-proc-timer-display .wt-time-readout {
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  white-space: nowrap;
+}
+.wt-proc-timer-display .wt-time-sub {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+  white-space: nowrap;
+}
+.wt-proc-box.is-inline-linked {
+  opacity: 0.62;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+.wt-inline-linked-msg {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+  padding: 10px 8px;
+  text-align: center;
+  border-radius: 8px;
+  border: 1px dashed #cbd5e1;
+  background: rgba(255, 255, 255, 0.6);
+}
+.wt-worker-linked-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  white-space: nowrap;
+}
+.wt-counts-left-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+.wt-counts-left-pair .wt-count-box {
+  padding: 11px 10px;
+}
+.wt-counts-left-pair .wt-count-label {
+  font-size: 11.5px;
+}
+.wt-count-ctrl.is-direct {
+  display: block;
+}
+.wt-count-ctrl.is-direct .wt-count-input {
+  width: 100%;
+  text-align: center;
+  box-sizing: border-box;
+}
+.wt-flush-btn {
+  height: 40px;
+}
+html.dark-mode .wt-proc-title,
+html.dark-mode .wt-proc-timer-display .wt-time-readout {
+  color: #f8fafc;
+}
+html.dark-mode .wt-proc-timer-display {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(71, 85, 105, 0.55);
+}
+html.dark-mode .wt-reset-btn {
+  background: #1e293b;
+  border-color: #475569;
+  color: #94a3b8;
+}
+html.dark-mode .wt-proc-box.is-inline-linked {
+  background: rgba(30, 41, 59, 0.5);
+  border-color: #334155;
+}
+html.dark-mode .wt-inline-linked-msg {
+  background: rgba(15, 23, 42, 0.45);
+  border-color: #334155;
+  color: #94a3b8;
+}
+.wt-proc-btn-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+.wt-proc-btn-row .wt-play-btn {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 10px;
+}
+.wt-complete-btn {
+  min-width: 68px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.wt-complete-btn:hover:not(:disabled) {
+  background: #dcfce7;
+  border-color: #22c55e;
+  color: #15803d;
+}
+.wt-complete-btn.is-done {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #15803d;
+}
+.wt-complete-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wt-history-box {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 7px 10px;
+}
+.wt-history-head {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 4px;
+}
+.wt-history-list {
+  max-height: 76px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wt-history-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #334155;
+}
+.wt-history-time {
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.wt-history-label {
+  font-weight: 700;
+}
+.wt-history-row.is-assembly .wt-history-label { color: #2563eb; }
+.wt-history-row.is-inspect .wt-history-label { color: #059669; }
+.wt-history-detail {
+  color: #64748b;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.wt-history-empty {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.wt-flush-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+html.dark-mode .wt-history-box {
+  background: #0f172a;
+  border-color: #334155;
+}
+html.dark-mode .wt-history-head,
+html.dark-mode .wt-history-row {
+  color: #cbd5e1;
+}
+html.dark-mode .wt-complete-btn {
+  background: #1e293b;
+  border-color: #475569;
+  color: #cbd5e1;
+}
+html.dark-mode .wt-complete-btn.is-done {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
 }
 .wt-play-btn {
   width: 100%;

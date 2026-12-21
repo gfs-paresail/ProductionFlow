@@ -19583,10 +19583,17 @@
       sumI += parseSafeInt(pObj.inspect);
       sumP += parseSafeInt(pObj.pack);
     });
+    const sums = { assembly: sumA, inspect: sumI, pack: sumP };
+    const grpDefs = Array.isArray(itemCfg.groups) && itemCfg.groups.length > 0
+      ? itemCfg.groups
+      : [['assembly'], ['inspect'], ['pack']];
     const activeTotals = [];
-    if (!excl.assembly) activeTotals.push(sumA);
-    if (!excl.inspect) activeTotals.push(sumI);
-    if (!excl.pack) activeTotals.push(sumP);
+    grpDefs.forEach(grp => {
+      const activeInGrp = grp.filter(p => !excl[p]);
+      if (activeInGrp.length > 0) {
+        activeTotals.push(Math.max(...activeInGrp.map(p => sums[p] || 0)));
+      }
+    });
     if (activeTotals.length === 0) return false;
     return Math.min(...activeTotals) >= lotQty;
   }
@@ -20230,7 +20237,8 @@
       const otherGoal = parseSafeInt(otherGoalRaw);
       const otherActual = Math.max(
         parseSafeInt(dPlans[otherDate]?.[activeTargetProc]),
-        parseSafeInt(dPlans[otherDate]?.assembly)
+        parseSafeInt(dPlans[otherDate]?.assembly),
+        parseSafeInt(dPlans[otherDate]?.pack)
       );
       const movable = Math.max(0, otherGoal - otherActual);
       if (movable <= 0) return;
@@ -20269,7 +20277,7 @@
       const isAssemblyExcl = rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs?.assembly;
       const isInspectExcl = rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs?.inspect;
       const isPackExcl = rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs?.pack;
-      const activeTargetProc = isInspectExcl ? 'assembly' : 'inspect';
+      const activeTargetProc = !isInspectExcl ? 'inspect' : (!isAssemblyExcl ? 'assembly' : (!isPackExcl ? 'pack' : 'inspect'));
       const targetQty = parseSafeInt(cRow?.qty);
       const linkedGrp = (itemCfg.groups || []).find(g => Array.isArray(g) && g.includes('assembly') && g.includes(activeTargetProc));
       Object.keys(itemState.dailyPlans).sort().forEach(ds => {
@@ -21140,6 +21148,35 @@
     return map;
   }
 
+  function getInspRowCompletedAndBalance(cRow, compObj) {
+    const targetQty = parseSafeInt(cRow?.qty);
+    const lineName = String(cRow?.group || '').trim();
+    const itemState = getInspItemState(cRow);
+    const itemCfg = typeof getInspItemLinkConfig === 'function'
+      ? getInspItemLinkConfig(cRow?.code, lineName)
+      : { excludedProcs: {}, groups: [] };
+    const rawExcl = itemState.excludedProcs || {};
+    const excl = {
+      assembly: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.assembly : (rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs?.assembly),
+      inspect: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.inspect : (rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs?.inspect),
+      pack: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs?.pack)
+    };
+    const comp = compObj || { assembly: 0, inspect: 0, pack: 0 };
+    const grpDefs = Array.isArray(itemCfg.groups) && itemCfg.groups.length > 0
+      ? itemCfg.groups
+      : [['assembly'], ['inspect', 'pack']];
+    const activeVals = [];
+    grpDefs.forEach(grp => {
+      const activeInGrp = grp.filter(p => !excl[p]);
+      if (activeInGrp.length > 0) {
+        activeVals.push(Math.max(...activeInGrp.map(p => comp[p] || 0)));
+      }
+    });
+    const completedQty = activeVals.length > 0 ? Math.min(...activeVals) : 0;
+    const balanceQty = Math.max(0, targetQty - completedQty);
+    return { targetQty, completedQty, balanceQty };
+  }
+
   // 좌측 사이드바: 현재 선택된 반의 생산주차/검정주차 목록
   function renderSidebarSchedulesV2() {
     const listContainer = document.getElementById('inspection-schedule-list');
@@ -21185,7 +21222,19 @@
         const dispDate = getInspDisplayDateByMode(wd, activeLine, viewMode);
         return { weekDate: wd, dispDate, rows: combinedRows, baseWeekDate: resList[0]?.baseWeekDate || wd };
       })
-      .filter(w => w.rows.length > 0)
+      .filter(w => {
+        if (w.rows.length === 0) return false;
+        // 2026년은 49주차부터 시작하므로 2026년 49주차 미만 주차는 생성/표시하지 않음
+        const checkDate = String(w.dispDate || w.weekDate || '').trim();
+        if (checkDate.startsWith('2026-')) {
+          const m = String(getInspWeekShortLabel(w.weekDate) || '').match(/^(\d+)주차/);
+          const weekNum = m ? parseInt(m[1], 10) : 0;
+          if ((weekNum > 0 && weekNum < 49) || String(w.weekDate || '') < '2026-11-30') {
+            return false;
+          }
+        }
+        return true;
+      })
       .sort((a, b) => b.dispDate.localeCompare(a.dispDate) || b.weekDate.localeCompare(a.weekDate));
 
     if (countBadge) countBadge.textContent = `${allWeeks.length}개`;
@@ -21229,23 +21278,19 @@
       return;
     }
 
+    const completedMap = aggregateCompletedByCertRow();
     filtered.forEach(w => {
       const isActive = w.weekDate === state.inspectionTargetDate;
       const doc = getInspV2DocForWeek(w.weekDate);
       const lineCfg = getInspLineConfig(doc, w.weekDate, activeLine);
-      const mapInfo = weekMapping.get(w.weekDate) || { baseWeekDate: w.baseWeekDate, isPreprod: false };
-      const hasPlanInView = w.rows.some(cr => {
-        const st = getInspItemState(cr);
-        const excl = st.excludedProcs || {};
-        return Object.values(st.dailyPlans || {}).some(pObj =>
-          pObj && ['assembly', 'inspect', 'pack'].some(p => !excl[p] && parseSafeInt(pObj[p]) > 0)
-        );
-      });
+      const incompleteCount = w.rows.filter(cr => getInspRowCompletedAndBalance(cr, completedMap[cr.id]).balanceQty > 0).length;
       const effectiveStart = lineCfg.startDate || getMondayOfWeek(w.weekDate);
       const dateObj = new Date(w.dispDate + 'T00:00:00');
       const dayName = isNaN(dateObj.getTime()) ? '' : (DAYS_OF_WEEK[dateObj.getDay()] || '');
       const weekShort = getInspWeekShortLabel(w.weekDate);
-      const statusBadgeHtml = `<span class="schedule-plan-badge ${hasPlanInView ? 'is-done' : 'is-empty'}">${hasPlanInView ? '작성됨' : '미작성'}</span>`;
+      const statusBadgeHtml = incompleteCount > 0
+        ? `<span class="schedule-plan-badge is-empty">미완료</span>`
+        : `<span class="schedule-plan-badge is-done">완료</span>`;
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -21253,7 +21298,7 @@
       btn.innerHTML = `
         <div class="schedule-date-text" style="width:100%;">
           <span>${weekShort ? `[${weekShort}] ` : ''}${w.dispDate}${dayName ? ` (${dayName})` : ''}</span>
-          <span class="schedule-line-counts">${w.rows.length}건</span>
+          <span class="schedule-line-counts">${incompleteCount}건</span>
         </div>
         <div class="schedule-sub-text" style="display:flex; justify-content:space-between; align-items:center; width:100%;">
           <span>시작일: ${effectiveStart}</span>
@@ -21680,9 +21725,15 @@
           const comp = completedMap[cRow.id] || { assembly: 0, inspect: 0, pack: 0 };
           const planSums = getInspItemPlanSums(cRow, visibleDateSet);
 
+          const grpDefs = Array.isArray(itemCfg.groups) && itemCfg.groups.length > 0
+            ? itemCfg.groups
+            : [['assembly'], ['inspect', 'pack']];
           const activeVals = [];
-          INSP_PROCS.forEach(p => {
-            if (!excl[p]) activeVals.push(comp[p] || 0);
+          grpDefs.forEach(grp => {
+            const activeInGrp = grp.filter(p => !excl[p]);
+            if (activeInGrp.length > 0) {
+              activeVals.push(Math.max(...activeInGrp.map(p => comp[p] || 0)));
+            }
           });
           const completedQty = activeVals.length > 0 ? Math.min(...activeVals) : 0;
           const balanceQty = Math.max(0, targetQty - completedQty);
@@ -22932,8 +22983,10 @@
       const syncCalendarGoalToInspectDate = (targetProcKey, inspectVal) => {
         if (!isCommit || inspectVal <= 0) return;
         const rawExcl = itemState.excludedProcs || {};
+        const isAssemblyExcl = rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs.assembly;
         const isInspectExcl = rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs.inspect;
-        const activeTargetProc = isInspectExcl ? 'assembly' : 'inspect';
+        const isPackExcl = rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs.pack;
+        const activeTargetProc = !isInspectExcl ? 'inspect' : (!isAssemblyExcl ? 'assembly' : (!isPackExcl ? 'pack' : 'inspect'));
         if (targetProcKey !== activeTargetProc) return;
 
         if (!itemState.dailyGoals) itemState.dailyGoals = {};
@@ -33634,13 +33687,15 @@
     const byRpId = new Map();
     const byReqNo = new Map();
     const byKey = new Map();
+    const rpIdSet = new Set((state.receiverPlanRows || []).map(r => r && r.id).filter(Boolean));
     (state.certSavedRows || []).forEach(s => {
       if (s.sourceRpId && !byRpId.has(s.sourceRpId)) byRpId.set(s.sourceRpId, s);
-      if (s.sourceReqNo && !byReqNo.has(s.sourceReqNo)) byReqNo.set(s.sourceReqNo, s);
+      const isBoundToExistingRp = !!(s.sourceRpId && rpIdSet.has(s.sourceRpId));
+      if (!isBoundToExistingRp && s.sourceReqNo && !byReqNo.has(s.sourceReqNo)) byReqNo.set(s.sourceReqNo, s);
       const fmt = String(s.formatNo || '').trim();
       const lot = String(s.lotNo || '').trim();
       const frm = String(s.from || '').trim();
-      if (fmt && lot && frm) {
+      if (!isBoundToExistingRp && fmt && lot && frm) {
         const k = `${fmt}__${lot}__${frm}`;
         if (!byKey.has(k)) byKey.set(k, s);
       }
@@ -33662,12 +33717,14 @@
     const saved = state.certSavedRows || [];
     let found = saved.find(s => s.sourceRpId && s.sourceRpId === row.id);
     if (found) return found;
+    const rpIdSet = new Set((state.receiverPlanRows || []).map(r => r && r.id).filter(Boolean));
     if (row.reqNo && row.reqNo.trim()) {
-      found = saved.find(s => s.sourceReqNo && s.sourceReqNo === row.reqNo.trim());
+      found = saved.find(s => !(s.sourceRpId && rpIdSet.has(s.sourceRpId)) && s.sourceReqNo && s.sourceReqNo === row.reqNo.trim());
       if (found) return found;
     }
     if (row.formatNo && row.lotNo && row.serialFrom) {
       found = saved.find(s =>
+        !(s.sourceRpId && rpIdSet.has(s.sourceRpId)) &&
         String(s.formatNo || '').trim() === row.formatNo.trim() &&
         String(s.lotNo || '').trim() === row.lotNo.trim() &&
         String(s.from || '').trim() === String(row.serialFrom).trim()
@@ -36681,7 +36738,7 @@
   function updateSessionTimerUI() {
     const el = document.getElementById('header-session-timer');
     if (!el) return;
-    if (!state.currentUser) {
+    if (!state.currentUser || !state.currentUser.isGuest) {
       el.style.display = 'none';
       return;
     }
@@ -36694,36 +36751,19 @@
     const remainText = formatSessionRemainText(remainMs);
     el.innerHTML = `<span class="session-dot"></span><span class="session-text">${remainText}</span>`;
 
-    if (state.currentUser.isGuest) {
-      const isUrgent = remainMs <= 3 * 60 * 1000;
-      const isWarn = !isUrgent && remainMs <= 5 * 60 * 1000;
-      el.classList.toggle('is-stage-30m', isUrgent);
-      el.classList.toggle('is-stage-1h', isWarn);
-      el.classList.remove('is-stage-2h', 'is-extendable');
-      el.title = '게스트 남은 시간 (10분간 화면 전환이 없으면 자동 종료됩니다)';
-      el.style.display = 'inline-flex';
-      return;
-    }
-
-    const is30m = remainMs <= 30 * 60 * 1000;
-    const is1h = !is30m && remainMs <= 60 * 60 * 1000;
-    const is2h = !is30m && !is1h && remainMs <= 2 * 60 * 60 * 1000;
-    const canExtend = remainMs <= 60 * 60 * 1000;
-
-    el.classList.toggle('is-stage-30m', is30m);
-    el.classList.toggle('is-stage-1h', is1h);
-    el.classList.toggle('is-stage-2h', is2h);
-    el.classList.toggle('is-extendable', canExtend);
-    el.title = canExtend
-      ? '남은 로그인 시간 (클릭 시 1시간 연장 · 작업 중 만료 시 자동 1시간 연장)'
-      : '남은 로그인 시간 (1시간 이하 남았을 때 클릭하여 연장 가능)';
+    const isUrgent = remainMs <= 3 * 60 * 1000;
+    const isWarn = !isUrgent && remainMs <= 5 * 60 * 1000;
+    el.classList.toggle('is-stage-30m', isUrgent);
+    el.classList.toggle('is-stage-1h', isWarn);
+    el.classList.remove('is-stage-2h', 'is-extendable');
+    el.title = '게스트 남은 시간 (10분간 화면 전환이 없으면 자동 종료됩니다)';
     el.style.display = 'inline-flex';
   }
 
   function getSavedSessionLoginId() {
     const sess = getSavedAuthSession();
     if (!sess) return '';
-    if (Date.now() >= sess.expiresAt) {
+    if (sess.loginId === GUEST_LOGIN_ID && Date.now() >= sess.expiresAt) {
       clearAuthSession();
       return '';
     }
@@ -38319,9 +38359,13 @@
       window.addEventListener(evt, markAuthActivity, { passive: true });
     });
 
-    // 남은 시간 주기적 체크 (작업 중이면 1시간 연장, 비작업 시 자동 로그아웃)
+    // 게스트만 10분 미사용 자동 종료 체크 (일반 로그인 계정은 시간 제한 없음)
     const checkAuthSessionTick = () => {
       if (!state.currentUser) {
+        updateSessionTimerUI();
+        return;
+      }
+      if (!state.currentUser.isGuest) {
         updateSessionTimerUI();
         return;
       }
@@ -38331,15 +38375,7 @@
         return;
       }
       if (Date.now() >= sess.expiresAt) {
-        if (state.currentUser.isGuest) {
-          performAuthLogout('10분간 화면 전환이 없어 게스트 접속이 종료되었습니다.');
-        } else if (isUserCurrentlyWorking()) {
-          extendAuthSession(AUTH_EXTEND_DURATION_MS);
-          updateSessionTimerUI();
-          showToast('작업 중이므로 로그인 시간이 1시간 연장되었습니다.');
-        } else {
-          performAuthLogout('로그인 유효시간이 만료되어 자동 로그아웃되었습니다.');
-        }
+        performAuthLogout('10분간 화면 전환이 없어 게스트 접속이 종료되었습니다.');
         return;
       }
       updateSessionTimerUI();
@@ -47228,6 +47264,163 @@
     }
   }
 
+  function formatWorkLogTimeStr(ts) {
+    const dt = new Date(ts || Date.now());
+    return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}:${String(dt.getSeconds()).padStart(2, '0')}`;
+  }
+
+  function appendWorkTimerLog(timer, proc, eventType, detail = '') {
+    if (!timer) return;
+    if (!Array.isArray(timer.logs)) timer.logs = [];
+    const now = Date.now();
+    const procLabel = proc === 'assembly' ? '조립' : (proc === 'inspect' ? '검사' : '전체');
+    timer.logs.push({
+      ts: now,
+      timeStr: formatWorkLogTimeStr(now),
+      proc,
+      eventType,
+      label: `${procLabel} ${eventType}`,
+      detail: String(detail || '')
+    });
+    if (timer.logs.length > 50) {
+      timer.logs = timer.logs.slice(-50);
+    }
+  }
+
+  function applyWorkTimerProcActualOnComplete(timer, proc) {
+    if (!timer || !proc) return false;
+    const cRow = (state.certSavedRows || []).find(r => r.id === timer.certRowId);
+    if (!cRow) return false;
+    const workDate = timer.workDate || getTodayDateString();
+    const itemSt = ensureInspItemState(cRow);
+    if (!itemSt.dailyPlans) itemSt.dailyPlans = {};
+    if (!itemSt.dailyPlans[workDate]) itemSt.dailyPlans[workDate] = {};
+
+    const lotQty = parseSafeInt(cRow.qty);
+    let otherDaysSum = 0;
+    Object.entries(itemSt.dailyPlans).forEach(([d, pObj]) => {
+      if (d !== workDate) otherDaysSum += parseSafeInt(pObj?.[proc]);
+    });
+    const maxAllowed = Math.max(0, lotQty - otherDaysSum);
+    const curVal = parseSafeInt(itemSt.dailyPlans[workDate][proc]);
+    const finalVal = curVal > 0 ? Math.min(curVal, maxAllowed) : maxAllowed;
+
+    const lineName = String(cRow.group || '감지기반').trim();
+    const itemCfg = typeof getInspItemLinkConfig === 'function'
+      ? getInspItemLinkConfig(cRow.code, lineName)
+      : { excludedProcs: {}, groups: [] };
+    const rawExcl = itemSt.excludedProcs || {};
+
+    let changed = false;
+    if (finalVal > 0 && itemSt.dailyPlans[workDate][proc] !== finalVal) {
+      itemSt.dailyPlans[workDate][proc] = finalVal;
+      changed = true;
+    }
+
+    const matchedGrp = (itemCfg.groups || []).find(g => Array.isArray(g) && g.includes(proc));
+    if (matchedGrp && finalVal > 0) {
+      matchedGrp.forEach(gp => {
+        if (gp === proc) return;
+        const isGpExcl = rawExcl[gp] !== undefined ? !!rawExcl[gp] : !!(itemCfg.excludedProcs && itemCfg.excludedProcs[gp]);
+        if (!isGpExcl && gp === 'pack' && parseSafeInt(itemSt.dailyPlans[workDate][gp]) <= 0) {
+          itemSt.dailyPlans[workDate][gp] = finalVal;
+          changed = true;
+        }
+      });
+    }
+
+    if (changed) {
+      saveLocalInspectionV2();
+      if (typeof syncDailyV2ActualsForDate === 'function') {
+        syncDailyV2ActualsForDate(workDate);
+      }
+      if (typeof tryAutoCompleteNonQualityCertRow === 'function') {
+        tryAutoCompleteNonQualityCertRow(cRow);
+      }
+      markAsDirty(true);
+      scheduleInspV2AutoSave(150);
+    }
+    return finalVal > 0;
+  }
+
+  function completeWorkTimerProc(timerId, proc, opts = {}) {
+    const t = workTimersState.find(x => x.id === timerId);
+    if (!t) return false;
+    if (!opts.skipConfirm) {
+      const lbl = t.mode === 'inline' ? '조립·검사' : (proc === 'assembly' ? '조립' : '검사');
+      if (!confirm(`${lbl} 작업을 완료 처리하시겠습니까?\n(측정 시간과 실적이 반영됩니다.)`)) {
+        return false;
+      }
+    }
+    reconcileWorkTimersWithNow();
+    const nowMs = Date.now();
+    const workDate = t.workDate || getTodayDateString();
+    const targets = (t.mode === 'inline' && !opts.singleProcOnly) ? ['assembly', 'inspect'] : [proc];
+
+    let anyCompleted = false;
+    targets.forEach(pKey => {
+      const p = t[pKey];
+      if (!p) return;
+      if (p.running && p.startedAt) {
+        p.todayMs = (Number(p.todayMs) || 0) + calcNetWorkingMsForDay(workDate, p.startedAt, nowMs, !!t.allowOvertime);
+        p.running = false;
+        p.startedAt = null;
+      }
+      if (!p.completed) {
+        p.completed = true;
+        p.completedAt = nowMs;
+        const detail = `${formatWorkTimerHMS(p.todayMs)} (${roundWorkHours1Dec(p.todayMs)}h)`;
+        appendWorkTimerLog(t, pKey, opts.autoReason ? `${opts.autoReason} 완료` : '완료', detail);
+        applyWorkTimerProcActualOnComplete(t, pKey);
+        anyCompleted = true;
+      }
+    });
+
+    flushTimerHoursToDailyV2(t, workDate);
+    saveWorkTimersLocal();
+    if (!opts.skipRender) {
+      renderWorkTimerDock();
+      if (state.currentTab === 'tab-inspection' && typeof renderInspectionV2 === 'function') {
+        renderInspectionV2();
+      }
+    }
+    if (!opts.silentToast && anyCompleted) {
+      const lbl = targets.length > 1 ? '조립·검사' : (proc === 'assembly' ? '조립' : '검사');
+      showToast(`${lbl} 완료 처리되었습니다. (실적 및 시간 반영)`);
+    }
+    return anyCompleted;
+  }
+
+  function resetWorkTimerProc(timerId, proc) {
+    const t = workTimersState.find(x => x.id === timerId);
+    if (!t) return false;
+    reconcileWorkTimersWithNow();
+    const targets = t.mode === 'inline' ? ['assembly', 'inspect'] : [proc];
+    if (targets.some(k => t[k]?.running)) {
+      showToast('측정 중에는 초기화할 수 없습니다. 먼저 일시정지해 주세요.');
+      return false;
+    }
+    const hasData = targets.some(k => (Number(t[k]?.todayMs) || 0) > 0 || t[k]?.completed);
+    if (!hasData) return false;
+    const lbl = t.mode === 'inline' ? '조립·검사' : (proc === 'assembly' ? '조립' : '검사');
+    if (!confirm(`${lbl} 측정 시간을 초기화하시겠습니까?\n(오늘 누적된 측정 시간과 완료 상태가 초기화됩니다.)`)) {
+      return false;
+    }
+    targets.forEach(pKey => {
+      const p = t[pKey];
+      if (!p) return;
+      p.todayMs = 0;
+      p.flushedTodayMs = 0;
+      p.completed = false;
+      p.completedAt = null;
+      appendWorkTimerLog(t, pKey, '초기화');
+    });
+    saveWorkTimersLocal();
+    renderWorkTimerDock();
+    showToast(`${lbl} 시간이 초기화되었습니다.`);
+    return true;
+  }
+
   function toggleWorkTimerProc(timerId, proc) {
     const t = workTimersState.find(x => x.id === timerId);
     if (!t) return;
@@ -47243,6 +47436,7 @@
         p.todayMs = (Number(p.todayMs) || 0) + calcNetWorkingMsForDay(t.workDate, p.startedAt, nowMs, !!t.allowOvertime);
         p.running = false;
         p.startedAt = null;
+        appendWorkTimerLog(t, pKey, '일시정지', formatWorkTimerHMS(p.todayMs));
       }
     };
     const startProc = (pKey) => {
@@ -47252,8 +47446,11 @@
         t.allowOvertime = true;
         showToast('업무시간 외 연장(야간) 측정 모드로 시작합니다.');
       }
+      const isRestart = (Number(p.todayMs) || 0) > 0 || !!p.completed;
+      p.completed = false;
       p.running = true;
       p.startedAt = nowMs;
+      appendWorkTimerLog(t, pKey, isRestart ? '재시작' : '시작');
     };
 
     if (t.mode === 'inline') {
@@ -47262,6 +47459,11 @@
         stopProc('assembly');
         stopProc('inspect');
       } else {
+        const hasWorkers = (t.assembly.workerIds?.length > 0) || (t.inspect.workerIds?.length > 0);
+        if (!hasWorkers) {
+          showToast('작업자를 먼저 선택해 주세요.');
+          return;
+        }
         startProc('assembly');
         startProc('inspect');
       }
@@ -47270,13 +47472,27 @@
       if (targetP.running) {
         stopProc(proc);
       } else {
-        const otherProc = proc === 'assembly' ? 'inspect' : 'assembly';
-        stopProc(otherProc);
+        if (!Array.isArray(targetP.workerIds) || targetP.workerIds.length === 0) {
+          showToast(`${proc === 'assembly' ? '조립' : '검사'} 작업자를 먼저 선택해 주세요.`);
+          return;
+        }
+        if (proc === 'inspect' && (t.assembly.running || (Number(t.assembly.todayMs) || 0) > 0) && !t.assembly.completed) {
+          completeWorkTimerProc(timerId, 'assembly', { singleProcOnly: true, autoReason: '자동', silentToast: true, skipRender: true, skipConfirm: true });
+        } else if (proc === 'assembly') {
+          stopProc('inspect');
+        }
         startProc(proc);
       }
     } else {
-      if (t[proc].running) stopProc(proc);
-      else startProc(proc);
+      if (t[proc].running) {
+        stopProc(proc);
+      } else {
+        if (!Array.isArray(t[proc].workerIds) || t[proc].workerIds.length === 0) {
+          showToast(`${proc === 'assembly' ? '조립' : '검사'} 작업자를 먼저 선택해 주세요.`);
+          return;
+        }
+        startProc(proc);
+      }
     }
 
     saveWorkTimersLocal();
@@ -47305,7 +47521,7 @@
     renderWorkTimerDock();
   }
 
-  function updateWorkTimerActual(certRowId, nextValRaw) {
+  function updateWorkTimerActual(certRowId, nextValRaw, targetProcKey = null) {
     const cRow = (state.certSavedRows || []).find(r => r.id === certRowId);
     if (!cRow) return false;
     const todayStr = getTodayDateString();
@@ -47317,7 +47533,10 @@
     const itemCfg = typeof getInspItemLinkConfig === 'function' ? getInspItemLinkConfig(cRow.code, lineName) : { excludedProcs: {}, groups: [] };
     const rawExcl = itemSt.excludedProcs || {};
     const isInspectExcl = rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!(itemCfg.excludedProcs && itemCfg.excludedProcs.inspect);
-    const procKey = isInspectExcl ? 'assembly' : 'inspect';
+    const isInlineMode = targetProcKey === 'inline';
+    const procKey = (targetProcKey === 'assembly' || targetProcKey === 'inspect')
+      ? targetProcKey
+      : (isInspectExcl ? 'assembly' : 'inspect');
 
     const lotQty = parseSafeInt(cRow.qty);
     let otherDaysSum = 0;
@@ -47332,7 +47551,14 @@
       return false;
     }
 
-    itemSt.dailyPlans[todayStr][procKey] = nextVal;
+    if (isInlineMode) {
+      ['assembly', 'inspect'].forEach(p => {
+        const isEx = rawExcl[p] !== undefined ? !!rawExcl[p] : !!(itemCfg.excludedProcs && itemCfg.excludedProcs[p]);
+        if (!isEx) itemSt.dailyPlans[todayStr][p] = nextVal;
+      });
+    } else {
+      itemSt.dailyPlans[todayStr][procKey] = nextVal;
+    }
     // 인라인/연동 공정이 있으면 함께 동기화
     const matchedGrp = (itemCfg.groups || []).find(g => g.length > 1 && g.includes(procKey));
     if (matchedGrp) {
@@ -47407,6 +47633,10 @@
       const actProcKey = isInspectExcl ? 'assembly' : 'inspect';
       const todayActual = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.[actProcKey]);
       const totalActual = Object.values(itemSt.dailyPlans || {}).reduce((acc, pObj) => acc + parseSafeInt(pObj?.[actProcKey]), 0);
+      const todayAsmActual = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.assembly);
+      const totalAsmActual = Object.values(itemSt.dailyPlans || {}).reduce((acc, pObj) => acc + parseSafeInt(pObj?.assembly), 0);
+      const todayInspActual = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.inspect);
+      const totalInspActual = Object.values(itemSt.dailyPlans || {}).reduce((acc, pObj) => acc + parseSafeInt(pObj?.inspect), 0);
 
       const asmTimes = getLiveProcMs(t, 'assembly', nowMs);
       const inspTimes = getLiveProcMs(t, 'inspect', nowMs);
@@ -47473,6 +47703,13 @@
           </div>
         ` : '';
 
+        const isInlineLinked = t.mode === 'inline' && procKey === 'inspect';
+        const displayProcObj = isInlineLinked ? t.assembly : pObj;
+        const displaySelectedNames = (displayProcObj.workerIds || []).map(id => workerMap.get(id)?.name).filter(Boolean);
+        const displayTagsHtml = displaySelectedNames.length > 0
+          ? displaySelectedNames.map(n => `<span class="wt-worker-tag">${escapeHtmlPlan(n)}</span>`).join('')
+          : `<span style="font-size:10.5px; color:#94a3b8;">작업자 미선택</span>`;
+
         const prevPill = times.prevMs > 0
           ? `<span class="wt-prev-time-pill" title="전일까지 누적 작업시간">전일 ${formatWorkTimerHMS(times.prevMs)}</span>`
           : '';
@@ -47480,27 +47717,53 @@
         const playIcon = pObj.running
           ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`
           : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
+        const playStateText = pObj.running
+          ? '일시정지'
+          : (pObj.completed ? '재시작' : (times.todayMs > 0 ? '재시작' : '측정 시작'));
+        const canComplete = (pObj.running || times.todayMs > 0) && !pObj.completed;
+        const canReset = !pObj.running && (times.todayMs > 0 || !!pObj.completed);
+        const statusBadgeText = isInlineLinked
+          ? '조립 연동'
+          : (pObj.running ? '측정중' : (pObj.completed ? '완료됨' : (times.todayMs > 0 ? '일시정지' : '대기')));
+        const statusBadgeClass = isInlineLinked
+          ? 'is-linked'
+          : (pObj.running ? 'is-running' : (pObj.completed ? 'is-done' : (times.todayMs > 0 ? 'is-paused' : '')));
+
+        const procHeading = (t.mode === 'inline' && procKey === 'assembly') ? '조립 · 검사 (인라인)' : label;
 
         return `
-          <div class="wt-proc-box is-${procKey} ${pObj.running ? 'is-running' : ''}">
-            <button type="button" class="wt-play-btn ${pObj.running ? 'is-running' : ''}" data-wt-action="toggle" data-timer-id="${t.id}" data-proc="${procKey}">
-              <span class="wt-play-btn-left">
-                ${playIcon}
-                <span>${label}</span>
-              </span>
-              <span class="wt-time-block">
-                <span class="wt-time-readout" data-wt-readout="${t.id}__${procKey}">${formatWorkTimerHMS(times.totalMs)}</span>
-                <span class="wt-time-sub" data-wt-hours="${t.id}__${procKey}">오늘 ${roundWorkHours1Dec(times.todayMs)}h</span>
-              </span>
-            </button>
+          <div class="wt-proc-box is-${procKey} ${pObj.running ? 'is-running' : ''} ${pObj.completed ? 'is-completed' : ''} ${isInlineLinked ? 'is-inline-linked' : ''}">
+            <div class="wt-proc-head">
+              <div class="wt-proc-head-left">
+                <span class="wt-proc-title">${procHeading}</span>
+                <span class="wt-proc-badge ${statusBadgeClass}">${statusBadgeText}</span>
+              </div>
+              ${isInlineLinked ? '' : `<button type="button" class="wt-reset-btn" data-wt-action="reset" data-timer-id="${t.id}" data-proc="${procKey}" ${canReset ? '' : 'disabled'} title="오늘 측정 시간 초기화">↺ 초기화</button>`}
+            </div>
+            <div class="wt-proc-timer-display">
+              <span class="wt-time-readout" data-wt-readout="${t.id}__${procKey}">${formatWorkTimerHMS(times.totalMs)}</span>
+              <span class="wt-time-sub" data-wt-hours="${t.id}__${procKey}">오늘 ${roundWorkHours1Dec(times.todayMs)}h</span>
+            </div>
+            ${isInlineLinked
+              ? `<div class="wt-inline-linked-msg">인라인 연동중 (조립 시작/완료 시 함께 측정·반영)</div>`
+              : `<div class="wt-proc-btn-row">
+                  <button type="button" class="wt-play-btn ${pObj.running ? 'is-running' : ''}" data-wt-action="toggle" data-timer-id="${t.id}" data-proc="${procKey}">
+                    ${playIcon}
+                    <span>${playStateText}</span>
+                  </button>
+                  <button type="button" class="wt-complete-btn ${pObj.completed ? 'is-done' : ''}" data-wt-action="complete" data-timer-id="${t.id}" data-proc="${procKey}" ${canComplete ? '' : 'disabled'} title="${pObj.completed ? `${label} 완료됨` : `${label} 완료 처리 (실적 및 시간 반영)`}">${pObj.completed ? '✓ 완료됨' : '✓ 완료'}</button>
+                </div>`
+            }
             ${prevPill ? `<div>${prevPill}</div>` : ''}
             <div class="wt-worker-row">
-              <div class="wt-worker-chips">${tagsHtml}</div>
-              ${selectedNames.length === 0
-                ? `<span class="cs-filter-needs-pick"><button type="button" class="wt-worker-pick-btn" data-wt-action="toggle-workers" data-timer-id="${t.id}" data-proc="${procKey}" title="작업자를 선택해 주세요">작업자</button><span class="cs-pink-blink-dot" aria-hidden="true"></span></span>`
-                : `<button type="button" class="wt-worker-pick-btn" data-wt-action="toggle-workers" data-timer-id="${t.id}" data-proc="${procKey}">작업자</button>`
+              <div class="wt-worker-chips">${displayTagsHtml}</div>
+              ${isInlineLinked
+                ? `<span class="wt-worker-linked-tag">조립 동일</span>`
+                : `${selectedNames.length === 0
+                    ? `<span class="cs-filter-needs-pick"><button type="button" class="wt-worker-pick-btn" data-wt-action="toggle-workers" data-timer-id="${t.id}" data-proc="${procKey}" title="작업자를 선택해 주세요">작업자</button><span class="cs-pink-blink-dot" aria-hidden="true"></span></span>`
+                    : `<button type="button" class="wt-worker-pick-btn" data-wt-action="toggle-workers" data-timer-id="${t.id}" data-proc="${procKey}">작업자</button>`
+                  }${popHtml}`
               }
-              ${popHtml}
             </div>
           </div>
         `;
@@ -47508,9 +47771,22 @@
 
       const pendingAsmH = roundWorkHours1Dec(Math.max(0, asmTimes.todayMs - (Number(t.assembly.flushedTodayMs) || 0)));
       const pendingInspH = roundWorkHours1Dec(Math.max(0, inspTimes.todayMs - (Number(t.inspect.flushedTodayMs) || 0)));
+      const hasAnyWorker = (t.assembly.workerIds?.length > 0) || (t.inspect.workerIds?.length > 0);
+      const canFlush = hasAnyWorker && (pendingAsmH > 0 || pendingInspH > 0);
       const flushLabel = (pendingAsmH > 0 || pendingInspH > 0)
         ? `오늘 일보 반영 (조립 +${pendingAsmH}h / 검사 +${pendingInspH}h)`
         : '오늘 일보 시간반영';
+
+      const logsList = Array.isArray(t.logs) ? [...t.logs].reverse() : [];
+      const logsHtml = logsList.length > 0
+        ? logsList.map(lg => `
+            <div class="wt-history-row is-${escapeHtmlPlan(lg.proc || 'all')}">
+              <span class="wt-history-time">${escapeHtmlPlan(lg.timeStr || '')}</span>
+              <span class="wt-history-label">${escapeHtmlPlan(lg.label || '')}</span>
+              ${lg.detail ? `<span class="wt-history-detail">${escapeHtmlPlan(lg.detail)}</span>` : ''}
+            </div>
+          `).join('')
+        : '<div class="wt-history-empty">작업자를 선택하고 측정을 시작하면 시간 이력이 기록됩니다.</div>';
 
       const cardIdx = expandedTimers.indexOf(t);
       const totalExp = expandedTimers.length;
@@ -47548,9 +47824,9 @@
             <div class="wt-card-head-actions">
               <button type="button" class="wt-overtime-btn ${t.allowOvertime ? 'is-on' : ''}" data-wt-action="toggle-overtime" data-timer-id="${t.id}" title="17:30 이후 연장/야간 작업 측정 허용">연장</button>
               <div class="wt-mode-seg" role="group" aria-label="측정 방식">
-                <button type="button" class="wt-mode-seg-btn ${t.mode === 'independent' ? 'is-active' : ''}" data-wt-action="set-mode" data-timer-id="${t.id}" data-mode="independent">분리</button>
-                <button type="button" class="wt-mode-seg-btn ${t.mode === 'inline' ? 'is-active' : ''}" data-wt-action="set-mode" data-timer-id="${t.id}" data-mode="inline">인라인</button>
-                <button type="button" class="wt-mode-seg-btn ${t.mode === 'sequential' ? 'is-active' : ''}" data-wt-action="set-mode" data-timer-id="${t.id}" data-mode="sequential">순차</button>
+                <button type="button" class="wt-mode-seg-btn ${t.mode === 'independent' ? 'is-active' : ''}" data-wt-action="set-mode" data-timer-id="${t.id}" data-mode="independent" ${(t.assembly.running || t.inspect.running) && t.mode !== 'independent' ? 'disabled title="측정 중에는 모드를 변경할 수 없습니다"' : ''}>분리</button>
+                <button type="button" class="wt-mode-seg-btn ${t.mode === 'inline' ? 'is-active' : ''}" data-wt-action="set-mode" data-timer-id="${t.id}" data-mode="inline" ${(t.assembly.running || t.inspect.running) && t.mode !== 'inline' ? 'disabled title="측정 중에는 모드를 변경할 수 없습니다"' : ''}>인라인</button>
+                <button type="button" class="wt-mode-seg-btn ${t.mode === 'sequential' ? 'is-active' : ''}" data-wt-action="set-mode" data-timer-id="${t.id}" data-mode="sequential" ${(t.assembly.running || t.inspect.running) && t.mode !== 'sequential' ? 'disabled title="측정 중에는 모드를 변경할 수 없습니다"' : ''}>순차</button>
               </div>
               <button type="button" class="wt-icon-btn" data-wt-action="minimize" data-timer-id="${t.id}" title="우측으로 축소">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -47566,14 +47842,28 @@
             ${renderProcBlock('inspect', '검사', inspTimes)}
           </div>
           <div class="wt-counts-row">
-            <div class="wt-count-box">
-              <div class="wt-count-label"><span>오늘 실적</span><span>${totalActual}/${lotQty}</span></div>
-              <div class="wt-count-ctrl">
-                <button type="button" class="wt-step-btn" data-wt-action="actual-dec" data-cert-id="${escapeHtmlPlan(t.certRowId)}">-</button>
-                <input type="number" min="0" class="wt-count-input" data-wt-actual-input="${escapeHtmlPlan(t.certRowId)}" value="${todayActual}">
-                <button type="button" class="wt-step-btn" data-wt-action="actual-inc" data-cert-id="${escapeHtmlPlan(t.certRowId)}">+</button>
-              </div>
-            </div>
+            ${t.mode === 'inline'
+              ? `<div class="wt-count-box">
+                  <div class="wt-count-label"><span>오늘 실적 (인라인)</span><span>${totalActual}/${lotQty}</span></div>
+                  <div class="wt-count-ctrl is-direct">
+                    <input type="number" min="0" class="wt-count-input" data-wt-actual-input="${escapeHtmlPlan(t.certRowId)}" data-proc="inline" value="${todayActual}">
+                  </div>
+                </div>`
+              : `<div class="wt-counts-left-pair">
+                  <div class="wt-count-box">
+                    <div class="wt-count-label"><span>조립 실적</span><span>${totalAsmActual}/${lotQty}</span></div>
+                    <div class="wt-count-ctrl is-direct">
+                      <input type="number" min="0" class="wt-count-input" data-wt-actual-input="${escapeHtmlPlan(t.certRowId)}" data-proc="assembly" value="${todayAsmActual}">
+                    </div>
+                  </div>
+                  <div class="wt-count-box">
+                    <div class="wt-count-label"><span>검사 실적</span><span>${totalInspActual}/${lotQty}</span></div>
+                    <div class="wt-count-ctrl is-direct">
+                      <input type="number" min="0" class="wt-count-input" data-wt-actual-input="${escapeHtmlPlan(t.certRowId)}" data-proc="inspect" value="${todayInspActual}">
+                    </div>
+                  </div>
+                </div>`
+            }
             <div class="wt-count-box">
               <div class="wt-count-label"><span>불량수량</span><span>누적</span></div>
               <div class="wt-count-ctrl">
@@ -47583,8 +47873,12 @@
               </div>
             </div>
           </div>
+          <div class="wt-history-box">
+            <div class="wt-history-head">측정 이력</div>
+            <div class="wt-history-list">${logsHtml}</div>
+          </div>
           <div class="wt-card-foot">
-            <button type="button" class="wt-flush-btn" data-wt-action="flush" data-timer-id="${t.id}">${flushLabel}</button>
+            <button type="button" class="wt-flush-btn" data-wt-action="flush" data-timer-id="${t.id}" ${canFlush ? '' : 'disabled'}>${flushLabel}</button>
           </div>
         </div>
       `;
@@ -47693,10 +47987,26 @@
 
       if (action === 'toggle' && timerId && proc) {
         toggleWorkTimerProc(timerId, proc);
+      } else if (action === 'complete' && timerId && proc) {
+        completeWorkTimerProc(timerId, proc);
+      } else if (action === 'reset' && timerId && proc) {
+        resetWorkTimerProc(timerId, proc);
       } else if (action === 'set-mode' && timerId && actionEl.dataset.mode) {
         const t = workTimersState.find(x => x.id === timerId);
         if (t) {
-          t.mode = actionEl.dataset.mode;
+          if (t.assembly.running || t.inspect.running) {
+            showToast('측정 중에는 모드를 변경할 수 없습니다. 먼저 일시정지해 주세요.');
+            return;
+          }
+          const nextMode = actionEl.dataset.mode;
+          t.mode = nextMode;
+          if (nextMode === 'inline') {
+            if ((t.assembly.workerIds || []).length > 0) {
+              t.inspect.workerIds = [...t.assembly.workerIds];
+            } else if ((t.inspect.workerIds || []).length > 0) {
+              t.assembly.workerIds = [...t.inspect.workerIds];
+            }
+          }
           saveWorkTimersLocal();
           renderWorkTimerDock();
         }
@@ -47837,13 +48147,17 @@
         if (e.target.checked) set.add(wId);
         else set.delete(wId);
         t[proc].workerIds = Array.from(set);
+        if (t.mode === 'inline' && proc === 'assembly') {
+          t.inspect.workerIds = [...t.assembly.workerIds];
+        }
         saveWorkTimersLocal();
         renderWorkTimerDock();
         return;
       }
       if (e.target.hasAttribute('data-wt-actual-input')) {
         const certId = e.target.dataset.wtActualInput;
-        if (!updateWorkTimerActual(certId, e.target.value)) {
+        const proc = e.target.dataset.proc || null;
+        if (!updateWorkTimerActual(certId, e.target.value, proc)) {
           renderWorkTimerDock();
         }
       }
