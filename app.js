@@ -7137,16 +7137,11 @@
       const qtyNum = parseSafeInt(row.qty);
       if (qtyNum <= 0) return;
       const certId = row.certRowId || row.id;
-      const itemSt = typeof getInspItemState === 'function'
-        ? getInspItemState({ id: certId, weekDate: row.weekDate })
-        : { excludedProcs: {} };
-      const excl = (itemSt && itemSt.excludedProcs) || {};
       const comp = qualCompletedMap[certId] || { assembly: 0, inspect: 0, pack: 0 };
-      const activeVals = [];
-      ['assembly', 'inspect', 'pack'].forEach(p => {
-        if (!excl[p]) activeVals.push(comp[p] || 0);
-      });
-      const completedQty = activeVals.length > 0 ? Math.min(...activeVals) : 0;
+      const cRowObj = (state.certSavedRows || []).find(r => r.id === certId) || { id: certId, code: row.code, group: row.group, qty: qtyNum, weekDate: row.weekDate };
+      const completedQty = typeof getInspRowCompletedAndBalance === 'function'
+        ? getInspRowCompletedAndBalance(cRowObj, comp).completedQty
+        : 0;
       if (completedQty >= qtyNum) qualDoneCount++;
     });
     const qualBadge = document.getElementById('badge-quality-req-count');
@@ -7259,6 +7254,9 @@
             _fromDb: true
           };
           localStorage.setItem(STORAGE_KEYS.DOC_PASS_LEDGER, JSON.stringify(payload));
+          if (typeof syncDocLedgerBaseSnapshot === 'function') {
+            syncDocLedgerBaseSnapshot(payload.entries, payload.importedRows);
+          }
           if (typeof loadDocLedgerRows === 'function') {
             loadDocLedgerRows();
             if (state.currentTab === 'tab-doc-manage' && typeof renderDocLedgerTable === 'function') {
@@ -7522,12 +7520,13 @@
   }
 
   // (4-B) 스마트 날짜 포맷터 ('11-25', '11/25', '1125', '26-11-25' -> '2026-11-25')
-  function formatSmartDateInput(rawVal) {
+  function formatSmartDateInput(rawVal, contextYear = '') {
     if (!rawVal) return '';
     const s = String(rawVal).trim();
     if (!s) return '';
 
-    const curYear = new Date().getFullYear();
+    const ctxY = /^\d{4}$/.test(String(contextYear || '').trim()) ? parseInt(String(contextYear).trim(), 10) : 0;
+    const curYear = ctxY || new Date().getFullYear();
     const curCentury = Math.floor(curYear / 100) * 100;
     let y = 0, m = 0, d = 0;
 
@@ -7721,10 +7720,20 @@
 
     const kfiMap = state.kfiDataMap || {};
     const candKeys = [];
-    if (rawFrom && rawTo) candKeys.push(`${fmt}_${rawFrom} - ${rawTo}`);
-    if (numFrom > 0 && numTo > 0) {
-      candKeys.push(`${fmt}_${numFrom} - ${numTo}`);
-      if (numFrom === numTo) candKeys.push(`${fmt}_${numFrom}`);
+    if (rowYear) {
+      if (rawFrom && rawTo) candKeys.push(`${rowYear}__${fmt}_${rawFrom} - ${rawTo}`);
+      if (numFrom > 0 && numTo > 0) {
+        candKeys.push(`${rowYear}__${fmt}_${numFrom} - ${numTo}`);
+        if (numFrom === numTo) candKeys.push(`${rowYear}__${fmt}_${numFrom}`);
+      }
+    }
+    const allowLegacyUnYeared = !rowYear || rowYear === '2026';
+    if (allowLegacyUnYeared) {
+      if (rawFrom && rawTo) candKeys.push(`${fmt}_${rawFrom} - ${rawTo}`);
+      if (numFrom > 0 && numTo > 0) {
+        candKeys.push(`${fmt}_${numFrom} - ${numTo}`);
+        if (numFrom === numTo) candKeys.push(`${fmt}_${numFrom}`);
+      }
     }
     for (const ck of candKeys) {
       if (kfiMap[ck]) return kfiMap[ck];
@@ -7735,11 +7744,22 @@
       let containedMatch = '';
       for (const [key, passVal] of Object.entries(kfiMap)) {
         if (!passVal) continue;
-        const sepIdx = key.indexOf('_');
+        let kYr = '';
+        let restKey = key;
+        const yrM = key.match(/^(\d{4})__(.+)$/);
+        if (yrM) {
+          kYr = yrM[1];
+          restKey = yrM[2];
+        }
+        if (rowYear) {
+          if (kYr && kYr !== rowYear) continue;
+          if (!kYr && !allowLegacyUnYeared) continue;
+        }
+        const sepIdx = restKey.indexOf('_');
         if (sepIdx <= 0) continue;
-        const kFmt = normalizeKfiFormatNo(key.slice(0, sepIdx));
+        const kFmt = normalizeKfiFormatNo(restKey.slice(0, sepIdx));
         if (kFmt !== normFmt) continue;
-        const kRange = parseKfiMfgRange(key.slice(sepIdx + 1));
+        const kRange = parseKfiMfgRange(restKey.slice(sepIdx + 1));
         if (!kRange) continue;
         if (kRange.from === numFrom && kRange.to === numTo) {
           return passVal;
@@ -7874,6 +7894,7 @@
     '2027-09-14': '추석', '2027-09-15': '추석', '2027-09-16': '추석',
     '2027-10-03': '개천절', '2027-10-04': '대체공휴일', '2027-10-09': '한글날', '2027-10-11': '대체공휴일', '2027-12-25': '성탄절'
   };
+  window.KR_HOLIDAYS = KR_HOLIDAYS;
 
   function formatDateYMD(d) {
     const y = d.getFullYear();
@@ -7931,13 +7952,15 @@
     if (!row) return fallbackYear;
     const srcYr = String(row.sourceYear || '').trim();
     if (/^\d{4}$/.test(srcYr)) return srcYr;
-    const candidates = [row.weekDate, row.writeDate, row.inspectDate];
-    for (const c of candidates) {
+    const primaryCandidates = [row.weekDate, row.inspectDate];
+    for (const c of primaryCandidates) {
       const s = String(c || '').trim();
       if (/^\d{4}/.test(s)) return s.slice(0, 4);
     }
     const lotM = String(row.lotNo || '').trim().match(/^(\d{2})-/);
     if (lotM) return `20${lotM[1]}`;
+    const writeS = String(row.writeDate || '').trim();
+    if (/^\d{4}/.test(writeS)) return writeS.slice(0, 4);
     return fallbackYear;
   }
 
@@ -8079,9 +8102,10 @@
       if (yr) {
         const yKey = `${yr}__${code}__${wId}`;
         map[yKey] = (map[yKey] || 0) + qty;
+      } else {
+        const legacyKey = `${code}__${wId}`;
+        map[legacyKey] = (map[legacyKey] || 0) + qty;
       }
-      const legacyKey = `${code}__${wId}`;
-      map[legacyKey] = (map[legacyKey] || 0) + qty;
     });
     return map;
   }
@@ -8102,8 +8126,9 @@
       const planQty = parsePlanNum(prodRaw);
       if (planQty <= 0) return false;
 
-      const regQty = (yearStr ? regMap[`${yearStr}__${item.code}__${weekId}`] : undefined)
-        ?? (regMap[`${item.code}__${weekId}`] || 0);
+      const regQty = yearStr
+        ? (regMap[`${yearStr}__${item.code}__${weekId}`] || 0)
+        : (regMap[`${item.code}__${weekId}`] || 0);
       return (planQty - regQty) > 0;
     });
   }
@@ -8244,8 +8269,9 @@
       const planQty = parsePlanNum(prodRaw);
       if (planQty <= 0) return;
 
-      const regQty = (yr ? regMap[`${yr}__${item.code}__${weekId}`] : undefined)
-        ?? (regMap[`${item.code}__${weekId}`] || 0);
+      const regQty = yr
+        ? (regMap[`${yr}__${item.code}__${weekId}`] || 0)
+        : (regMap[`${item.code}__${weekId}`] || 0);
       const remaining = planQty - regQty;
       if (remaining <= 0) return;
 
@@ -8849,16 +8875,11 @@
       const qtyNum = parseSafeInt(row.qty);
       if (qtyNum <= 0) return false;
       const certId = row.certRowId || row.id;
-      const itemSt = typeof getInspItemState === 'function'
-        ? getInspItemState({ id: certId, weekDate: row.weekDate })
-        : { excludedProcs: {} };
-      const excl = (itemSt && itemSt.excludedProcs) || {};
-      const comp = completedMap[certId] || { assembly: 0, inspect: 0 };
-      const activeVals = [];
-      ['assembly', 'inspect'].forEach(p => {
-        if (!excl[p]) activeVals.push(comp[p] || 0);
-      });
-      const completedQty = activeVals.length > 0 ? Math.min(...activeVals) : 0;
+      const comp = completedMap[certId] || { assembly: 0, inspect: 0, pack: 0 };
+      const cRowObj = (state.certSavedRows || []).find(r => r.id === certId) || { id: certId, code: row.code, group: row.group, qty: qtyNum, weekDate: row.weekDate };
+      const completedQty = typeof getInspRowCompletedAndBalance === 'function'
+        ? getInspRowCompletedAndBalance(cRowObj, comp).completedQty
+        : 0;
       return completedQty >= qtyNum;
     };
 
@@ -11749,7 +11770,8 @@
         const id = target.dataset.id;
         const row = (state.certDraftRows || []).find(r => r.id === id);
         if (row && row.lotNo) {
-          const formatted = formatSmartLotNumber(row.lotNo, row.writeDate);
+          const rowYearCtx = getCertRowYear(row);
+          const formatted = formatSmartLotNumber(row.lotNo, `${rowYearCtx}-01-01`);
           row.lotNo = formatted;
           target.value = formatted;
 
@@ -11763,7 +11785,8 @@
         const field = target.dataset.field;
         const row = (state.certDraftRows || []).find(r => r.id === id);
         if (row && field) {
-          const formatted = formatSmartDateInput(target.value);
+          const ctxY = field === 'writeDate' ? '' : getCertRowYear(row);
+          const formatted = formatSmartDateInput(target.value, ctxY);
           row[field] = formatted;
           target.value = formatted;
           saveLocalCertData();
@@ -11774,11 +11797,12 @@
     document.addEventListener('keydown', (e) => {
       const target = e.target;
       if (e.key === 'Enter' && target && target.classList.contains('cert-input-date')) {
-        const formatted = formatSmartDateInput(target.value);
-        target.value = formatted;
         const id = target.dataset.id;
         const field = target.dataset.field;
         const row = (state.certDraftRows || []).find(r => r.id === id);
+        const ctxY = (row && field !== 'writeDate') ? getCertRowYear(row) : '';
+        const formatted = formatSmartDateInput(target.value, ctxY);
+        target.value = formatted;
         if (row && field) {
           row[field] = formatted;
           saveLocalCertData();
@@ -12645,7 +12669,13 @@
           const kfiKey = `${formatNo}_${mfgRange}`;
           if (passNo) {
             if (!state.kfiDataMap || typeof state.kfiDataMap !== 'object') state.kfiDataMap = {};
-            state.kfiDataMap[kfiKey] = passNo;
+            const kfiYrM = String(inspectDateRaw || applyDate || '').trim().match(/^(20\d{2})/);
+            if (kfiYrM) {
+              state.kfiDataMap[`${kfiYrM[1]}__${kfiKey}`] = passNo;
+              if (kfiYrM[1] === '2026') state.kfiDataMap[kfiKey] = passNo;
+            } else {
+              state.kfiDataMap[kfiKey] = passNo;
+            }
             matchCount++;
           }
           const totalFee = idxTotalFee >= 0 ? parseNum(r[idxTotalFee]) : 0;
@@ -12672,8 +12702,8 @@
           recCount++;
         }
 
-        // 2) 합격표시관리대장(문서관리) 동시 반영 (기존 서명/불출/반납 내역 유지)
-        if (formatNo || receiptNo) {
+        // 2) 합격표시관리대장(문서관리) 동시 반영 (합격표시번호/접수번호가 발급된 건만 반영해 미발급 중복 방지)
+        if ((formatNo || receiptNo) && (passNoMultiLine || receiptNo)) {
           const docKey = receiptNo || `${formatNo}_${mfgRange}_${i}`;
           const docReqDate = typeof normalizeShortDocDate === 'function' ? normalizeShortDocDate(applyDate) : applyDate;
           const docInspectDate = typeof normalizeShortDocDate === 'function' ? normalizeShortDocDate(inspectDateRaw) : inspectDateRaw;
@@ -12728,6 +12758,7 @@
       docLedgerRows = Array.from(docRowMap.values()).map((r, idx) => ({ ...r, no: idx + 1 }));
       if (typeof saveDocLedgerExtras === 'function') saveDocLedgerExtras();
       if (typeof autoMatchDocLedgerCertInfo === 'function') autoMatchDocLedgerCertInfo(false);
+      if (typeof saveDocLedgerToDb === 'function') await saveDocLedgerToDb(true);
 
       updateKfiUploadSummary();
       renderCertDraftTable();
@@ -12799,11 +12830,18 @@
         : ((rawFrom && rawTo) ? `${rawFrom} - ${rawTo}` : '');
       const kfiKey = (fmt && mfgRange) ? `${fmt}_${mfgRange}` : '';
 
-      let matchedList = kfiKey ? (kfiByKey.get(kfiKey) || []) : [];
+      const rowYear = typeof getCertRowYearForKfi === 'function' ? getCertRowYearForKfi(row) : '';
+      const isSameKfiYear = (rec) => {
+        if (!rowYear || typeof getKfiRecordYears !== 'function') return true;
+        const yrs = getKfiRecordYears(rec);
+        return yrs.size === 0 || yrs.has(rowYear);
+      };
+
+      let matchedList = kfiKey ? (kfiByKey.get(kfiKey) || []).filter(isSameKfiYear) : [];
       let isSplitMatch = false;
 
       if (matchedList.length === 0 && normFmt && numFrom > 0 && numTo > 0) {
-        const candidates = kfiByNormFmt.get(normFmt) || [];
+        const candidates = (kfiByNormFmt.get(normFmt) || []).filter(c => isSameKfiYear(c.rec));
         const exactMatches = candidates.filter(c => c.range.from === numFrom && c.range.to === numTo).map(c => c.rec);
         if (exactMatches.length > 0) {
           matchedList = exactMatches;
@@ -14344,6 +14382,59 @@
     _planDbBaseRowsByYear = nextBase;
   }
 
+  function mergePlanRowItemThreeWay(baseJson, localRow, remoteRow) {
+    if (!remoteRow || typeof remoteRow !== 'object') return localRow;
+    let baseRow = {};
+    if (baseJson) {
+      try { baseRow = JSON.parse(baseJson) || {}; } catch (e) { baseRow = {}; }
+    }
+    const merged = JSON.parse(JSON.stringify(remoteRow));
+    const lRow = localRow || {};
+
+    // 스칼라 필드
+    if (lRow.baseStock !== baseRow.baseStock) merged.baseStock = lRow.baseStock;
+
+    // 1단계 맵 필드 (colors, memos, splits)
+    ['colors', 'memos', 'splits'].forEach(mapKey => {
+      const bM = (baseRow[mapKey] && typeof baseRow[mapKey] === 'object') ? baseRow[mapKey] : {};
+      const lM = (lRow[mapKey] && typeof lRow[mapKey] === 'object') ? lRow[mapKey] : {};
+      const rM = (merged[mapKey] && typeof merged[mapKey] === 'object') ? { ...merged[mapKey] } : {};
+      const keys = new Set([...Object.keys(bM), ...Object.keys(lM), ...Object.keys(rM)]);
+      keys.forEach(k => {
+        const bJ = Object.prototype.hasOwnProperty.call(bM, k) ? JSON.stringify(bM[k]) : undefined;
+        const lHas = Object.prototype.hasOwnProperty.call(lM, k);
+        const lJ = lHas ? JSON.stringify(lM[k]) : undefined;
+        if (lHas && lJ !== bJ) rM[k] = lM[k];
+        else if (!lHas && bJ !== undefined) delete rM[k];
+      });
+      if (Object.keys(rM).length > 0) merged[mapKey] = rM;
+      else delete merged[mapKey];
+    });
+
+    // 2단계 맵 필드 (weeks: { [wId]: { prod, forecast, actual, compare } })
+    const bW = (baseRow.weeks && typeof baseRow.weeks === 'object') ? baseRow.weeks : {};
+    const lW = (lRow.weeks && typeof lRow.weeks === 'object') ? lRow.weeks : {};
+    const rW = (merged.weeks && typeof merged.weeks === 'object') ? { ...merged.weeks } : {};
+    const wKeys = new Set([...Object.keys(bW), ...Object.keys(lW), ...Object.keys(rW)]);
+    wKeys.forEach(wId => {
+      const bSub = (bW[wId] && typeof bW[wId] === 'object') ? bW[wId] : {};
+      const lSub = (lW[wId] && typeof lW[wId] === 'object') ? lW[wId] : {};
+      const rSub = (rW[wId] && typeof rW[wId] === 'object') ? { ...rW[wId] } : {};
+      const fields = new Set([...Object.keys(bSub), ...Object.keys(lSub), ...Object.keys(rSub)]);
+      fields.forEach(f => {
+        const bVal = bSub[f];
+        const lHas = Object.prototype.hasOwnProperty.call(lSub, f);
+        const lVal = lSub[f];
+        if (lHas && lVal !== bVal) rSub[f] = lVal;
+        else if (!lHas && Object.prototype.hasOwnProperty.call(bSub, f)) delete rSub[f];
+      });
+      if (Object.keys(rSub).length > 0) rW[wId] = rSub;
+      else delete rW[wId];
+    });
+    merged.weeks = rW;
+    return merged;
+  }
+
   function mergePlanRowsByYearThreeWay(baseByYear, localByYear, remoteByYear) {
     const merged = {};
     const allYears = new Set([
@@ -14359,8 +14450,11 @@
       Object.entries(lObj).forEach(([code, rowObj]) => {
         let lJson = '';
         try { lJson = JSON.stringify(rowObj); } catch (e) { /* ignore */ }
-        if (!bMap.has(code) || !lJson || lJson !== bMap.get(code)) {
+        const bJson = bMap.get(code);
+        if (!bMap.has(code)) {
           yrMerged[code] = rowObj;
+        } else if (!lJson || lJson !== bJson) {
+          yrMerged[code] = rObj[code] ? mergePlanRowItemThreeWay(bJson, rowObj, rObj[code]) : rowObj;
         }
       });
       bMap.forEach((_, code) => {
@@ -14671,6 +14765,7 @@
         const list = typeof d.sessionsJson === 'string' ? JSON.parse(d.sessionsJson || '[]') : (d.sessions || []);
         if (Array.isArray(list)) {
           state.planHistory = list;
+          state._planHistoryBaseIds = new Set(list.map(s => s && s.id).filter(Boolean));
         }
       }
       let archDoc = await db.collection('pms_data').doc('plan_change_history_archive').get();
@@ -14682,6 +14777,7 @@
         const aList = typeof ad.sessionsJson === 'string' ? JSON.parse(ad.sessionsJson || '[]') : (ad.sessions || []);
         if (Array.isArray(aList)) {
           state.planHistoryArchive = prunePlanHistoryArchive(aList);
+          state._planHistoryArchiveBaseIds = new Set(state.planHistoryArchive.map(s => s && s.id).filter(Boolean));
         }
       }
       saveLocalPlanHistory();
@@ -14695,6 +14791,10 @@
     state.planHistoryArchive = prunePlanHistoryArchive(state.planHistoryArchive);
     saveLocalPlanHistory();
     if (!isFirestoreActive || !db) return;
+    const localArchive = [...(state.planHistoryArchive || [])];
+    const localIds = new Set(localArchive.map(s => s && s.id).filter(Boolean));
+    const baseIds = state._planHistoryArchiveBaseIds instanceof Set ? state._planHistoryArchiveBaseIds : new Set();
+    let finalMerged = localArchive;
     const mergeArchive = (remoteRaw) => {
       let remoteArr = [];
       try {
@@ -14704,12 +14804,15 @@
         }
       } catch (e) { /* ignore */ }
       const byId = new Map();
-      remoteArr.forEach(s => { if (s && s.id) byId.set(s.id, s); });
-      (state.planHistoryArchive || []).forEach(s => { if (s && s.id) byId.set(s.id, s); });
-      const merged = prunePlanHistoryArchive(Array.from(byId.values()).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)));
-      state.planHistoryArchive = merged;
+      remoteArr.forEach(s => {
+        if (!s || !s.id) return;
+        if (baseIds.has(s.id) && !localIds.has(s.id)) return;
+        byId.set(s.id, s);
+      });
+      localArchive.forEach(s => { if (s && s.id) byId.set(s.id, s); });
+      finalMerged = prunePlanHistoryArchive(Array.from(byId.values()).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)));
       return {
-        sessionsJson: JSON.stringify(merged),
+        sessionsJson: JSON.stringify(finalMerged),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
     };
@@ -14719,6 +14822,8 @@
         const snap = await tx.get(primaryRef);
         tx.set(primaryRef, mergeArchive(snap.exists ? snap.data() : null));
       });
+      state.planHistoryArchive = finalMerged;
+      state._planHistoryArchiveBaseIds = new Set(finalMerged.map(s => s && s.id).filter(Boolean));
       saveLocalPlanHistory();
     } catch (err) {
       const fbRef = db.collection('pms_metadata').doc('plan_change_history_archive');
@@ -14727,6 +14832,8 @@
           const snap = await tx.get(fbRef);
           tx.set(fbRef, mergeArchive(snap.exists ? snap.data() : null));
         });
+        state.planHistoryArchive = finalMerged;
+        state._planHistoryArchiveBaseIds = new Set(finalMerged.map(s => s && s.id).filter(Boolean));
         saveLocalPlanHistory();
       } catch (fbErr) {
         console.warn('생산계획 변경이력 보관함 DB 저장 실패:', fbErr);
@@ -14769,6 +14876,10 @@
   async function savePlanHistoryToDb() {
     saveLocalPlanHistory();
     if (!isFirestoreActive || !db) return;
+    const localSessions = [...(state.planHistory || [])];
+    const localIds = new Set(localSessions.map(s => s && s.id).filter(Boolean));
+    const baseIds = state._planHistoryBaseIds instanceof Set ? state._planHistoryBaseIds : new Set();
+    let finalMerged = localSessions;
     const mergeSessions = (remoteRaw) => {
       let remoteArr = [];
       try {
@@ -14778,12 +14889,15 @@
         }
       } catch (e) { /* ignore */ }
       const byId = new Map();
-      remoteArr.forEach(s => { if (s && s.id) byId.set(s.id, s); });
-      (state.planHistory || []).forEach(s => { if (s && s.id) byId.set(s.id, s); });
-      const merged = Array.from(byId.values()).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)).slice(0, 120);
-      state.planHistory = merged;
+      remoteArr.forEach(s => {
+        if (!s || !s.id) return;
+        if (baseIds.has(s.id) && !localIds.has(s.id)) return;
+        byId.set(s.id, s);
+      });
+      localSessions.forEach(s => { if (s && s.id) byId.set(s.id, s); });
+      finalMerged = Array.from(byId.values()).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)).slice(0, 120);
       return {
-        sessionsJson: JSON.stringify(merged),
+        sessionsJson: JSON.stringify(finalMerged),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
     };
@@ -14794,6 +14908,8 @@
         const payload = mergeSessions(snap.exists ? snap.data() : null);
         tx.set(primaryRef, payload);
       });
+      state.planHistory = finalMerged;
+      state._planHistoryBaseIds = new Set(finalMerged.map(s => s && s.id).filter(Boolean));
       saveLocalPlanHistory();
     } catch (err) {
       const fbRef = db.collection('pms_metadata').doc('plan_change_history');
@@ -14803,6 +14919,8 @@
           const payload = mergeSessions(snap.exists ? snap.data() : null);
           tx.set(fbRef, payload);
         });
+        state.planHistory = finalMerged;
+        state._planHistoryBaseIds = new Set(finalMerged.map(s => s && s.id).filter(Boolean));
         saveLocalPlanHistory();
       } catch (fbErr) {
         console.warn('생산계획 변경이력 DB 저장 실패:', fbErr);
@@ -19344,8 +19462,41 @@
   const INSP_LINES = ['감지기반', '유도등반', '수신기반'];
   const INSP_VIEW_LINES = ['감지기반', '유도등반', '유도등_PBL류', '수신기반', 'PBL류'];
   const INSP_PROCS = ['assembly', 'inspect', 'pack'];
-  const PROC_LABELS = { assembly: '조립', inspect: '검사+포장', pack: '검사+포장' };
-  const PROC_SHORT = { assembly: '조', inspect: '검', pack: '검' };
+  const PROC_LABELS = { assembly: '조립', inspect: '검사', pack: '포장' };
+  const PROC_SHORT = { assembly: '조', inspect: '검', pack: '포' };
+
+  function getEffectiveExcludedProcs(cRow, itemState, itemCfgOverride = null) {
+    const lineName = String(cRow?.group || cRow?.line || '').trim();
+    const itemCfg = itemCfgOverride || (typeof getInspItemLinkConfig === 'function'
+      ? getInspItemLinkConfig(cRow?.code || '', lineName)
+      : { fromStConfig: false, excludedProcs: {}, groups: [] });
+    const rawExcl = (itemState && itemState.excludedProcs) || {};
+    return {
+      assembly: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.assembly : (rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs?.assembly),
+      inspect: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.inspect : (rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs?.inspect),
+      pack: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs?.pack)
+    };
+  }
+
+  function getEffectiveProcGroups(itemCfg, excl) {
+    const grpDefs = (itemCfg && Array.isArray(itemCfg.groups) && itemCfg.groups.length > 0)
+      ? itemCfg.groups
+      : [['assembly'], ['inspect', 'pack']];
+    const activeGroups = [];
+    grpDefs.forEach(grp => {
+      const activeInGrp = (Array.isArray(grp) ? grp : []).filter(p => INSP_PROCS.includes(p) && (!excl || !excl[p]));
+      if (activeInGrp.length > 0) activeGroups.push(activeInGrp);
+    });
+    return activeGroups;
+  }
+
+  function getRepresentativeProcKey(excl) {
+    if (!excl) return 'inspect';
+    if (!excl.inspect) return 'inspect';
+    if (!excl.assembly) return 'assembly';
+    if (!excl.pack) return 'pack';
+    return 'inspect';
+  }
   const INSP_PREPROD_START_WEEK_DATE = '2026-12-04';
   const INSP_LINE_PREPROD_OFFSET = { '감지기반': 1, '유도등반': 1, '유도등_PBL류': 1, '수신기반': 0, 'PBL류': 1 };
 
@@ -19400,7 +19551,7 @@
     }
     const mon = getMondayOfWeek(weekDate);
     const nextFri = addDaysStr(mon, 11);
-    return typeof adjustBusinessDayBackward === 'function' ? adjustBusinessDayBackward(nextFri) : nextFri;
+    return typeof adjustBusinessDayBackward === 'function' ? adjustBusinessDayBackward(new Date(nextFri + 'T00:00:00')) : nextFri;
   }
 
   function getInspDisplayDateByMode(weekDate, lineName, viewMode) {
@@ -19643,11 +19794,8 @@
       const pObj = st && st.dailyPlans && st.dailyPlans[startDate];
       if (!pObj) return false;
       const itemCfg = getInspItemLinkConfig(cRow.code, String(cRow.group || lineName).trim());
-      const rawExcl = st.excludedProcs || {};
-      return INSP_PROCS.some(p => {
-        const isExcl = rawExcl[p] !== undefined ? !!rawExcl[p] : !!itemCfg.excludedProcs?.[p];
-        return !isExcl && parseSafeInt(pObj[p]) > 0;
-      });
+      const excl = getEffectiveExcludedProcs(cRow, st, itemCfg);
+      return INSP_PROCS.some(p => !excl[p] && parseSafeInt(pObj[p]) > 0);
     });
   }
 
@@ -19676,13 +19824,8 @@
     const lineName = String(cRow.group || '').trim();
     const itemCfg = typeof getInspItemLinkConfig === 'function'
       ? getInspItemLinkConfig(cRow.code, lineName)
-      : { excludedProcs: {} };
-    const rawExcl = st.excludedProcs || {};
-    const excl = {
-      assembly: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.assembly : (rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs?.assembly),
-      inspect: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.inspect : (rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs?.inspect),
-      pack: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs?.pack)
-    };
+      : { excludedProcs: {}, groups: [] };
+    const excl = getEffectiveExcludedProcs(cRow, st, itemCfg);
     let sumA = 0, sumI = 0, sumP = 0;
     Object.values(st.dailyPlans).forEach(pObj => {
       if (!pObj) return;
@@ -19691,17 +19834,9 @@
       sumP += parseSafeInt(pObj.pack);
     });
     const sums = { assembly: sumA, inspect: sumI, pack: sumP };
-    const grpDefs = Array.isArray(itemCfg.groups) && itemCfg.groups.length > 0
-      ? itemCfg.groups
-      : [['assembly'], ['inspect'], ['pack']];
-    const activeTotals = [];
-    grpDefs.forEach(grp => {
-      const activeInGrp = grp.filter(p => !excl[p]);
-      if (activeInGrp.length > 0) {
-        activeTotals.push(Math.max(...activeInGrp.map(p => sums[p] || 0)));
-      }
-    });
-    if (activeTotals.length === 0) return false;
+    const activeGroups = getEffectiveProcGroups(itemCfg, excl);
+    if (activeGroups.length === 0) return false;
+    const activeTotals = activeGroups.map(grp => Math.max(...grp.map(p => sums[p] || 0)));
     return Math.min(...activeTotals) >= lotQty;
   }
 
@@ -19935,7 +20070,7 @@
   function getInspItemPlanSums(cRow, visibleDateSet) {
     const itemState = getInspItemState(cRow);
     const dailyPlans = itemState.dailyPlans || {};
-    const excl = itemState.excludedProcs || {};
+    const excl = getEffectiveExcludedProcs(cRow, itemState);
     const visibleByProc = { assembly: 0, inspect: 0, pack: 0 };
     const outsideByProc = { assembly: 0, inspect: 0, pack: 0 };
     const totalByProc = { assembly: 0, inspect: 0, pack: 0 };
@@ -19975,13 +20110,8 @@
     const lineName = String(cRow.group || cRow.line || '감지기반').trim();
     const itemCfg = typeof getInspItemLinkConfig === 'function'
       ? getInspItemLinkConfig(cRow.code, lineName)
-      : { fromStConfig: false, excludedProcs: {} };
-    const rawExcl = (itemState && itemState.excludedProcs) || {};
-    const excl = {
-      assembly: itemCfg.fromStConfig ? !!itemCfg.excludedProcs.assembly : (rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs.assembly),
-      inspect: itemCfg.fromStConfig ? !!itemCfg.excludedProcs.inspect : (rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs.inspect),
-      pack: itemCfg.fromStConfig ? !!itemCfg.excludedProcs.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs.pack)
-    };
+      : { fromStConfig: false, excludedProcs: {}, groups: [] };
+    const excl = getEffectiveExcludedProcs(cRow, itemState, itemCfg);
 
     const totals = { assembly: 0, inspect: 0, pack: 0 };
     Object.values(itemState.dailyPlans || {}).forEach(pObj => {
@@ -19991,13 +20121,10 @@
       });
     });
 
-    if (!excl.pack) {
-      if (totals.pack < targetQty) return false;
-    } else {
-      const activeProcs = INSP_PROCS.filter(p => !excl[p]);
-      if (!activeProcs.length) return false;
-      if (activeProcs.some(p => totals[p] < targetQty)) return false;
-    }
+    const activeGroups = getEffectiveProcGroups(itemCfg, excl);
+    if (activeGroups.length === 0) return false;
+    const completedQty = Math.min(...activeGroups.map(grp => Math.max(...grp.map(p => totals[p] || 0))));
+    if (completedQty < targetQty) return false;
 
     cRow.status = '일정완료';
     cRow.completedAt = Date.now();
@@ -20379,33 +20506,30 @@
       const lineName = String(cRow?.group || '').trim();
       const itemCfg = typeof getInspItemLinkConfig === 'function'
         ? getInspItemLinkConfig(cRow?.code || '', lineName)
-        : { excludedProcs: {} };
-      const rawExcl = itemState.excludedProcs || {};
-      const isAssemblyExcl = rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs?.assembly;
-      const isInspectExcl = rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs?.inspect;
-      const isPackExcl = rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs?.pack;
-      const activeTargetProc = !isInspectExcl ? 'inspect' : (!isAssemblyExcl ? 'assembly' : (!isPackExcl ? 'pack' : 'inspect'));
+        : { excludedProcs: {}, groups: [] };
+      const excl = getEffectiveExcludedProcs(cRow, itemState, itemCfg);
+      const activeGroups = getEffectiveProcGroups(itemCfg, excl);
+      const activeTargetProc = getRepresentativeProcKey(excl);
       const targetQty = parseSafeInt(cRow?.qty);
-      const linkedGrp = (itemCfg.groups || []).find(g => Array.isArray(g) && g.includes('assembly') && g.includes(activeTargetProc));
       Object.keys(itemState.dailyPlans).sort().forEach(ds => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return;
         const pObj = itemState.dailyPlans[ds];
         if (!pObj) return;
-        const asmVal = !isAssemblyExcl ? parseSafeInt(pObj.assembly) : 0;
-        let tgtVal = parseSafeInt(pObj[activeTargetProc]);
-        if (linkedGrp && asmVal > tgtVal) {
-          linkedGrp.forEach(lp => {
-            if (lp === 'assembly' && isAssemblyExcl) return;
-            if (lp === 'inspect' && isInspectExcl) return;
-            if (lp === 'pack' && isPackExcl) return;
-            if (parseSafeInt(pObj[lp]) < asmVal) {
-              pObj[lp] = asmVal;
-              anyMoved = true;
-            }
-          });
-          tgtVal = asmVal;
-        }
-        const actualVal = tgtVal > 0 ? tgtVal : asmVal;
+        // 연동 그룹 내 활성 공정들 중 최대값으로 그룹 동기화
+        activeGroups.forEach(grp => {
+          if (grp.length <= 1) return;
+          const maxGrpVal = Math.max(...grp.map(lp => parseSafeInt(pObj[lp])));
+          if (maxGrpVal > 0) {
+            grp.forEach(lp => {
+              if (parseSafeInt(pObj[lp]) < maxGrpVal) {
+                pObj[lp] = maxGrpVal;
+                anyMoved = true;
+              }
+            });
+          }
+        });
+        const repGroup = activeGroups.length > 0 ? activeGroups[activeGroups.length - 1] : [activeTargetProc];
+        const actualVal = Math.max(...repGroup.map(lp => parseSafeInt(pObj[lp])));
         if (actualVal > 0 && pullCalendarGoalToActualDate(itemState, ds, actualVal, targetQty, activeTargetProc)) {
           anyMoved = true;
         }
@@ -20476,8 +20600,10 @@
                 let localJson = '';
                 try { localJson = JSON.stringify(localItem); } catch (e) { /* ignore */ }
                 const baseJson = baseMap.get(rowId);
-                if (!baseMap.has(rowId) || !remoteItems[rowId]) {
+                if (!baseMap.has(rowId)) {
                   mergedItems[rowId] = localItem;
+                } else if (!remoteItems[rowId]) {
+                  if (localJson && localJson !== baseJson) mergedItems[rowId] = localItem;
                 } else if (!localJson || localJson !== baseJson) {
                   mergedItems[rowId] = mergeInspItemThreeWay(baseJson, localItem, remoteItems[rowId]);
                 }
@@ -20513,10 +20639,11 @@
               doc.items = finalItems;
               doc.pulledRowIds = finalPulled;
               savedCleanWeeks.push(wk);
+              syncInspV2Snapshot(wk, { ...doc, items: finalItems, pulledRowIds: finalPulled });
             } else {
               _inspV2SaveQueued = true;
+              syncInspV2Snapshot(wk, { ...doc, items: localItems, pulledRowIds: localPulled });
             }
-            syncInspV2Snapshot(wk, { ...doc, items: finalItems, pulledRowIds: finalPulled });
             dbSaved = true;
           } catch (err) {
             const fbDocRef = db.collection('pms_metadata').doc(`insp_v2__${wk}`);
@@ -20531,8 +20658,10 @@
                   let localJson = '';
                   try { localJson = JSON.stringify(localItem); } catch (e) { /* ignore */ }
                   const baseJson = baseMap.get(rowId);
-                  if (!baseMap.has(rowId) || !remoteItems[rowId]) {
+                  if (!baseMap.has(rowId)) {
                     mergedItems[rowId] = localItem;
+                  } else if (!remoteItems[rowId]) {
+                    if (localJson && localJson !== baseJson) mergedItems[rowId] = localItem;
                   } else if (!localJson || localJson !== baseJson) {
                     mergedItems[rowId] = mergeInspItemThreeWay(baseJson, localItem, remoteItems[rowId]);
                   }
@@ -20566,10 +20695,11 @@
                 doc.items = finalItems;
                 doc.pulledRowIds = finalPulled;
                 savedCleanWeeks.push(wk);
+                syncInspV2Snapshot(wk, { ...doc, items: finalItems, pulledRowIds: finalPulled });
               } else {
                 _inspV2SaveQueued = true;
+                syncInspV2Snapshot(wk, { ...doc, items: localItems, pulledRowIds: localPulled });
               }
-              syncInspV2Snapshot(wk, { ...doc, items: finalItems, pulledRowIds: finalPulled });
               dbSaved = true;
             } catch (fbErr) {
               console.warn(`일정계획 DB 저장 실패 (${wk}):`, fbErr);
@@ -20769,6 +20899,30 @@
     try { lJson = JSON.stringify(lArr); } catch (e) { /* ignore */ }
     if (lJson === (baseJson || '[]')) return rArr;
 
+    // 문자열 배열(workerId[]) 3-way 병합
+    const allStrings = [...bArr, ...lArr, ...rArr].every(x => typeof x === 'string');
+    if (allStrings) {
+      const bSet = new Set(bArr);
+      const lSet = new Set(lArr);
+      const result = [];
+      const seen = new Set();
+      rArr.forEach(wId => {
+        if (!wId || seen.has(wId)) return;
+        if (lSet.has(wId) || !bSet.has(wId)) {
+          seen.add(wId);
+          result.push(wId);
+        }
+      });
+      lArr.forEach(wId => {
+        if (!wId || seen.has(wId)) return;
+        if (!bSet.has(wId)) {
+          seen.add(wId);
+          result.push(wId);
+        }
+      });
+      return result;
+    }
+
     const allHaveId = [...bArr, ...lArr, ...rArr].every(x => x && x.id);
     if (!allHaveId) return lArr;
 
@@ -20790,8 +20944,12 @@
     });
     lArr.forEach(lItem => {
       if (!seen.has(lItem.id)) {
-        seen.add(lItem.id);
-        result.push(lItem);
+        let lj = '';
+        try { lj = JSON.stringify(lItem); } catch (e) { /* ignore */ }
+        if (!bMap.has(lItem.id) || (lj && lj !== bMap.get(lItem.id))) {
+          seen.add(lItem.id);
+          result.push(lItem);
+        }
       }
     });
     return result;
@@ -20805,7 +20963,13 @@
     const baseSupportMap = (baseSnap && baseSnap.supportMap) ? baseSnap.supportMap : {};
 
     const mergedSupportByLine = {};
-    ['감지기반', '유도등반', '수신기반'].forEach(ln => {
+    const allSupportLines = new Set([
+      '감지기반', '유도등반', '수신기반',
+      ...Object.keys(baseSupportMap || {}),
+      ...Object.keys(localNorm.supportByLine || {}),
+      ...Object.keys(remoteNorm.supportByLine || {})
+    ]);
+    allSupportLines.forEach(ln => {
       mergedSupportByLine[ln] = mergeDailyV2SupportArrThreeWay(
         baseSupportMap[ln] || '[]',
         localNorm.supportByLine[ln],
@@ -20839,8 +21003,13 @@
 
     localNorm.entries.forEach(lEnt => {
       if (lEnt && lEnt.id && !seenIds.has(lEnt.id)) {
-        seenIds.add(lEnt.id);
-        mergedEntries.push(lEnt);
+        let lJson = '';
+        try { lJson = JSON.stringify(lEnt); } catch (e) { /* ignore */ }
+        // 원격에서 삭제됐고 로컬에서 수정하지 않은 항목은 부활시키지 않음
+        if (!baseEntryMap.has(lEnt.id) || (lJson && lJson !== baseEntryMap.get(lEnt.id))) {
+          seenIds.add(lEnt.id);
+          mergedEntries.push(lEnt);
+        }
       }
     });
 
@@ -20895,14 +21064,20 @@
       }
     }
 
-    state.dailyV2Data = finalData;
     syncDailyV2Snapshot(dateStr, finalData);
-    saveLocalDailyV2();
-    markAsDirty(false);
-    showToast(dbSaved ? `${dateStr} 생산일보가 DB에 저장되었습니다.` : `${dateStr} 생산일보가 로컬에 저장되었습니다.`);
-    if (typeof renderProductionTable === 'function') {
-      renderProductionTable();
+    if (state.productionDate === dateStr) {
+      state.dailyV2Data = finalData;
+      saveLocalDailyV2();
+      markAsDirty(false);
+      if (typeof renderProductionTable === 'function') {
+        renderProductionTable();
+      }
+    } else {
+      try {
+        localStorage.setItem(STORAGE_KEYS.DAILY_V2_PREFIX + dateStr, JSON.stringify({ ...finalData, updatedAt: Date.now() }));
+      } catch (e) { /* ignore */ }
     }
+    showToast(dbSaved ? `${dateStr} 생산일보가 DB에 저장되었습니다.` : `${dateStr} 생산일보가 로컬에 저장되었습니다.`);
   }
 
   // 현재 활성화된 탭·주차·날짜에 맞춰 pms_insp_v2 / pms_daily_v2 실시간 구독 (DB Read 최소화)
@@ -21332,13 +21507,9 @@
       .filter(w => {
         if (w.rows.length === 0) return false;
         // 2026년은 49주차부터 시작하므로 2026년 49주차 미만 주차는 생성/표시하지 않음
-        const checkDate = String(w.dispDate || w.weekDate || '').trim();
-        if (checkDate.startsWith('2026-')) {
-          const m = String(getInspWeekShortLabel(w.weekDate) || '').match(/^(\d+)주차/);
-          const weekNum = m ? parseInt(m[1], 10) : 0;
-          if ((weekNum > 0 && weekNum < 49) || String(w.weekDate || '') < '2026-11-30') {
-            return false;
-          }
+        const wdStr = String(w.weekDate || '').trim();
+        if (wdStr.startsWith('2026-') && wdStr < '2026-11-30') {
+          return false;
         }
         return true;
       })
@@ -21606,15 +21777,8 @@
       const matchLot = lotNo.toLowerCase().includes(query);
       if (!matchName && !matchLot) return;
 
-      const itemCfg = getInspItemLinkConfig(r.code, lineName);
       const comp = completedMap[r.id] || { assembly: 0, inspect: 0, pack: 0 };
-      const activeVals = [];
-      INSP_PROCS.forEach(p => {
-        if (!itemCfg.excludedProcs?.[p]) activeVals.push(comp[p] || 0);
-      });
-      const completedQty = activeVals.length > 0 ? Math.min(...activeVals) : 0;
-      const targetQty = parseSafeInt(r.qty);
-      const balanceQty = Math.max(0, targetQty - completedQty);
+      const { targetQty, completedQty, balanceQty } = getInspRowCompletedAndBalance(r, comp);
 
       matches.push({
         row: r,
@@ -22601,8 +22765,7 @@
         const dispName = getDisplayItemName(mIt) || cr.name || '-';
         const qty = parseSafeInt(cr.qty);
         const comp = completedMap[cr.id] || {};
-        const compMin = Math.min(comp.assembly || 0, comp.inspect || 0, comp.pack || 0);
-        const remain = Math.max(0, qty - compMin);
+        const remain = getInspRowCompletedAndBalance(cr, comp).balanceQty;
         const alreadyIn = pulledIds.has(cr.id);
         const sums = getInspItemPlanSums(cr, null);
         const totalPlanned = Math.max(sums.totalByProc.assembly || 0, sums.totalByProc.inspect || 0, sums.totalByProc.pack || 0);
@@ -22921,8 +23084,15 @@
         const cRow = (state.certSavedRows || []).find(r => r.id === rowId) || { id: rowId, weekDate: state.inspectionTargetDate };
         const st = ensureInspItemState(cRow);
         const itemCfg = getInspItemLinkConfig(cRow.code, cRow.group || '');
+        if (itemCfg.fromStConfig) {
+          showToast('ST 기준정보에 등록된 품목은 ST 설정에서 공정을 변경해 주세요.');
+          return;
+        }
+        const matchedGrp = (itemCfg.groups || []).find(g => Array.isArray(g) && g.includes(proc)) || [proc];
         const curExcl = st.excludedProcs[proc] !== undefined ? !!st.excludedProcs[proc] : !!itemCfg.excludedProcs[proc];
-        st.excludedProcs[proc] = !curExcl;
+        matchedGrp.forEach(gp => {
+          if (INSP_PROCS.includes(gp)) st.excludedProcs[gp] = !curExcl;
+        });
         saveLocalInspectionV2();
         markAsDirty(true);
         scheduleInspV2AutoSave(150);
@@ -23197,11 +23367,10 @@
         if (matchedGrp) {
           const curIdx = matchedGrp.indexOf(proc);
           const downstreamProcs = matchedGrp.slice(curIdx + 1);
-          const rawExcl = itemState.excludedProcs || {};
+          const effExcl = getEffectiveExcludedProcs(cRow, itemState, itemCfg);
           downstreamProcs.forEach(dp => {
             if (!INSP_PROCS.includes(dp)) return;
-            const isDpExcl = rawExcl[dp] !== undefined ? !!rawExcl[dp] : !!itemCfg.excludedProcs[dp];
-            if (isDpExcl) return;
+            if (effExcl[dp]) return;
             const dpInput = container.querySelector(`.insp-v2-date-input[data-row-id="${rowId}"][data-date="${dateStr}"][data-proc="${dp}"]`);
             dailyPlans[dateStr][dp] = val > 0 ? val : 0;
             if (val > 0) {
@@ -23246,19 +23415,13 @@
       certRowsForLine.forEach(cr => {
         const itSt = getInspItemState(cr);
         const itCfg = getInspItemLinkConfig(cr.code, lineName);
-        const rawExcl = (itSt && itSt.excludedProcs) || {};
-        const excl = {
-          assembly: itCfg.fromStConfig ? !!itCfg.excludedProcs.assembly : (rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itCfg.excludedProcs.assembly),
-          inspect: itCfg.fromStConfig ? !!itCfg.excludedProcs.inspect : (rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itCfg.excludedProcs.inspect),
-          pack: itCfg.fromStConfig ? !!itCfg.excludedProcs.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itCfg.excludedProcs.pack)
-        };
+        const excl = getEffectiveExcludedProcs(cr, itSt, itCfg);
         const tQty = parseSafeInt(cr.qty);
         const totByProc = getInspItemPlanSums(cr, null).totalByProc;
-        const activeVals = [];
-        INSP_PROCS.forEach(p => {
-          if (!excl[p]) activeVals.push(totByProc[p] || 0);
-        });
-        const compQty = activeVals.length > 0 ? Math.min(...activeVals) : 0;
+        const activeGroups = getEffectiveProcGroups(itCfg, excl);
+        const compQty = activeGroups.length > 0
+          ? Math.min(...activeGroups.map(grp => Math.max(...grp.map(p => totByProc[p] || 0))))
+          : 0;
         lineSumTarget += tQty;
         lineSumCompleted += compQty;
         lineSumBalance += Math.max(0, tQty - compQty);
@@ -23934,8 +24097,8 @@
         const activeInGrp = grp.filter(p => !excl[p]);
         if (activeInGrp.length === 0) return;
         const primaryKey = activeInGrp[0];
-        const actVal = parseSafeInt(actual[primaryKey]);
-        const isIp = !!(inProgress && inProgress[primaryKey]) && actVal <= 0;
+        const actVal = Math.max(...activeInGrp.map(p => parseSafeInt(actual[p])));
+        const isIp = activeInGrp.some(p => !!(inProgress && inProgress[p])) && actVal <= 0;
         if (actVal <= 0 && !isIp) return;
         collected.push({
           id: `ent_${certRowId}_${primaryKey}`,
@@ -23962,7 +24125,7 @@
   const DAILY_PROC_NAMES = { assembly: '조립', inspect: '검사', pack: '포장' };
 
   function getDailyProcGroups(lineName) {
-    const def = [['assembly'], ['inspect']];
+    const def = [['assembly'], ['inspect', 'pack']];
     const groups = state.dailyProcLinks && state.dailyProcLinks[lineName];
     if (!Array.isArray(groups) || groups.length === 0) return def;
     const seen = new Set();
@@ -24557,7 +24720,8 @@
           const cRow = info?.cRow || certRowById.get(cid);
           const lotStr = String(cRow?.lotNo || '').trim();
           const lq = parseSafeInt(cRow?.qty) || (lotStr ? (lotQtyByCodeLot.get(`${code}__${lotStr}`) || lotQtyByLotOnly.get(lotStr) || 0) : 0);
-          const indAct = info?.actual ? parseSafeInt(info.actual[primaryKey]) : 0;
+          const entProcs = Array.isArray(ent.procs) && ent.procs.length > 0 ? ent.procs : [primaryKey];
+          const indAct = info?.actual ? Math.max(...entProcs.map(p => parseSafeInt(info.actual[p]))) : 0;
           return { lot: lotStr, lotQty: lq, indAct };
         }).filter(p => p.lot || p.indAct > 0);
         if (rawParts.length > 0) {
@@ -24796,7 +24960,7 @@
           const lot = String(ent.lotNo || ent.lot || '').trim();
           const aQ = procs.includes('assembly') ? qty : 0;
           const iQ = procs.includes('inspect') ? qty : 0;
-          const pQ = (procs.includes('pack') || procs.includes('inspect')) ? qty : 0;
+          const pQ = procs.includes('pack') ? qty : 0;
 
           // 대표 수량 (기존 호환: 동일 일보 행 내 다중 공정이면 qty 1회, 분리 행이면 합산)
           const unitStSec = stItem
@@ -28681,8 +28845,10 @@
           state.attendanceRecords = finalRecords;
           state.attendanceHolidays = finalHolidays;
           saveLocalAttendanceData();
+          syncAttendanceBaseSnapshot(finalTypes, finalRecords, finalHolidays);
+        } else {
+          syncAttendanceBaseSnapshot(localTypes, localRecords, localHolidays);
         }
-        syncAttendanceBaseSnapshot(finalTypes, finalRecords, finalHolidays);
         if (!curSilent) showToast('근태 정보가 DB에 저장되었습니다.');
       } catch (e) {
         console.error('근태 DB 저장 실패:', e);
@@ -28967,27 +29133,29 @@
 
       const itemCfg = typeof getInspItemLinkConfig === 'function'
         ? getInspItemLinkConfig(cRow.code, lineName)
-        : { excludedProcs: {} };
-      const rawExcl = itemState.excludedProcs || {};
-      const excl = {
-        assembly: rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!(itemCfg.excludedProcs && itemCfg.excludedProcs.assembly),
-        inspect: rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!(itemCfg.excludedProcs && itemCfg.excludedProcs.inspect)
-      };
+        : { excludedProcs: {}, groups: [] };
+      const excl = typeof getEffectiveExcludedProcs === 'function'
+        ? getEffectiveExcludedProcs(cRow, itemState, itemCfg)
+        : { assembly: false, inspect: false, pack: false };
 
       const dailyGoals = itemState.dailyGoals || {};
       const dailyPlans = itemState.dailyPlans || {};
 
-      // 생산실적과 동일하게 활성 공정 기준 누적 완료 수량 집계
+      // 생산실적과 동일하게 활성 그룹 기준 누적 완료 수량 집계 (pack 전용/연동 그룹 포함)
       let sumAssembly = 0;
       let sumInspect = 0;
+      let sumPack = 0;
       Object.values(dailyPlans).forEach(pObj => {
         sumAssembly += parseSafeInt(pObj?.assembly);
         sumInspect += parseSafeInt(pObj?.inspect);
+        sumPack += parseSafeInt(pObj?.pack);
       });
-      const activeTotals = [];
-      if (!excl.assembly) activeTotals.push(sumAssembly);
-      if (!excl.inspect) activeTotals.push(sumInspect);
-      const lotTotalActual = activeTotals.length > 0 ? Math.min(...activeTotals) : sumInspect;
+      const sumsObj = { assembly: sumAssembly, inspect: sumInspect, pack: sumPack };
+      const activeGroups = typeof getEffectiveProcGroups === 'function'
+        ? getEffectiveProcGroups(itemCfg, excl)
+        : [['assembly'], ['inspect', 'pack']];
+      const activeTotals = activeGroups.map(grp => Math.max(...grp.map(p => sumsObj[p] || 0)));
+      const lotTotalActual = activeTotals.length > 0 ? Math.min(...activeTotals) : Math.max(sumInspect, sumPack, sumAssembly);
       const lotRemainQty = Math.max(0, lotQty - lotTotalActual);
       const effectiveStatus = (status !== '일정완료' && ((lotQty > 0 && lotTotalActual >= lotQty) || String(cRow.status || '').trim() === '품검요청'))
         ? '실적완료'
@@ -29000,9 +29168,11 @@
         // 배정한(목표 > 0) 날짜에만 달력 칩 표시
         if (planQty <= 0) return;
 
-        // 검사+포장이 제외된 품목은 조립 실적 기준, 그 외는 검사+포장 완료 기준
-        const actualProcKey = (excl.inspect && !excl.assembly) ? 'assembly' : 'inspect';
-        const actualQty = parseSafeInt(dailyPlans[ds]?.[actualProcKey] ?? dailyActualMap[cRow.id]?.[ds]?.[actualProcKey]);
+        // 마지막 활성 그룹(예: 포장 전용이면 pack, 조립 전용이면 assembly, 연동이면 그룹 최대값) 기준 당일 실적
+        const repGroup = activeGroups.length > 0 ? activeGroups[activeGroups.length - 1] : [getRepresentativeProcKey(excl)];
+        const actualQty = Math.max(...repGroup.map(p =>
+          parseSafeInt(dailyPlans[ds]?.[p] ?? dailyActualMap[cRow.id]?.[ds]?.[p])
+        ));
 
         if (!dateMap.has(ds)) dateMap.set(ds, []);
         dateMap.get(ds).push({
@@ -29994,8 +30164,10 @@
         if (_calIssueSaveGen === genAtStart) {
           state.calIssueMoves = finalMoves;
           try { localStorage.setItem('pms_cal_issue_moves_v1', JSON.stringify(finalMoves)); } catch (e) {}
+          syncCalIssueMovesBaseSnapshot(finalMoves);
+        } else {
+          syncCalIssueMovesBaseSnapshot(localMoves);
         }
-        syncCalIssueMovesBaseSnapshot(finalMoves);
       } catch (e) {
         console.warn('불출요청 이동 저장 실패:', e);
       } finally {
@@ -30134,8 +30306,10 @@
         if (_calIssueCustomSaveGen === genAtStart) {
           state.calIssueCustomItems = finalItems;
           try { localStorage.setItem('pms_cal_issue_custom_v1', JSON.stringify(finalItems)); } catch (e) {}
+          syncCalIssueCustomBaseSnapshot(finalItems);
+        } else {
+          syncCalIssueCustomBaseSnapshot(localItems);
         }
-        syncCalIssueCustomBaseSnapshot(finalItems);
       } catch (e) {
         console.warn('감지기/유도등 불출요청 저장 실패:', e);
       } finally {
@@ -31306,8 +31480,10 @@
         if (_calNotesSaveGeneration === genAtStart) {
           state.calSchedNotes = finalNotes;
           try { localStorage.setItem('pms_cal_sched_notes_v1', JSON.stringify(finalNotes)); } catch (e) {}
+          syncCalSchedNotesBaseSnapshot(finalNotes);
+        } else {
+          syncCalSchedNotesBaseSnapshot(localNotes);
         }
-        syncCalSchedNotesBaseSnapshot(finalNotes);
       } catch (e) {
         console.warn('캘린더 중요사항 저장 실패:', e);
       } finally {
@@ -36263,8 +36439,9 @@
             type: mItem?.inspectType || '품질',
             group: mItem?.group || '수신기반',
             writeDate: todayStr,
-            inspectDate: r.inspectDate || r.weekDate || todayStr,
-            weekDate: r.weekDate || r.inspectDate || todayStr,
+            inspectDate: r.inspectDate || r.weekDate || ((String(r.planYear || '') && String(r.planYear) !== todayStr.slice(0, 4)) ? '' : todayStr),
+            weekDate: r.weekDate || r.inspectDate || ((String(r.planYear || '') && String(r.planYear) !== todayStr.slice(0, 4)) ? '' : todayStr),
+            sourceYear: (typeof getReceiverPlanRowYear === 'function' ? getReceiverPlanRowYear(r) : '') || String(r.planYear || '').trim(),
             qty: 1,
             lotNo: r.lotNo || '',
             from: fromVal,
@@ -42462,7 +42639,7 @@
     const certSet = new Set();
     (state.certSavedRows || []).forEach(r => {
       if (!r || !r.code) return;
-      const rYear = String(r.year || (r.writeDate || '').slice(0, 4) || curYear);
+      const rYear = typeof getCertRowYear === 'function' ? getCertRowYear(r) : String(r.year || (r.writeDate || '').slice(0, 4) || curYear);
       if (rYear !== curYear) return;
       if (r.sourceWeekId) certSet.add(`${r.code}__${r.sourceWeekId}`);
       else certSet.add(`${r.code}__ANY`);
@@ -44236,13 +44413,33 @@
     return String(row.receiptNo || `${row.formatNo || ''}_${row.mfgNo || ''}_${row.no || ''}`).trim();
   }
 
-  function normalizeShortDocDate(val) {
+  function normalizeShortDocDate(val, contextYear = '') {
     const s = String(val ?? '').trim();
     if (!s) return '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    const yr = String(new Date().getFullYear());
+    const yr = /^\d{4}$/.test(String(contextYear || '').trim()) ? String(contextYear).trim() : String(new Date().getFullYear());
 
-    let m = s.match(/^(\d{1,2})\s*[-./]\s*(\d{1,2})$/);
+    if (/^\d{5}$/.test(s)) {
+      const serial = Number(s);
+      if (serial >= 40000 && serial <= 60000) {
+        const dt = new Date((serial - 25569) * 86400000);
+        if (!isNaN(dt.getTime())) {
+          return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+        }
+      }
+    }
+
+    let m = s.match(/^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})$/);
+    if (m) {
+      return `${m[1]}-${String(Math.min(12, Math.max(1, Number(m[2])))).padStart(2, '0')}-${String(Math.min(31, Math.max(1, Number(m[3])))).padStart(2, '0')}`;
+    }
+
+    m = s.match(/^(\d{2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})$/);
+    if (m) {
+      return `20${m[1]}-${String(Math.min(12, Math.max(1, Number(m[2])))).padStart(2, '0')}-${String(Math.min(31, Math.max(1, Number(m[3])))).padStart(2, '0')}`;
+    }
+
+    m = s.match(/^(\d{1,2})\s*[-./]\s*(\d{1,2})$/);
     if (m) {
       const mm = String(Math.min(12, Math.max(1, Number(m[1])))).padStart(2, '0');
       const dd = String(Math.min(31, Math.max(1, Number(m[2])))).padStart(2, '0');
@@ -44262,6 +44459,18 @@
     }
 
     return s;
+  }
+
+  function getDocRowYears(row) {
+    const years = new Set();
+    if (!row) return years;
+    [row.inspectDate, row.reqDate].forEach(d => {
+      const m = String(d || '').trim().match(/^(20\d{2})/);
+      if (m) years.add(m[1]);
+    });
+    const recM = String(row.receiptNo || '').trim().match(/^(\d{2})\d{4,}/);
+    if (recM && years.size === 0) years.add(`20${recM[1]}`);
+    return years;
   }
 
   function buildDocCertLookup() {
@@ -44299,8 +44508,9 @@
       const toNum = Number(toStr || fromStr);
       if (!Number.isFinite(fromNum) || !Number.isFinite(toNum)) return;
 
-      const info = { from: fromNum, to: toNum, lot, spec, name };
-      const key = `${fmt}__${fromNum}-${toNum}`;
+      const year = typeof getCertRowYearForKfi === 'function' ? getCertRowYearForKfi(src) : '';
+      const info = { from: fromNum, to: toNum, lot, spec, name, year };
+      const key = `${year}__${fmt}__${fromNum}-${toNum}`;
       if (!exactMap.has(key)) {
         exactMap.set(key, info);
       } else {
@@ -44325,13 +44535,23 @@
     docLedgerRows.forEach(row => {
       const fmt = normalizeDocFormatNo(row.formatNo);
       const range = parseDocMfgRange(row.mfgNo);
+      const docYears = getDocRowYears(row);
       let matched = null;
 
       if (fmt && range) {
-        matched = exactMap.get(`${fmt}__${range.from}-${range.to}`) || null;
+        if (docYears.size > 0) {
+          for (const yr of docYears) {
+            matched = exactMap.get(`${yr}__${fmt}__${range.from}-${range.to}`) || null;
+            if (matched) break;
+          }
+        }
         if (!matched && byFormat.has(fmt)) {
-          const candidates = byFormat.get(fmt);
-          matched = candidates.find(c => c.from <= range.from && c.to >= range.to)
+          const allCandidates = byFormat.get(fmt);
+          const candidates = docYears.size > 0
+            ? allCandidates.filter(c => !c.year || docYears.has(c.year))
+            : allCandidates;
+          matched = candidates.find(c => c.from === range.from && c.to === range.to)
+            || candidates.find(c => c.from <= range.from && c.to >= range.to)
             || candidates.find(c => Math.max(c.from, range.from) <= Math.min(c.to, range.to))
             || null;
         }
@@ -44595,9 +44815,11 @@
 
   function docLedgerImportedKey(r) {
     if (!r || typeof r !== 'object') return '';
+    if (r.receiptNo || r.formatNo || r.mfgNo) return getDocRowKey(r);
     if (r.id) return String(r.id);
     if (r.key) return String(r.key);
-    return `${r.date || ''}__${r.code || ''}__${r.lotNo || ''}__${r.certNo || ''}`;
+    const fb = [r.reqDate, r.inspectDate, r.item, r.passNo, r.qty].map(v => String(v || '').trim()).join('__');
+    return fb.replace(/_/g, '') ? fb : '';
   }
 
   function syncDocLedgerBaseSnapshot(entries, importedRows) {
@@ -45224,13 +45446,33 @@
         const qty = idxQty >= 0 ? (Number(String(r[idxQty] ?? '').replace(/,/g, '').trim()) || 0) : 0;
 
         if (formatNo && mfgNo && passNoSingleLine) {
-          const kfiKey = `${formatNo}_${mfgNo}`;
+          const recYr = String(inspectDate || reqDate || '').slice(0, 4);
+          const kfiKey = /^\d{4}$/.test(recYr) ? `${recYr}__${formatNo}_${mfgNo}` : `${formatNo}_${mfgNo}`;
           if (state.kfiDataMap[kfiKey] !== passNoSingleLine) {
             state.kfiDataMap[kfiKey] = passNoSingleLine;
             kfiMapChanged = true;
           }
+          if (!Array.isArray(state.kfiRecords)) state.kfiRecords = [];
+          const uid = receiptNo ? `doc_${receiptNo}` : `doc_${kfiKey}`;
+          if (!state.kfiRecords.some(rec => rec && rec._uid === uid)) {
+            state.kfiRecords.push({
+              _uid: uid,
+              kfiKey: `${formatNo}_${mfgNo}`,
+              formatNo,
+              mfgRange: mfgNo,
+              applyDate: reqDate,
+              receiptDate: reqDate,
+              receiptNo,
+              inspectDate,
+              kfiItemName: item,
+              qty,
+              passNo: passNoSingleLine
+            });
+            kfiMapChanged = true;
+          }
         }
 
+        if (!passNo && !receiptNo) continue;
         const key = receiptNo || `${formatNo}_${mfgNo}_${i}`;
         if (rowMap.has(key)) {
           const prev = rowMap.get(key);
@@ -45271,6 +45513,7 @@
       docLedgerRows = Array.from(rowMap.values()).map((r, idx) => ({ ...r, no: idx + 1 }));
       saveDocLedgerExtras();
       autoMatchDocLedgerCertInfo(false);
+      await saveDocLedgerToDb(true);
 
       const { savedPassUpdated, draftPassUpdated, qualPassUpdated } = syncKfiPassNoToCertRows();
       if (kfiMapChanged || savedPassUpdated > 0 || draftPassUpdated > 0) {
@@ -47102,6 +47345,12 @@
           if (!confirm('저장하지 않은 변경사항이 있습니다. 그래도 새로고침하시겠습니까?')) return;
         }
         try {
+          await fetch(`index.html?_=${Date.now()}`, { cache: 'no-store' });
+        } catch (e) { /* ignore */ }
+        try {
+          sessionStorage.setItem('pms_reloaded_for_ver', banner.dataset.latestVer || '');
+        } catch (e) { /* ignore */ }
+        try {
           const u = new URL(window.location.href);
           u.searchParams.set('_v', String(Date.now()));
           window.location.replace(u.toString());
@@ -47144,7 +47393,9 @@
 
   function startAppVersionUpdateWatcher() {
     const loadedVer = getLoadedClientAppVersion();
-    if (loadedVer && loadedVer !== '0' && isFirestoreActive && db) {
+    const host = String(window.location.hostname || '').toLowerCase();
+    const isLocalHost = !host || host === 'localhost' || host === '127.0.0.1' || window.location.protocol === 'file:';
+    if (loadedVer && loadedVer !== '0' && isFirestoreActive && db && !isLocalHost) {
       if (_appVersionUnsub) {
         try { _appVersionUnsub(); } catch (e) { /* ignore */ }
         _appVersionUnsub = null;
@@ -47157,7 +47408,10 @@
           if (!remoteVer || compareAppVersionStrings(loadedVer, remoteVer) > 0) {
             ref.set({ version: loadedVer, updatedAt: Date.now() }, { merge: true }).catch(() => {});
           } else if (compareAppVersionStrings(remoteVer, loadedVer) > 0) {
-            showAppUpdateBanner(remoteVer);
+            let reloadedVer = '';
+            try { reloadedVer = sessionStorage.getItem('pms_reloaded_for_ver') || ''; } catch (e) {}
+            if (reloadedVer === remoteVer) return;
+            checkServerIndexHtmlForUpdate();
           }
         }, () => { /* ignore */ });
       } catch (e) { /* ignore */ }
@@ -47208,14 +47462,44 @@
       if (!Array.isArray(doc.entries)) doc.entries = [];
       const lineName = (cRow.group || '감지기반').trim();
       const dispName = getDisplayNameByCode(cRow.code, cRow.name || '');
+      const itemSt = getInspItemState(cRow);
+      const itemCfg = typeof getInspItemLinkConfig === 'function'
+        ? getInspItemLinkConfig(cRow.code, lineName)
+        : { excludedProcs: {}, groups: [] };
+      const excl = typeof getEffectiveExcludedProcs === 'function'
+        ? getEffectiveExcludedProcs(cRow, itemSt, itemCfg)
+        : { assembly: false, inspect: false, pack: false };
+      const activeGroups = typeof getEffectiveProcGroups === 'function'
+        ? getEffectiveProcGroups(itemCfg, excl)
+        : [['assembly'], ['inspect', 'pack']];
 
+      // 동일 활성 그룹(예: 조립+검사+포장 인라인)에 대해 공수가 2배 중복 누적되지 않도록 그룹별 1회로 병합
+      const groupedOps = new Map();
       ops.forEach(op => {
-        const entId = `ent_${cRow.id}_${op.proc}`;
-        let ent = doc.entries.find(e => e && (e.id === entId || (e.certRowId === cRow.id && Array.isArray(e.procs) && e.procs.includes(op.proc))));
+        let targetGrp = activeGroups.find(g => g.includes(op.proc));
+        if (!targetGrp && activeGroups.length > 0) targetGrp = activeGroups[0];
+        if (!targetGrp) targetGrp = [op.proc];
+        const grpKey = targetGrp.join('+');
+        if (!groupedOps.has(grpKey)) {
+          groupedOps.set(grpKey, { procs: [...targetGrp], addHours: op.addHours, wIds: new Set(op.wIds) });
+        } else {
+          const prev = groupedOps.get(grpKey);
+          prev.addHours = Math.max(prev.addHours, op.addHours);
+          op.wIds.forEach(id => prev.wIds.add(id));
+        }
+      });
+
+      groupedOps.forEach(gOp => {
+        const primaryProc = gOp.procs[0];
+        const entId = `ent_${cRow.id}_${primaryProc}`;
+        let ent = doc.entries.find(e => e && (
+          e.id === entId ||
+          ((e.certRowId === cRow.id || (Array.isArray(e.certRowIds) && e.certRowIds.includes(cRow.id))) &&
+            Array.isArray(e.procs) && gOp.procs.some(p => e.procs.includes(p)))
+        ));
         if (!ent) {
-          const itemSt = getInspItemState(cRow);
           const goalOnDay = parseSafeInt(itemSt.dailyGoals?.[targetDateStr]);
-          const actOnDay = parseSafeInt(itemSt.dailyPlans?.[targetDateStr]?.[op.proc]);
+          const actOnDay = Math.max(...gOp.procs.map(p => parseSafeInt(itemSt.dailyPlans?.[targetDateStr]?.[p])));
           ent = {
             id: entId,
             line: lineName,
@@ -47223,7 +47507,7 @@
             code: cRow.code || '',
             name: dispName,
             lotNo: cRow.lotNo || '',
-            procs: [op.proc],
+            procs: [...gOp.procs],
             targetQty: goalOnDay,
             actualQty: actOnDay > 0 ? actOnDay : '',
             workerHours: {},
@@ -47233,9 +47517,9 @@
           doc.entries.push(ent);
         }
         if (!ent.workerHours || typeof ent.workerHours !== 'object') ent.workerHours = {};
-        op.wIds.forEach(wId => {
+        gOp.wIds.forEach(wId => {
           const curH = parseSafeFloat(ent.workerHours[wId]);
-          ent.workerHours[wId] = Math.round((curH + op.addHours) * 10) / 10;
+          ent.workerHours[wId] = Math.round((curH + gOp.addHours) * 10) / 10;
         });
       });
     };
@@ -47259,6 +47543,23 @@
           updatedAt: Date.now()
         }));
       } catch (e) { /* ignore */ }
+      // 타 날짜 일보 공수도 Firestore 트랜잭션으로 안전하게 증분 반영
+      if (isFirestoreActive && db && !isGuestReadOnly(false)) {
+        const docRef = db.collection('pms_daily_v2').doc(targetDateStr);
+        db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const remoteDoc = typeof normalizeDailyV2 === 'function'
+            ? normalizeDailyV2(snap.exists ? snap.data() : null)
+            : (snap.exists ? snap.data() : { supportByLine: {}, entries: [] });
+          applyToDoc(remoteDoc);
+          tx.set(docRef, {
+            supportByLine: remoteDoc.supportByLine || {},
+            entries: remoteDoc.entries || [],
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedBy: state.currentUser ? state.currentUser.name : ''
+          });
+        }).catch(err => console.warn('타 날짜 타이머 공수 DB 반영 실패:', err));
+      }
     }
 
     ops.forEach(op => {
@@ -47403,33 +47704,35 @@
     if (!itemSt.dailyPlans) itemSt.dailyPlans = {};
     if (!itemSt.dailyPlans[workDate]) itemSt.dailyPlans[workDate] = {};
 
-    const lotQty = parseSafeInt(cRow.qty);
-    let otherDaysSum = 0;
-    Object.entries(itemSt.dailyPlans).forEach(([d, pObj]) => {
-      if (d !== workDate) otherDaysSum += parseSafeInt(pObj?.[proc]);
-    });
-    const maxAllowed = Math.max(0, lotQty - otherDaysSum);
-    const curVal = parseSafeInt(itemSt.dailyPlans[workDate][proc]);
-    const finalVal = curVal > 0 ? Math.min(curVal, maxAllowed) : maxAllowed;
-
     const lineName = String(cRow.group || '감지기반').trim();
     const itemCfg = typeof getInspItemLinkConfig === 'function'
       ? getInspItemLinkConfig(cRow.code, lineName)
       : { excludedProcs: {}, groups: [] };
-    const rawExcl = itemSt.excludedProcs || {};
+    const excl = typeof getEffectiveExcludedProcs === 'function'
+      ? getEffectiveExcludedProcs(cRow, itemSt, itemCfg)
+      : { assembly: false, inspect: false, pack: false };
+    const effectiveProc = excl[proc] ? getRepresentativeProcKey(excl) : proc;
+
+    const lotQty = parseSafeInt(cRow.qty);
+    let otherDaysSum = 0;
+    Object.entries(itemSt.dailyPlans).forEach(([d, pObj]) => {
+      if (d !== workDate) otherDaysSum += parseSafeInt(pObj?.[effectiveProc]);
+    });
+    const maxAllowed = Math.max(0, lotQty - otherDaysSum);
+    const curVal = parseSafeInt(itemSt.dailyPlans[workDate][effectiveProc]);
+    const finalVal = curVal > 0 ? Math.min(curVal, maxAllowed) : maxAllowed;
 
     let changed = false;
-    if (finalVal > 0 && itemSt.dailyPlans[workDate][proc] !== finalVal) {
-      itemSt.dailyPlans[workDate][proc] = finalVal;
+    if (finalVal > 0 && !excl[effectiveProc] && itemSt.dailyPlans[workDate][effectiveProc] !== finalVal) {
+      itemSt.dailyPlans[workDate][effectiveProc] = finalVal;
       changed = true;
     }
 
-    const matchedGrp = (itemCfg.groups || []).find(g => Array.isArray(g) && g.includes(proc));
+    const matchedGrp = (itemCfg.groups || []).find(g => Array.isArray(g) && g.includes(effectiveProc));
     if (matchedGrp && finalVal > 0) {
       matchedGrp.forEach(gp => {
-        if (gp === proc) return;
-        const isGpExcl = rawExcl[gp] !== undefined ? !!rawExcl[gp] : !!(itemCfg.excludedProcs && itemCfg.excludedProcs[gp]);
-        if (!isGpExcl && gp === 'pack' && parseSafeInt(itemSt.dailyPlans[workDate][gp]) <= 0) {
+        if (gp === effectiveProc || !INSP_PROCS.includes(gp) || excl[gp]) return;
+        if (itemSt.dailyPlans[workDate][gp] !== finalVal) {
           itemSt.dailyPlans[workDate][gp] = finalVal;
           changed = true;
         }
@@ -47437,6 +47740,10 @@
     }
 
     if (changed) {
+      const repProc = getRepresentativeProcKey(excl);
+      if (effectiveProc === repProc || (matchedGrp && matchedGrp.includes(repProc))) {
+        pullCalendarGoalToActualDate(itemSt, workDate, finalVal, lotQty, repProc);
+      }
       saveLocalInspectionV2();
       if (typeof syncDailyV2ActualsForDate === 'function') {
         syncDailyV2ActualsForDate(workDate);
@@ -47638,12 +47945,14 @@
 
     const lineName = String(cRow.group || '감지기반').trim();
     const itemCfg = typeof getInspItemLinkConfig === 'function' ? getInspItemLinkConfig(cRow.code, lineName) : { excludedProcs: {}, groups: [] };
-    const rawExcl = itemSt.excludedProcs || {};
-    const isInspectExcl = rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!(itemCfg.excludedProcs && itemCfg.excludedProcs.inspect);
+    const excl = typeof getEffectiveExcludedProcs === 'function'
+      ? getEffectiveExcludedProcs(cRow, itemSt, itemCfg)
+      : { assembly: false, inspect: false, pack: false };
+    const repProcKey = getRepresentativeProcKey(excl);
     const isInlineMode = targetProcKey === 'inline';
-    const procKey = (targetProcKey === 'assembly' || targetProcKey === 'inspect')
-      ? targetProcKey
-      : (isInspectExcl ? 'assembly' : 'inspect');
+    const procKey = (targetProcKey === 'assembly' || targetProcKey === 'inspect' || targetProcKey === 'pack')
+      ? (excl[targetProcKey] ? repProcKey : targetProcKey)
+      : repProcKey;
 
     const lotQty = parseSafeInt(cRow.qty);
     let otherDaysSum = 0;
@@ -47659,22 +47968,23 @@
     }
 
     if (isInlineMode) {
-      ['assembly', 'inspect'].forEach(p => {
-        const isEx = rawExcl[p] !== undefined ? !!rawExcl[p] : !!(itemCfg.excludedProcs && itemCfg.excludedProcs[p]);
-        if (!isEx) itemSt.dailyPlans[todayStr][p] = nextVal;
+      INSP_PROCS.forEach(p => {
+        if (!excl[p]) itemSt.dailyPlans[todayStr][p] = nextVal;
       });
-    } else {
+    } else if (!excl[procKey]) {
       itemSt.dailyPlans[todayStr][procKey] = nextVal;
     }
     // 인라인/연동 공정이 있으면 함께 동기화
     const matchedGrp = (itemCfg.groups || []).find(g => g.length > 1 && g.includes(procKey));
     if (matchedGrp) {
       matchedGrp.forEach(p => {
-        if (p !== procKey && INSP_PROCS.includes(p)) {
-          const isEx = rawExcl[p] !== undefined ? !!rawExcl[p] : !!(itemCfg.excludedProcs && itemCfg.excludedProcs[p]);
-          if (!isEx) itemSt.dailyPlans[todayStr][p] = nextVal;
+        if (p !== procKey && INSP_PROCS.includes(p) && !excl[p]) {
+          itemSt.dailyPlans[todayStr][p] = nextVal;
         }
       });
+    }
+    if (isInlineMode || procKey === repProcKey || (matchedGrp && matchedGrp.includes(repProcKey))) {
+      pullCalendarGoalToActualDate(itemSt, todayStr, nextVal, lotQty, repProcKey);
     }
 
     saveLocalInspectionV2();
@@ -47702,11 +48012,12 @@
     const itemSt = getInspItemState(cRow);
     const lineName = String(cRow.group || '감지기반').trim();
     const itemCfg = typeof getInspItemLinkConfig === 'function' ? getInspItemLinkConfig(cRow.code, lineName) : { excludedProcs: {} };
-    const rawExcl = itemSt.excludedProcs || {};
-    const isInspectExcl = rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!(itemCfg.excludedProcs && itemCfg.excludedProcs.inspect);
-    const procKey = isInspectExcl ? 'assembly' : 'inspect';
+    const excl = typeof getEffectiveExcludedProcs === 'function'
+      ? getEffectiveExcludedProcs(cRow, itemSt, itemCfg)
+      : { assembly: false, inspect: false, pack: false };
+    const procKey = getRepresentativeProcKey(excl);
     const cur = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.[procKey]);
-    return updateWorkTimerActual(certRowId, cur + delta);
+    return updateWorkTimerActual(certRowId, cur + delta, procKey);
   };
 
   function renderWorkTimerDock() {
@@ -47735,15 +48046,18 @@
       const defectQty = Math.max(0, parseSafeInt(itemSt.defectQty));
 
       const itemCfg = cRow && typeof getInspItemLinkConfig === 'function' ? getInspItemLinkConfig(cRow.code, t.lineName) : { excludedProcs: {} };
-      const rawExcl = itemSt.excludedProcs || {};
-      const isInspectExcl = rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!(itemCfg.excludedProcs && itemCfg.excludedProcs.inspect);
-      const actProcKey = isInspectExcl ? 'assembly' : 'inspect';
+      const excl = cRow && typeof getEffectiveExcludedProcs === 'function'
+        ? getEffectiveExcludedProcs(cRow, itemSt, itemCfg)
+        : { assembly: false, inspect: false, pack: false };
+      const actProcKey = getRepresentativeProcKey(excl);
       const todayActual = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.[actProcKey]);
       const totalActual = Object.values(itemSt.dailyPlans || {}).reduce((acc, pObj) => acc + parseSafeInt(pObj?.[actProcKey]), 0);
-      const todayAsmActual = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.assembly);
-      const totalAsmActual = Object.values(itemSt.dailyPlans || {}).reduce((acc, pObj) => acc + parseSafeInt(pObj?.assembly), 0);
-      const todayInspActual = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.inspect);
-      const totalInspActual = Object.values(itemSt.dailyPlans || {}).reduce((acc, pObj) => acc + parseSafeInt(pObj?.inspect), 0);
+      const asmReadKey = excl.assembly ? actProcKey : 'assembly';
+      const inspReadKey = excl.inspect ? actProcKey : 'inspect';
+      const todayAsmActual = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.[asmReadKey]);
+      const totalAsmActual = Object.values(itemSt.dailyPlans || {}).reduce((acc, pObj) => acc + parseSafeInt(pObj?.[asmReadKey]), 0);
+      const todayInspActual = parseSafeInt(itemSt.dailyPlans?.[todayStr]?.[inspReadKey]);
+      const totalInspActual = Object.values(itemSt.dailyPlans || {}).reduce((acc, pObj) => acc + parseSafeInt(pObj?.[inspReadKey]), 0);
 
       const asmTimes = getLiveProcMs(t, 'assembly', nowMs);
       const inspTimes = getLiveProcMs(t, 'inspect', nowMs);
@@ -49111,8 +49425,8 @@
     sun.setDate(dt.getDate() - dt.getDay());
     const pad = (n) => String(n).padStart(2, '0');
     const sundayStr = `${sun.getFullYear()}-${pad(sun.getMonth() + 1)}-${pad(sun.getDate())}`;
-    const friStr = typeof addDaysStr === 'function' ? addDaysStr(sundayStr, 5) : sundayStr;
-    const yearStr = friStr.slice(0, 4);
+    const thuStr = typeof addDaysStr === 'function' ? addDaysStr(sundayStr, 4) : sundayStr;
+    const yearStr = thuStr.slice(0, 4);
     const weekId = typeof getPlanWeekLabelForSunday === 'function' ? getPlanWeekLabelForSunday(sundayStr) : '';
     return weekId ? { yearStr, weekId, sundayStr, normalizedDate: clean } : null;
   }

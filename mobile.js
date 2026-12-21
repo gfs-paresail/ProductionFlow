@@ -1302,7 +1302,7 @@
     }
     if (mMonthSelect) {
       mMonthSelect.addEventListener('change', function () {
-        selectedWeekIdx = 'ALL';
+        selectedWeekId = 'ALL';
         var origMonth = document.getElementById('att-month-select');
         if (origMonth && origMonth.value !== mMonthSelect.value) {
           origMonth.value = mMonthSelect.value;

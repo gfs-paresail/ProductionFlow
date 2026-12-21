@@ -513,7 +513,8 @@
   function ncrRowKey(r) {
     if (!r || typeof r !== 'object') return '';
     if (r.id) return String(r.id);
-    return `${r.date || ''}__${r.code || ''}__${r.lotNo || ''}__${r.pbaCode || ''}`;
+    const fb = `${r.actualDate || r.date || ''}__${r.code || ''}__${r.lotNo || ''}__${r.pbaCode || ''}__${r.defectName || ''}`;
+    return fb.replace(/_/g, '') ? fb : '';
   }
 
   function ncrBomKey(b) {
@@ -660,8 +661,10 @@
           ncrState.rows = finalRows;
           ncrState.boms = mergeDefaultPbaBoms(finalBoms);
           saveLocal();
+          syncNcrBaseSnapshot(finalRows, finalBoms);
+        } else {
+          syncNcrBaseSnapshot(localRows, localBoms);
         }
-        syncNcrBaseSnapshot(finalRows, finalBoms);
         if (!curSilent && typeof root.showToast === 'function') {
           root.showToast('부적합관리대장이 DB에 저장되었습니다.');
         }
@@ -3941,6 +3944,7 @@
       });
       ncrState.currentPage = 1;
       saveLocal();
+      saveToDb(true);
       renderAll();
       if (typeof root.showToast === 'function') root.showToast('새 부적합 행이 추가되었습니다.');
     });

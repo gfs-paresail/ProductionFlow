@@ -177,6 +177,39 @@
     _wfBaseMap = m;
   }
 
+  function mergeDeepObjThreeWay(baseObj, localObj, remoteObj) {
+    const b = (baseObj && typeof baseObj === 'object' && !Array.isArray(baseObj)) ? baseObj : {};
+    const l = (localObj && typeof localObj === 'object' && !Array.isArray(localObj)) ? localObj : {};
+    const r = (remoteObj && typeof remoteObj === 'object' && !Array.isArray(remoteObj)) ? remoteObj : {};
+    const merged = JSON.parse(JSON.stringify(r));
+    const keys = new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)]);
+    keys.forEach(k => {
+      const bHas = Object.prototype.hasOwnProperty.call(b, k);
+      const lHas = Object.prototype.hasOwnProperty.call(l, k);
+      const bVal = b[k];
+      const lVal = l[k];
+      const rVal = merged[k];
+      if (!lHas) {
+        if (bHas) delete merged[k];
+        return;
+      }
+      const bJson = bHas ? JSON.stringify(bVal) : undefined;
+      const lJson = JSON.stringify(lVal);
+      if (!bHas) {
+        merged[k] = (lVal && typeof lVal === 'object' && !Array.isArray(lVal) && rVal && typeof rVal === 'object' && !Array.isArray(rVal))
+          ? mergeDeepObjThreeWay({}, lVal, rVal)
+          : lVal;
+      } else if (lJson !== bJson) {
+        if (lVal && typeof lVal === 'object' && !Array.isArray(lVal) && rVal && typeof rVal === 'object' && !Array.isArray(rVal)) {
+          merged[k] = mergeDeepObjThreeWay(bVal, lVal, rVal);
+        } else {
+          merged[k] = lVal;
+        }
+      }
+    });
+    return merged;
+  }
+
   function mergeWfOverridesThreeWay(baseMap, localObj, remoteObj) {
     const bMap = baseMap instanceof Map ? baseMap : new Map();
     const lObj = (localObj && typeof localObj === 'object') ? localObj : {};
@@ -184,8 +217,12 @@
     Object.entries(lObj).forEach(([k, v]) => {
       let lJson = '';
       try { lJson = JSON.stringify(v); } catch (e) { /* ignore */ }
-      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
-        merged[k] = v;
+      if (!bMap.has(k)) {
+        merged[k] = (merged[k] && typeof merged[k] === 'object') ? mergeDeepObjThreeWay({}, v, merged[k]) : v;
+      } else if (!lJson || lJson !== bMap.get(k)) {
+        let bParsed = {};
+        try { bParsed = JSON.parse(bMap.get(k)) || {}; } catch (e) { bParsed = {}; }
+        merged[k] = (merged[k] && typeof merged[k] === 'object') ? mergeDeepObjThreeWay(bParsed, v, merged[k]) : v;
       }
     });
     bMap.forEach((_, k) => {
@@ -1381,9 +1418,18 @@
 
     if (targetPd && typeof root.computeDashPlanAnalytics === 'function') {
       const mIdx = mNum - 1;
-      const nextIdx = mIdx < 11 ? mIdx + 1 : mIdx;
+      const nextIdx = mIdx < 11 ? mIdx + 1 : 0;
       const aQty = root.computeDashPlanAnalytics(targetPd, String(year), mNum, 'qty', 'ALL');
       const aAmt = root.computeDashPlanAnalytics(targetPd, String(year), mNum, 'amount', 'ALL');
+      const nextYearJanAmtMap = new Map();
+      if (mIdx === 11) {
+        const aNextJanAmt = root.computeDashPlanAnalytics(targetPd, String(Number(year) + 1), 1, 'amount', 'ALL');
+        (aNextJanAmt?.itemSummaries || []).forEach(st => {
+          const code = String(st.item?.code || '').trim();
+          if (!code) return;
+          nextYearJanAmtMap.set(code, (nextYearJanAmtMap.get(code) || 0) + (st.byMonth?.[0]?.forecast || 0));
+        });
+      }
       const src = isAmt ? aAmt : aQty;
 
       const monthWeeks = (src?.curWeeks || []).filter(w => Number(w.month) === mNum);
@@ -1410,7 +1456,7 @@
         const wk = (targetWeek && st.byWeek && st.byWeek[targetWeek.id]) || {};
         const prev = amtByCode.get(code) || { outAmt: 0, nextOutAmt: 0, stockAmt: 0 };
         prev.outAmt += (cur.forecast || 0);
-        prev.nextOutAmt += (mIdx < 11 ? (nxt.forecast || 0) : (cur.forecast || 0));
+        prev.nextOutAmt += (mIdx < 11 ? (nxt.forecast || 0) : (nextYearJanAmtMap.get(code) || 0));
         prev.stockAmt += (wk.stock || 0);
         amtByCode.set(code, prev);
       });

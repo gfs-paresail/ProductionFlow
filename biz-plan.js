@@ -426,7 +426,7 @@
           syncSliceBaseSnapshot(y, sk, d.data);
           saveLocalSlice(y, sk);
           const tab = document.getElementById('tab-biz-plan');
-          if (tab && tab.classList.contains('active') && String(bpState.year) === y) {
+          if (tab && tab.classList.contains('active') && (getDataKey() === y || String(bpState.year) === y)) {
             renderAll();
           }
         }, (err) => {
@@ -455,8 +455,26 @@
     Object.entries(lObj).forEach(([k, v]) => {
       let lJson = '';
       try { lJson = JSON.stringify(v); } catch (e) { /* ignore */ }
-      if (!bMap.has(k) || !lJson || lJson !== bMap.get(k)) {
+      if (!bMap.has(k)) {
         merged[k] = v;
+      } else if (!lJson || lJson !== bMap.get(k)) {
+        // 2단계 월별 객체({ '01': qty, '02': qty, ... })인 경우 월 키 단위로 3-way 병합
+        if (v && typeof v === 'object' && !Array.isArray(v) && merged[k] && typeof merged[k] === 'object' && !Array.isArray(merged[k])) {
+          let bSub = {};
+          try { bSub = JSON.parse(bMap.get(k)) || {}; } catch (e) { bSub = {}; }
+          const subMerged = { ...merged[k] };
+          Object.entries(v).forEach(([mk, mv]) => {
+            if (!Object.prototype.hasOwnProperty.call(bSub, mk) || mv !== bSub[mk]) {
+              subMerged[mk] = mv;
+            }
+          });
+          Object.keys(bSub).forEach(mk => {
+            if (!Object.prototype.hasOwnProperty.call(v, mk)) delete subMerged[mk];
+          });
+          merged[k] = subMerged;
+        } else {
+          merged[k] = v;
+        }
       }
     });
     bMap.forEach((_, k) => {
@@ -1208,12 +1226,14 @@
       const h1Bucket = ensureYearBucket(bpState.year);
       const h2Key = getDataKey(bpState.year, 'h2');
       const h2Bucket = ensureYearBucket(h2Key);
-      [...TEAM_KEYS, 'prod'].forEach(sk => {
+      const copySlices = [...TEAM_KEYS, 'prod'];
+      copySlices.forEach(sk => {
         h2Bucket[sk] = JSON.parse(JSON.stringify(h1Bucket[sk] || {}));
         saveLocalSlice(h2Key, sk);
       });
       renderAll();
-      if (typeof root.showToast === 'function') root.showToast('1차(상반기) 수량이 2차(하반기)로 복사되었습니다. 저장 버튼을 눌러 DB에 반영하세요.');
+      await Promise.all(copySlices.map(sk => saveSliceToDb(h2Key, sk, true)));
+      if (typeof root.showToast === 'function') root.showToast('1차(상반기) 수량이 2차(하반기)로 복사되어 DB에 저장되었습니다.');
     });
 
     // 기간 드롭다운 (생산계획과 동일)

@@ -390,7 +390,7 @@
         if (_lgSaveGen === genAtStart) {
           applyRemoteLogisticsData(finalPayload);
         } else {
-          syncLogisticsBaseSnapshot(finalPayload);
+          syncLogisticsBaseSnapshot(localSnap);
         }
         if (!curSilent) deps.showToast('물류관리 데이터가 DB에 저장되었습니다.');
         return true;
