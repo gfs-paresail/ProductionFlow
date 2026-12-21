@@ -3687,6 +3687,10 @@
         window.BizPlanModule.loadFromDb();
       }
       if (typeof syncAllInspectionV2FromDb === 'function') await syncAllInspectionV2FromDb();
+      if (state.currentTab === 'tab-production' && state.productionDate && typeof syncDailyV2WithPlan === 'function') {
+        syncDailyV2WithPlan(state.productionDate, { silent: true });
+        if (typeof renderProductionTable === 'function') renderProductionTable();
+      }
       await loadPlanDataFromDb();
       await loadReceiverPlanDataFromDb();
       if (typeof syncActiveTabRealtimeListeners === 'function') syncActiveTabRealtimeListeners();
@@ -23261,34 +23265,45 @@
     const legacyActualMap = typeof aggregateRawLegacyDailyV2Actuals === 'function' ? aggregateRawLegacyDailyV2Actuals() : {};
     const seenIds = new Set();
 
-    const scanItems = (itemsObj) => {
-      Object.entries(itemsObj || {}).forEach(([certRowId, rawState]) => {
-        if (!rawState || seenIds.has(certRowId)) return;
-        const cRow = certMap.get(certRowId);
-        if (!cRow || cRow.hideFromSchedule) return;
-        seenIds.add(certRowId);
-        if (rawState.schemaVer !== 2 && typeof migrateInspItemToV2IfNeeded === 'function') {
-          migrateInspItemToV2IfNeeded(rawState, certRowId, legacyActualMap);
-        }
-        const goal = parseSafeInt(rawState.dailyGoals?.[dateStr]);
-        const pOnDay = rawState.dailyPlans?.[dateStr] || {};
-        const ipOnDay = rawState.inProgressDates?.[dateStr] || {};
-        const aQty = parseSafeInt(pOnDay.assembly);
-        const iQty = parseSafeInt(pOnDay.inspect);
-        const pQty = parseSafeInt(pOnDay.pack);
-        const ipA = ipOnDay.assembly === true && aQty <= 0;
-        const ipI = ipOnDay.inspect === true && iQty <= 0;
-        const ipP = ipOnDay.pack === true && pQty <= 0;
-        if (aQty <= 0 && iQty <= 0 && pQty <= 0 && !ipA && !ipI && !ipP) return;
-        result.set(certRowId, {
-          cRow,
-          goal,
-          actual: { assembly: aQty, inspect: iQty, pack: pQty },
-          inProgress: { assembly: ipA, inspect: ipI, pack: ipP },
-          excludedProcs: rawState.excludedProcs || {}
-        });
+    const scanOneItem = (certRowId, rawState) => {
+      if (!rawState || seenIds.has(certRowId)) return;
+      const cRow = certMap.get(certRowId);
+      if (!cRow || cRow.hideFromSchedule) return;
+      seenIds.add(certRowId);
+      if (rawState.schemaVer !== 2 && typeof migrateInspItemToV2IfNeeded === 'function') {
+        migrateInspItemToV2IfNeeded(rawState, certRowId, legacyActualMap);
+      }
+      const goal = parseSafeInt(rawState.dailyGoals?.[dateStr]);
+      const pOnDay = rawState.dailyPlans?.[dateStr] || {};
+      const ipOnDay = rawState.inProgressDates?.[dateStr] || {};
+      const aQty = parseSafeInt(pOnDay.assembly);
+      const iQty = parseSafeInt(pOnDay.inspect);
+      const pQty = parseSafeInt(pOnDay.pack);
+      const ipA = ipOnDay.assembly === true && aQty <= 0;
+      const ipI = ipOnDay.inspect === true && iQty <= 0;
+      const ipP = ipOnDay.pack === true && pQty <= 0;
+      if (aQty <= 0 && iQty <= 0 && pQty <= 0 && !ipA && !ipI && !ipP) return;
+      result.set(certRowId, {
+        cRow,
+        goal,
+        actual: { assembly: aQty, inspect: iQty, pack: pQty },
+        inProgress: { assembly: ipA, inspect: ipI, pack: ipP },
+        excludedProcs: rawState.excludedProcs || {}
       });
     };
+
+    const scanItems = (itemsObj) => {
+      Object.entries(itemsObj || {}).forEach(([certRowId, rawState]) => {
+        scanOneItem(certRowId, rawState);
+      });
+    };
+
+    // 각 품목의 정식 소유 주차(cRow.weekDate) 데이터를 최우선으로 조회
+    (state.certSavedRows || []).forEach(cRow => {
+      if (!cRow || !cRow.id || cRow.hideFromSchedule) return;
+      const st = getInspItemState(cRow);
+      if (st) scanOneItem(cRow.id, st);
+    });
 
     if (state.inspV2Data && state.inspV2Data.items) scanItems(state.inspV2Data.items);
     if (state.inspV2Cache) {
