@@ -1,4 +1,4 @@
-# 감지기 생산현황 관리 시스템 - 초경량 로컬 웹 서버 (Windows 내장 PowerShell 기반)
+﻿# 감지기 생산현황 관리 시스템 - 초경량 로컬 웹 서버 (Windows 내장 PowerShell 기반)
 $port = 8080
 $url = "http://localhost:$port/"
 $folder = $PSScriptRoot
@@ -53,6 +53,7 @@ while ($listener.IsListening) {
                 default { $response.ContentType = "application/octet-stream" }
             }
 
+            $response.Headers.Add("Cache-Control", "no-store, no-cache, must-revalidate")
             $response.ContentLength64 = $bytes.Length
             $response.OutputStream.Write($bytes, 0, $bytes.Length)
         } else {

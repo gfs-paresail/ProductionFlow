@@ -3533,7 +3533,7 @@
     try {
       const metaRef = db.collection('pms_metadata');
 
-      const [commonDoc, etcDoc, workerDoc, stDoc, authDoc, rptPrintedDoc, rptTplSnap, erpMetaDoc] = await Promise.all([
+      const [commonDoc, etcDoc, workerDoc, stDoc, authDoc, rptPrintedDoc, rptTplSnap, erpMetaDoc, procLinkDoc, capaCfgDoc] = await Promise.all([
         metaRef.doc('common_items').get(),
         metaRef.doc('etc_items').get(),
         metaRef.doc('master_workers').get(),
@@ -3541,8 +3541,25 @@
         metaRef.doc('auth_users').get(),
         metaRef.doc('report_printed').get(),
         db.collection('pms_report_templates').get(),
-        metaRef.doc('erp_upload_meta').get()
+        metaRef.doc('erp_upload_meta').get(),
+        metaRef.doc('proc_link_rules').get().catch(() => null),
+        metaRef.doc('capa_config').get().catch(() => null)
       ]);
+
+      if (procLinkDoc && procLinkDoc.exists) {
+        const pd = procLinkDoc.data() || {};
+        if (pd.dailyProcLinks && typeof pd.dailyProcLinks === 'object') {
+          state.dailyProcLinks = pd.dailyProcLinks;
+          try { localStorage.setItem('pms_daily_proc_link_v1', JSON.stringify(state.dailyProcLinks)); } catch (e) { /* ignore */ }
+        }
+        if (pd.inspLineRules && typeof pd.inspLineRules === 'object') {
+          try { localStorage.setItem('pms_insp_line_rules_v1', JSON.stringify(pd.inspLineRules)); } catch (e) { /* ignore */ }
+        }
+      }
+      if (capaCfgDoc && capaCfgDoc.exists && capaCfgDoc.data()?.config && typeof capaCfgDoc.data().config === 'object') {
+        state.capaConfig = capaCfgDoc.data().config;
+        try { localStorage.setItem(CAPA_STORAGE_KEY, JSON.stringify(state.capaConfig)); } catch (e) { /* ignore */ }
+      }
 
       if (erpMetaDoc && erpMetaDoc.exists) {
         const d = erpMetaDoc.data() || {};
@@ -3778,6 +3795,33 @@
     safeLocalSetItem(STORAGE_KEYS.WORK_GROUPS, JSON.stringify(state.workGroups || DEFAULT_WORK_GROUPS));
   }
 
+  function getMasterDocSnapshotJson(docKey) {
+    try {
+      switch (docKey) {
+        case 'common_items': return JSON.stringify(state.commonItems || []);
+        case 'etc_items': return JSON.stringify(state.etcItems || []);
+        case 'master_workers': return JSON.stringify({ workers: state.workers || [], workGroups: state.workGroups || DEFAULT_WORK_GROUPS });
+        case 'cert_master_items': return JSON.stringify(state.certMasterItems || []);
+        case 'cert_kfi_map': return JSON.stringify(state.kfiDataMap || {});
+        case 'cert_kfi_records': return JSON.stringify(state.kfiRecords || []);
+        case 'departments': return JSON.stringify(state.departments || []);
+        default: return '';
+      }
+    } catch (e) { return ''; }
+  }
+
+  function recordMasterDocSnapshots(keys) {
+    if (!state._masterDocBaseJson) state._masterDocBaseJson = {};
+    (keys || []).forEach(k => {
+      state._masterDocBaseJson[k] = getMasterDocSnapshotJson(k);
+    });
+  }
+
+  function hasMasterDocChanged(docKey) {
+    if (!state._masterDocBaseJson || state._masterDocBaseJson[docKey] === undefined) return true;
+    return getMasterDocSnapshotJson(docKey) !== state._masterDocBaseJson[docKey];
+  }
+
   async function saveMasterToDb(silent = false) {
     if (isGuestReadOnly(!silent)) return;
     saveLocalMasterData();
@@ -3787,19 +3831,44 @@
     if (isFirestoreActive && db) {
       try {
         const metaRef = db.collection('pms_metadata');
-        await Promise.all([
-          metaRef.doc('common_items').set({ items: state.commonItems }),
-          metaRef.doc('etc_items').set({ items: state.etcItems }),
-          metaRef.doc('master_workers').set({ workers: state.workers, workGroups: state.workGroups || DEFAULT_WORK_GROUPS }),
-          metaRef.doc('cert_master_items').set({ items: state.certMasterItems || [] }),
-          metaRef.doc('cert_kfi_map').set({ map: state.kfiDataMap || {} }),
-          metaRef.doc('departments').set({ departments: state.departments || [] }),
-          metaRef.doc('attendance_data').set({
-            types: state.attendanceTypes || [],
-            records: state.attendanceRecords || [],
-            holidays: state.attendanceHolidays || {}
-          })
-        ]);
+        const tasks = [];
+        const savedKeys = [];
+        if (hasMasterDocChanged('common_items')) {
+          tasks.push(metaRef.doc('common_items').set({ items: state.commonItems }));
+          savedKeys.push('common_items');
+        }
+        if (hasMasterDocChanged('etc_items')) {
+          tasks.push(metaRef.doc('etc_items').set({ items: state.etcItems }));
+          savedKeys.push('etc_items');
+        }
+        if (hasMasterDocChanged('master_workers')) {
+          tasks.push(metaRef.doc('master_workers').set({ workers: state.workers, workGroups: state.workGroups || DEFAULT_WORK_GROUPS }));
+          savedKeys.push('master_workers');
+        }
+        if (hasMasterDocChanged('cert_master_items')) {
+          tasks.push(metaRef.doc('cert_master_items').set({ items: state.certMasterItems || [] }));
+          savedKeys.push('cert_master_items');
+        }
+        if (hasMasterDocChanged('cert_kfi_map')) {
+          const kfiRef = metaRef.doc('cert_kfi_map');
+          tasks.push(db.runTransaction(async (tx) => {
+            const snap = await tx.get(kfiRef);
+            const remoteMap = (snap.exists && snap.data()?.map && typeof snap.data().map === 'object') ? snap.data().map : {};
+            const mergedMap = { ...remoteMap, ...(state.kfiDataMap || {}) };
+            state.kfiDataMap = mergedMap;
+            tx.set(kfiRef, { map: mergedMap });
+          }));
+          savedKeys.push('cert_kfi_map');
+        }
+        if (hasMasterDocChanged('departments')) {
+          tasks.push(metaRef.doc('departments').set({ departments: state.departments || [] }));
+          savedKeys.push('departments');
+        }
+        // attendance_data는 전용 3-way 트랜잭션 함수(saveAttendanceToDb)로만 저장하여 타사용자 근태 기록 덮어쓰기 방지
+        if (tasks.length > 0) {
+          await Promise.all(tasks);
+          recordMasterDocSnapshots(savedKeys);
+        }
         if (!silent) showToast('설정이 DB에 저장되었습니다');
         markAsDirty(false);
       } catch (err) {
@@ -7122,7 +7191,7 @@
         metaRef.doc('cert_master_items').set({ items: state.certMasterItems });
       }
 
-      if (kfiDoc.exists && masterDoc.data && kfiDoc.data().map) {
+      if (kfiDoc.exists && kfiDoc.data() && kfiDoc.data().map) {
         state.kfiDataMap = kfiDoc.data().map;
       } else {
         metaRef.doc('cert_kfi_map').set({ map: state.kfiDataMap });
@@ -7139,6 +7208,7 @@
       } else {
         metaRef.doc('departments').set({ departments: state.departments });
       }
+      recordMasterDocSnapshots(['common_items', 'etc_items', 'master_workers', 'cert_master_items', 'cert_kfi_map', 'cert_kfi_records', 'departments']);
 
       if (savedDoc.exists && Array.isArray(savedDoc.data().rows)) {
         const sd = savedDoc.data();
@@ -7217,6 +7287,13 @@
           if (!snap.exists) return;
           if (snap.metadata && snap.metadata.hasPendingWrites) return;
           if (state._certSavingInProgress) return;
+          if (state.dirtyTabs && state.dirtyTabs.has('tab-certification')) {
+            if (!window._certRemoteNoticeTs || Date.now() - window._certRemoteNoticeTs > 5000) {
+              window._certRemoteNoticeTs = Date.now();
+              showToast('다른 사용자가 검정현황을 저장했습니다. 저장 시 자동 병합됩니다.');
+            }
+            return;
+          }
           const d = snap.data() || {};
           if (!Array.isArray(d.rows)) return;
           const delSet = new Set(Array.isArray(d.deletedIds) ? d.deletedIds : []);
@@ -7236,11 +7313,16 @@
           if (typeof syncReceiverPlanFromCertSavedRows === 'function') {
             syncReceiverPlanFromCertSavedRows({ persistToDb: false });
           }
+          if (typeof syncActiveTabRealtimeListeners === 'function') {
+            syncActiveTabRealtimeListeners();
+          }
           if (state.currentTab === 'tab-certification' && typeof renderCertSavedTable === 'function') renderCertSavedTable();
           if (state.currentTab === 'tab-inspection' && typeof renderInspectionV2 === 'function') renderInspectionV2();
           if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule' && typeof renderAttendanceModule === 'function') renderAttendanceModule();
           if (state.currentTab === 'tab-cert-settlement' && typeof renderCertSettlementModule === 'function') renderCertSettlementModule();
           if (state.currentTab === 'tab-receiver-plan' && typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
+          if (state.currentTab === 'tab-quality' && typeof renderQualityTable === 'function') renderQualityTable();
+          if (state.currentTab === 'tab-production' && typeof renderProductionTable === 'function') renderProductionTable();
         }, (err) => {
           console.warn('검정현황 실시간 동기화 오류:', err);
         });
@@ -7255,6 +7337,13 @@
           if (!snap.exists) return;
           if (snap.metadata && snap.metadata.hasPendingWrites) return;
           if (state._qualitySavingInProgress) return;
+          if (state.dirtyTabs && state.dirtyTabs.has('tab-quality')) {
+            if (!window._qualRemoteNoticeTs || Date.now() - window._qualRemoteNoticeTs > 5000) {
+              window._qualRemoteNoticeTs = Date.now();
+              showToast('다른 사용자가 품질검사를 저장했습니다. 저장 시 자동 병합됩니다.');
+            }
+            return;
+          }
           const d = snap.data() || {};
           if (!Array.isArray(d.rows)) return;
           const delSet = new Set(Array.isArray(d.deletedIds) ? d.deletedIds : []);
@@ -7272,6 +7361,8 @@
           syncCertSnapshotTracking('quality', nextRows, d.deletedIds || []);
           saveLocalCertData();
           if (state.currentTab === 'tab-quality' && typeof renderQualityTable === 'function') renderQualityTable();
+          if (state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule' && typeof renderAttendanceModule === 'function') renderAttendanceModule();
+          if (state.currentTab === 'tab-inspection' && typeof renderInspectionV2 === 'function') renderInspectionV2();
         }, (err) => {
           console.warn('품질검사 실시간 동기화 오류:', err);
         });
@@ -7320,14 +7411,33 @@
         });
       });
 
-      await Promise.all([
-        metaRef.doc('cert_master_items').set({ items: state.certMasterItems }),
-        metaRef.doc('cert_kfi_map').set({ map: state.kfiDataMap }),
-        metaRef.doc('cert_kfi_records').set({ records: state.kfiRecords || [] }),
-        metaRef.doc('departments').set({ departments: state.departments }),
-        savedTxPromise,
-        saveQualityRowsToDb()
-      ]);
+      const metaTasks = [savedTxPromise, saveQualityRowsToDb()];
+      const savedMetaKeys = [];
+      if (hasMasterDocChanged('cert_master_items')) {
+        metaTasks.push(metaRef.doc('cert_master_items').set({ items: state.certMasterItems }));
+        savedMetaKeys.push('cert_master_items');
+      }
+      if (hasMasterDocChanged('cert_kfi_map')) {
+        const kfiRef = metaRef.doc('cert_kfi_map');
+        metaTasks.push(db.runTransaction(async (tx) => {
+          const snap = await tx.get(kfiRef);
+          const remoteMap = (snap.exists && snap.data()?.map && typeof snap.data().map === 'object') ? snap.data().map : {};
+          const mergedMap = { ...remoteMap, ...(state.kfiDataMap || {}) };
+          state.kfiDataMap = mergedMap;
+          tx.set(kfiRef, { map: mergedMap });
+        }));
+        savedMetaKeys.push('cert_kfi_map');
+      }
+      if (hasMasterDocChanged('cert_kfi_records')) {
+        metaTasks.push(metaRef.doc('cert_kfi_records').set({ records: state.kfiRecords || [] }));
+        savedMetaKeys.push('cert_kfi_records');
+      }
+      if (hasMasterDocChanged('departments')) {
+        metaTasks.push(metaRef.doc('departments').set({ departments: state.departments }));
+        savedMetaKeys.push('departments');
+      }
+      await Promise.all(metaTasks);
+      if (savedMetaKeys.length > 0) recordMasterDocSnapshots(savedMetaKeys);
 
       state._certForceOverwrite = false;
       state.certSavedRows = finalRows;
@@ -9370,7 +9480,8 @@
 
   function enhanceSelectToCustomDropdown(selectOrId) {
     const sel = resolveSelectEl(selectOrId);
-    if (!sel || sel.multiple || sel.dataset.nativeSelect === '1' || sel.dataset.customized === '1') return;
+    if (!sel || sel.multiple || sel.dataset.nativeSelect === '1' || sel.dataset.noCustomSelect === '1' || sel.dataset.customized === '1') return;
+    if (typeof sel.className === 'string' && /(?:^|\s)m-/.test(sel.className)) return;
     sel.dataset.customized = '1';
     sel.style.display = 'none';
 
@@ -14222,6 +14333,7 @@
         const rowsJson = JSON.stringify(mergedRowsByYear);
         const rawBytes = new TextEncoder().encode(rowsJson).length;
         if (rawBytes <= 750000) {
+          let txFinalByYear = mergedRowsByYear;
           await db.runTransaction(async (tx) => {
             const txSnap = await tx.get(mainRef);
             let finalByYear = mergedRowsByYear;
@@ -14229,6 +14341,7 @@
               const latestRemote = JSON.parse(txSnap.data().rowsByYearJson || '{}');
               finalByYear = mergePlanRowsByYearThreeWay(_planDbBaseRowsByYear, localRowsByYear, latestRemote);
             }
+            txFinalByYear = finalByYear;
             tx.set(mainRef, {
               ...cleanPlan,
               rowsByYearJson: JSON.stringify(finalByYear),
@@ -14236,10 +14349,16 @@
               updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             });
           });
-          syncPlanDbBaseSnapshot(mergedRowsByYear);
+          if (state.planData) {
+            state.planData.rowsByYear = txFinalByYear;
+            const curYr = String(state.planData.year || '2026');
+            state.planData.rowsByCode = txFinalByYear[curYr] || {};
+          }
+          syncPlanDbBaseSnapshot(txFinalByYear);
           return;
         }
         // 750KB 초과 시 연도/품목 단위로 청크 분할 저장
+        const prevChunkCount = (mainSnap.exists && Number(mainSnap.data()?.chunkCount)) || 0;
         const chunks = [];
         let curChunk = {};
         let curSize = 20;
@@ -14257,11 +14376,13 @@
           });
         });
         if (Object.keys(curChunk).length > 0) chunks.push(curChunk);
-        await Promise.all(
-          chunks.map((cData, idx) =>
-            colRef.doc(`production_plan_chunk_${idx}`).set({ rowsByYearJson: JSON.stringify(cData) })
-          )
+        const chunkWrites = chunks.map((cData, idx) =>
+          colRef.doc(`production_plan_chunk_${idx}`).set({ rowsByYearJson: JSON.stringify(cData) })
         );
+        for (let idx = chunks.length; idx < prevChunkCount; idx++) {
+          chunkWrites.push(colRef.doc(`production_plan_chunk_${idx}`).delete().catch(() => {}));
+        }
+        await Promise.all(chunkWrites);
         await mainRef.set({
           ...cleanPlan,
           chunkCount: chunks.length,
@@ -14467,15 +14588,39 @@
     state.planHistoryArchive = prunePlanHistoryArchive(state.planHistoryArchive);
     saveLocalPlanHistory();
     if (!isFirestoreActive || !db) return;
-    const payload = {
-      sessionsJson: JSON.stringify(state.planHistoryArchive || []),
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    };
-    try {
-      await db.collection('pms_data').doc('plan_change_history_archive').set(payload);
-    } catch (err) {
+    const mergeArchive = (remoteRaw) => {
+      let remoteArr = [];
       try {
-        await db.collection('pms_metadata').doc('plan_change_history_archive').set(payload);
+        if (remoteRaw && typeof remoteRaw.sessionsJson === 'string') {
+          const parsed = JSON.parse(remoteRaw.sessionsJson);
+          if (Array.isArray(parsed)) remoteArr = parsed;
+        }
+      } catch (e) { /* ignore */ }
+      const byId = new Map();
+      remoteArr.forEach(s => { if (s && s.id) byId.set(s.id, s); });
+      (state.planHistoryArchive || []).forEach(s => { if (s && s.id) byId.set(s.id, s); });
+      const merged = prunePlanHistoryArchive(Array.from(byId.values()).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)));
+      state.planHistoryArchive = merged;
+      return {
+        sessionsJson: JSON.stringify(merged),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+    };
+    const primaryRef = db.collection('pms_data').doc('plan_change_history_archive');
+    try {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(primaryRef);
+        tx.set(primaryRef, mergeArchive(snap.exists ? snap.data() : null));
+      });
+      saveLocalPlanHistory();
+    } catch (err) {
+      const fbRef = db.collection('pms_metadata').doc('plan_change_history_archive');
+      try {
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(fbRef);
+          tx.set(fbRef, mergeArchive(snap.exists ? snap.data() : null));
+        });
+        saveLocalPlanHistory();
       } catch (fbErr) {
         console.warn('생산계획 변경이력 보관함 DB 저장 실패:', fbErr);
       }
@@ -20259,19 +20404,57 @@
             syncInspV2Snapshot(wk, { ...doc, items: finalItems, pulledRowIds: finalPulled });
             dbSaved = true;
           } catch (err) {
-            const payload = {
-              weekDate: wk,
-              startDate: doc.startDate || getMondayOfWeek(wk),
-              dayCount: Number(doc.dayCount) || 10,
-              items: localItems,
-              pulledRowIds: localPulled,
-              lineConfig: (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : null,
-              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            };
+            const fbDocRef = db.collection('pms_metadata').doc(`insp_v2__${wk}`);
             try {
-              await db.collection('pms_metadata').doc(`insp_v2__${wk}`).set(payload);
-              if ((state._inspV2EditGen || 0) === genAtStart) savedCleanWeeks.push(wk);
-              syncInspV2Snapshot(wk, { ...doc, items: localItems, pulledRowIds: localPulled });
+              await db.runTransaction(async (tx) => {
+                const snap = await tx.get(fbDocRef);
+                const rData = snap.exists ? (snap.data() || {}) : {};
+                const remoteItems = (rData.items && typeof rData.items === 'object') ? rData.items : {};
+                const remotePulled = Array.isArray(rData.pulledRowIds) ? rData.pulledRowIds : [];
+                const mergedItems = { ...remoteItems };
+                Object.entries(localItems).forEach(([rowId, localItem]) => {
+                  let localJson = '';
+                  try { localJson = JSON.stringify(localItem); } catch (e) { /* ignore */ }
+                  const baseJson = baseMap.get(rowId);
+                  if (!baseMap.has(rowId) || !remoteItems[rowId]) {
+                    mergedItems[rowId] = localItem;
+                  } else if (!localJson || localJson !== baseJson) {
+                    mergedItems[rowId] = mergeInspItemThreeWay(baseJson, localItem, remoteItems[rowId]);
+                  }
+                });
+                baseMap.forEach((_, baseId) => {
+                  if (!Object.prototype.hasOwnProperty.call(localItems, baseId)) {
+                    delete mergedItems[baseId];
+                  }
+                });
+                const mergedPulledSet = new Set(remotePulled);
+                localPulled.forEach(id => mergedPulledSet.add(id));
+                basePulled.forEach(id => {
+                  if (!localPulledSet.has(id)) mergedPulledSet.delete(id);
+                });
+                finalItems = mergedItems;
+                finalPulled = Array.from(mergedPulledSet);
+                const remoteLineCfg = (rData.lineConfig && typeof rData.lineConfig === 'object') ? rData.lineConfig : {};
+                const localLineCfg = (doc.lineConfig && typeof doc.lineConfig === 'object') ? doc.lineConfig : {};
+                const mergedLineConfig = { ...remoteLineCfg, ...localLineCfg };
+                tx.set(fbDocRef, {
+                  weekDate: wk,
+                  startDate: doc.startDate || getMondayOfWeek(wk),
+                  dayCount: Number(doc.dayCount) || 10,
+                  items: finalItems,
+                  pulledRowIds: finalPulled,
+                  lineConfig: Object.keys(mergedLineConfig).length > 0 ? mergedLineConfig : null,
+                  updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                });
+              });
+              if ((state._inspV2EditGen || 0) === genAtStart) {
+                doc.items = finalItems;
+                doc.pulledRowIds = finalPulled;
+                savedCleanWeeks.push(wk);
+              } else {
+                _inspV2SaveQueued = true;
+              }
+              syncInspV2Snapshot(wk, { ...doc, items: finalItems, pulledRowIds: finalPulled });
               dbSaved = true;
             } catch (fbErr) {
               console.warn(`일정계획 DB 저장 실패 (${wk}):`, fbErr);
@@ -20398,24 +20581,27 @@
     if (!dateStr) return;
     loadLocalDailyV2(dateStr);
     if (!isFirestoreActive || !db) return;
+    let loadedFromPrimary = false;
     try {
       const doc = await db.collection('pms_daily_v2').doc(dateStr).get();
       if (doc.exists) {
         state.dailyV2Data = normalizeDailyV2(doc.data());
         syncDailyV2Snapshot(dateStr, state.dailyV2Data);
         saveLocalDailyV2();
-        return;
+        loadedFromPrimary = true;
       }
     } catch (e) { /* fallback below */ }
-    try {
-      const fbDoc = await db.collection('pms_metadata').doc(`daily_v2__${dateStr}`).get();
-      if (fbDoc.exists) {
-        state.dailyV2Data = normalizeDailyV2(fbDoc.data());
-        syncDailyV2Snapshot(dateStr, state.dailyV2Data);
-        saveLocalDailyV2();
+    if (!loadedFromPrimary) {
+      try {
+        const fbDoc = await db.collection('pms_metadata').doc(`daily_v2__${dateStr}`).get();
+        if (fbDoc.exists) {
+          state.dailyV2Data = normalizeDailyV2(fbDoc.data());
+          syncDailyV2Snapshot(dateStr, state.dailyV2Data);
+          saveLocalDailyV2();
+        }
+      } catch (e) {
+        console.warn('생산일보 v2 로드 실패:', e);
       }
-    } catch (e) {
-      console.warn('생산일보 v2 로드 실패:', e);
     }
     if (typeof syncActiveTabRealtimeListeners === 'function') syncActiveTabRealtimeListeners();
   }
@@ -20718,6 +20904,13 @@
           if (snap.metadata && snap.metadata.hasPendingWrites) return;
           if (state._dailyV2SavingInProgress) return;
           if (state.productionDate !== desiredDailyDate) return;
+          if (state.dirtyTabs && state.dirtyTabs.has('tab-production')) {
+            if (!window._dailyRemoteNoticeTs || Date.now() - window._dailyRemoteNoticeTs > 5000) {
+              window._dailyRemoteNoticeTs = Date.now();
+              showToast('다른 사용자가 생산일보를 저장했습니다. 저장 시 자동 병합됩니다.');
+            }
+            return;
+          }
           const normalized = normalizeDailyV2(snap.data());
           let nextJson = '', prevJson = '';
           try {
@@ -20752,6 +20945,13 @@
             if (snap.metadata && snap.metadata.hasPendingWrites) return;
             if (_planSaveInFlight) return;
             if (state.currentTab !== 'tab-plan') return;
+            if (state.dirtyTabs && state.dirtyTabs.has('tab-plan')) {
+              if (!window._planRemoteNoticeTs || Date.now() - window._planRemoteNoticeTs > 5000) {
+                window._planRemoteNoticeTs = Date.now();
+                showToast('다른 사용자가 생산계획을 저장했습니다. 저장 시 자동 병합됩니다.');
+              }
+              return;
+            }
             await loadPlanDataFromDb();
             if (typeof renderPlanModule === 'function') renderPlanModule();
           }, (err) => {
@@ -20773,6 +20973,13 @@
             if (snap.metadata && snap.metadata.hasPendingWrites) return;
             if (_rpSaveInFlight) return;
             if (state.currentTab !== 'tab-receiver-plan' && !(state.currentTab === 'tab-attendance' && state.calendarMode === 'issue')) return;
+            if (state.currentTab === 'tab-receiver-plan' && state.dirtyTabs && state.dirtyTabs.has('tab-receiver-plan')) {
+              if (!window._rpRemoteNoticeTs || Date.now() - window._rpRemoteNoticeTs > 5000) {
+                window._rpRemoteNoticeTs = Date.now();
+                showToast('다른 사용자가 수신기계획을 저장했습니다. 저장 시 자동 병합됩니다.');
+              }
+              return;
+            }
             const d = snap.data() || {};
             if (!Array.isArray(d.rows)) return;
             const nextRows = d.rows.map(r => trimRpRow(createEmptyReceiverPlanRow(r)));
@@ -21774,6 +21981,12 @@
     try {
       localStorage.setItem(INSP_LINE_RULES_KEY, JSON.stringify(map || {}));
     } catch (e) { /* ignore */ }
+    if (isFirestoreActive && db && !isGuestReadOnly(false)) {
+      db.collection('pms_metadata').doc('proc_link_rules').set({
+        inspLineRules: map || {},
+        updatedAt: Date.now()
+      }, { merge: true }).catch(() => {});
+    }
   }
 
   function getInspRuleSummaryLabel(rule) {
@@ -23613,6 +23826,12 @@
     try {
       localStorage.setItem('pms_daily_proc_link_v1', JSON.stringify(state.dailyProcLinks || {}));
     } catch (e) { /* ignore */ }
+    if (isFirestoreActive && db && !isGuestReadOnly(false)) {
+      db.collection('pms_metadata').doc('proc_link_rules').set({
+        dailyProcLinks: state.dailyProcLinks || {},
+        updatedAt: Date.now()
+      }, { merge: true }).catch(() => {});
+    }
   }
 
   function renderProdProcLinkBar(lineName) {
@@ -25743,10 +25962,20 @@
     return state.capaConfig;
   }
 
+  let _capaConfigDbSyncTimer = null;
   function saveCapaConfigLocal() {
     try {
       localStorage.setItem(CAPA_STORAGE_KEY, JSON.stringify(state.capaConfig));
     } catch (e) {}
+    if (isFirestoreActive && db && !isGuestReadOnly(false)) {
+      clearTimeout(_capaConfigDbSyncTimer);
+      _capaConfigDbSyncTimer = setTimeout(() => {
+        db.collection('pms_metadata').doc('capa_config').set({
+          config: state.capaConfig || {},
+          updatedAt: Date.now()
+        }, { merge: true }).catch(() => {});
+      }, 600);
+    }
   }
 
   function computeCapaData() {
@@ -38654,11 +38883,26 @@
       try { localStorage.setItem(ERP_HISTORY_STORAGE_KEY, JSON.stringify(state.erpUploadHistory)); } catch (e) { /* ignore */ }
       renderErpCommonUploadModal();
       if (isFirestoreActive && db) {
+        const erpRef = db.collection('pms_metadata').doc('erp_upload_meta');
         try {
-          await db.collection('pms_metadata').doc('erp_upload_meta').set({
-            meta: state.erpUploadMeta,
-            history: state.erpUploadHistory
+          await db.runTransaction(async (tx) => {
+            const snap = await tx.get(erpRef);
+            const rData = snap.exists ? (snap.data() || {}) : {};
+            const remoteMeta = (rData.meta && typeof rData.meta === 'object') ? rData.meta : {};
+            const mergedMeta = { ...remoteMeta, ...(state.erpUploadMeta || {}) };
+            const remoteHist = Array.isArray(rData.history) ? rData.history : [];
+            const histById = new Map();
+            remoteHist.forEach(h => { if (h && h.id) histById.set(h.id, h); });
+            (state.erpUploadHistory || []).forEach(h => { if (h && h.id) histById.set(h.id, h); });
+            const mergedHist = pruneErpUploadHistory(
+              Array.from(histById.values()).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0))
+            );
+            state.erpUploadMeta = mergedMeta;
+            state.erpUploadHistory = mergedHist;
+            tx.set(erpRef, { meta: mergedMeta, history: mergedHist });
           });
+          try { localStorage.setItem(ERP_META_STORAGE_KEY, JSON.stringify(state.erpUploadMeta)); } catch (e) { /* ignore */ }
+          try { localStorage.setItem(ERP_HISTORY_STORAGE_KEY, JSON.stringify(state.erpUploadHistory)); } catch (e) { /* ignore */ }
         } catch (err) {
           console.warn('erp_upload_meta 저장 실패:', err);
         }
@@ -39976,6 +40220,7 @@
     document.getElementById('rpt-group-bar')?.addEventListener('click', (e) => {
       const btn = e.target.closest('.plan-seg-btn[data-group]');
       if (!btn) return;
+      rptGroupTouched = true;
       activeRptGroup = btn.dataset.group || '분류대기';
       pendingRptItemCodes = [];
       renderReportTemplatesPane();
@@ -40159,10 +40404,6 @@
         renderReportTemplatesPane();
         showToast('선택한 품목이 연결되었습니다.');
       });
-    });
-
-    document.getElementById('rpt-group-bar')?.addEventListener('click', (e) => {
-      if (e.target.closest('.plan-seg-btn')) rptGroupTouched = true;
     });
 
     document.getElementById('rpt-font-size')?.addEventListener('change', async (e) => {
@@ -46713,11 +46954,17 @@
       `;
       document.body.appendChild(banner);
 
-      document.getElementById('btn-app-update-reload')?.addEventListener('click', () => {
+      document.getElementById('btn-app-update-reload')?.addEventListener('click', async () => {
         if (state && state.isDirty) {
           if (!confirm('저장하지 않은 변경사항이 있습니다. 그래도 새로고침하시겠습니까?')) return;
         }
-        window.location.reload();
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.set('_v', String(Date.now()));
+          window.location.replace(u.toString());
+        } catch (e) {
+          window.location.reload();
+        }
       });
       document.getElementById('btn-app-update-later')?.addEventListener('click', () => {
         _dismissedUpdateVersion = banner.dataset.latestVer || '';

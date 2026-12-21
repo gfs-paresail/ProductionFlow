@@ -592,7 +592,7 @@
       _ncrUnsubscribe = firestoreDb.collection('pms_metadata').doc('ncr_ledger').onSnapshot((snap) => {
         if (!snap.exists) return;
         if (snap.metadata && snap.metadata.hasPendingWrites) return;
-        if (_ncrSavingInProgress || _ncrSaveInFlight) return;
+        if (_ncrSavingInProgress || _ncrSaveInFlight || _ncrSavePending) return;
         applyRemoteNcrData(snap.data() || {});
       }, (err) => {
         console.warn('부적합관리대장 실시간 동기화 오류:', err);
@@ -694,7 +694,19 @@
     const { active, db: firestoreDb } = getFirestoreHandle();
     if (!active || !firestoreDb) return;
     try {
-      const doc = await firestoreDb.collection('pms_metadata').doc('ncr_ledger').get();
+      const [doc, tplDoc] = await Promise.all([
+        firestoreDb.collection('pms_metadata').doc('ncr_ledger').get(),
+        firestoreDb.collection('pms_metadata').doc('ncr_xlsx_tpl').get().catch(() => null)
+      ]);
+      if (tplDoc && tplDoc.exists) {
+        const td = tplDoc.data() || {};
+        if (td.b64 && td.name) {
+          try {
+            localStorage.setItem(LS_KEYS.TPL_B64, String(td.b64));
+            localStorage.setItem(LS_KEYS.TPL_NAME, String(td.name));
+          } catch (e) { /* ignore */ }
+        }
+      }
       if (doc.exists) {
         applyRemoteNcrData(doc.data() || {});
       } else {
@@ -4002,8 +4014,17 @@
         for (let i = 0; i < bytes.length; i += 8192) {
           bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
         }
-        localStorage.setItem(LS_KEYS.TPL_B64, btoa(bin));
+        const b64Str = btoa(bin);
+        localStorage.setItem(LS_KEYS.TPL_B64, b64Str);
         localStorage.setItem(LS_KEYS.TPL_NAME, file.name);
+        const { active, db: firestoreDb } = getFirestoreHandle();
+        if (active && firestoreDb && b64Str.length < 750000) {
+          firestoreDb.collection('pms_metadata').doc('ncr_xlsx_tpl').set({
+            b64: b64Str,
+            name: file.name,
+            updatedAt: Date.now()
+          }).catch(() => {});
+        }
         renderAll();
         if (typeof root.showToast === 'function') root.showToast(`원본 양식(${file.name})이 등록되었습니다.`);
       } catch (err) {

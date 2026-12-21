@@ -401,6 +401,15 @@
           if (!snap.exists) return;
           if (snap.metadata && snap.metadata.hasPendingWrites) return;
           if (_bpSaveInFlight) return;
+          if (root.state && root.state.dirtyTabs && root.state.dirtyTabs.has('tab-biz-plan')) {
+            if (!window._bpRemoteNoticeTs || Date.now() - window._bpRemoteNoticeTs > 5000) {
+              window._bpRemoteNoticeTs = Date.now();
+              if (typeof root.showToast === 'function') {
+                root.showToast('다른 사용자가 사업계획을 저장했습니다. 저장 시 자동 병합됩니다.');
+              }
+            }
+            return;
+          }
           const d = snap.data() || {};
           if (!d.data || typeof d.data !== 'object') return;
           const bucket = ensureYearBucket(y);

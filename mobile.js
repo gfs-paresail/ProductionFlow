@@ -2671,36 +2671,6 @@
     prodSummarySlot.className = 'm-prod-summary-slot';
     dailyView.insertBefore(prodSummarySlot, dailyView.firstChild);
 
-    // 1) 작업반 드롭다운 추가 (감지기반 / 유도등반 / 수신기반 / 전체)
-    var toolbarFirst = dailyView.querySelector('.panel-toolbar > .toolbar-group:first-child');
-    var lineSelect = document.createElement('select');
-    lineSelect.className = 'm-prod-line-select';
-    lineSelect.setAttribute('aria-label', '작업반 선택');
-    lineSelect.innerHTML =
-      '<option value="ALL">전체 반</option>' +
-      '<option value="감지기반">감지기반</option>' +
-      '<option value="유도등반">유도등반</option>' +
-      '<option value="수신기반">수신기반</option>';
-
-    if (toolbarFirst) {
-      toolbarFirst.insertBefore(lineSelect, toolbarFirst.firstChild);
-    }
-
-    function syncLineSelect() {
-      var activeBtn = lineGroup.querySelector('.plan-seg-btn.active');
-      var curLine = activeBtn ? (activeBtn.getAttribute('data-line') || 'ALL') : 'ALL';
-      lineSelect.value = curLine;
-    }
-
-    lineSelect.addEventListener('change', function () {
-      var val = lineSelect.value || 'ALL';
-      var btn = lineGroup.querySelector('.plan-seg-btn[data-line="' + val + '"]');
-      if (btn) btn.click();
-    });
-
-    new MutationObserver(syncLineSelect).observe(lineGroup, { attributes: true, subtree: true, attributeFilter: ['class'] });
-    syncLineSelect();
-
     // 2) 생산일보 반별 테이블 -> 카드형 변환 + 입력 동기화
     var prodMode = 'card';
     var prodObs = null;

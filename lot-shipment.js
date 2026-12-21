@@ -488,6 +488,15 @@
         if (!snap.exists) return;
         if (snap.metadata && snap.metadata.hasPendingWrites) return;
         if (_lsSaveInFlight) return;
+        if (isDirty) {
+          if (!window._lsRemoteNoticeTs || Date.now() - window._lsRemoteNoticeTs > 5000) {
+            window._lsRemoteNoticeTs = Date.now();
+            if (deps && typeof deps.showToast === 'function') {
+              deps.showToast('다른 사용자가 로트별 출하대장을 저장했습니다. DB 저장 시 자동 병합됩니다.');
+            }
+          }
+          return;
+        }
         const meta = snap.data() || {};
         const nextOv = (meta.overrides && typeof meta.overrides === 'object') ? meta.overrides : {};
         const nextShipCnt = Number(meta.shipCount) || 0;
