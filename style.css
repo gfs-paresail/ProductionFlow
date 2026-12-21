@@ -12273,6 +12273,7 @@ html.dark-mode .cal-issue-subchip-qty { color: #93c5fd; }
 }
 .cal-status-dot.st-reg { background-color: #64748b; }     /* 검정등록(등록완료/대기) */
 .cal-status-dot.st-apply { background-color: #f59e0b; }   /* 검정신청 */
+.cal-status-dot.st-perf { background-color: #ec4899; }    /* 실적완료 (품질검사 대기) */
 .cal-status-dot.st-qual { background-color: #8b5cf6; }    /* 품검요청 */
 .cal-status-dot.st-done { background-color: #10b981; }    /* 일정완료 */
 

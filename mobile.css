@@ -29,6 +29,11 @@
 .m-quick-home {
   display: none;
 }
+@media (min-width: 769px) {
+  .m-prod-line-select {
+    display: none !important;
+  }
+}
 
 @media (max-width: 768px), (hover: none) and (pointer: coarse) and (max-width: 1024px) {
   #nav-open-new-window-menu {

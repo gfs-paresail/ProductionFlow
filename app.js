@@ -14513,15 +14513,41 @@
   async function savePlanHistoryToDb() {
     saveLocalPlanHistory();
     if (!isFirestoreActive || !db) return;
-    const payload = {
-      sessionsJson: JSON.stringify(state.planHistory || []),
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    };
-    try {
-      await db.collection('pms_data').doc('plan_change_history').set(payload);
-    } catch (err) {
+    const mergeSessions = (remoteRaw) => {
+      let remoteArr = [];
       try {
-        await db.collection('pms_metadata').doc('plan_change_history').set(payload);
+        if (remoteRaw && typeof remoteRaw.sessionsJson === 'string') {
+          const parsed = JSON.parse(remoteRaw.sessionsJson);
+          if (Array.isArray(parsed)) remoteArr = parsed;
+        }
+      } catch (e) { /* ignore */ }
+      const byId = new Map();
+      remoteArr.forEach(s => { if (s && s.id) byId.set(s.id, s); });
+      (state.planHistory || []).forEach(s => { if (s && s.id) byId.set(s.id, s); });
+      const merged = Array.from(byId.values()).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)).slice(0, 120);
+      state.planHistory = merged;
+      return {
+        sessionsJson: JSON.stringify(merged),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+    };
+    const primaryRef = db.collection('pms_data').doc('plan_change_history');
+    try {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(primaryRef);
+        const payload = mergeSessions(snap.exists ? snap.data() : null);
+        tx.set(primaryRef, payload);
+      });
+      saveLocalPlanHistory();
+    } catch (err) {
+      const fbRef = db.collection('pms_metadata').doc('plan_change_history');
+      try {
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(fbRef);
+          const payload = mergeSessions(snap.exists ? snap.data() : null);
+          tx.set(fbRef, payload);
+        });
+        saveLocalPlanHistory();
       } catch (fbErr) {
         console.warn('생산계획 변경이력 DB 저장 실패:', fbErr);
       }
@@ -19383,6 +19409,39 @@
     return locked;
   }
 
+  function isInspRowPerfCompleted(cRow, itemState) {
+    if (!cRow) return false;
+    const rawStatus = String(cRow.status || '').trim();
+    if (rawStatus === '일정완료' || rawStatus === '품검요청') return true;
+    const lotQty = parseSafeInt(cRow.qty);
+    if (lotQty <= 0) return false;
+    const st = itemState || getInspItemState(cRow);
+    if (!st || !st.dailyPlans) return false;
+    const lineName = String(cRow.group || '').trim();
+    const itemCfg = typeof getInspItemLinkConfig === 'function'
+      ? getInspItemLinkConfig(cRow.code, lineName)
+      : { excludedProcs: {} };
+    const rawExcl = st.excludedProcs || {};
+    const excl = {
+      assembly: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.assembly : (rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs?.assembly),
+      inspect: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.inspect : (rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs?.inspect),
+      pack: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs?.pack)
+    };
+    let sumA = 0, sumI = 0, sumP = 0;
+    Object.values(st.dailyPlans).forEach(pObj => {
+      if (!pObj) return;
+      sumA += parseSafeInt(pObj.assembly);
+      sumI += parseSafeInt(pObj.inspect);
+      sumP += parseSafeInt(pObj.pack);
+    });
+    const activeTotals = [];
+    if (!excl.assembly) activeTotals.push(sumA);
+    if (!excl.inspect) activeTotals.push(sumI);
+    if (!excl.pack) activeTotals.push(sumP);
+    if (activeTotals.length === 0) return false;
+    return Math.min(...activeTotals) >= lotQty;
+  }
+
   function getInspProdWeekDate(certWeekDate, lineName) {
     if (!certWeekDate || certWeekDate <= INSP_PREPROD_START_WEEK_DATE) return certWeekDate;
     if (INSP_VIEW_LINES.includes(lineName)) {
@@ -20215,7 +20274,12 @@
             }
           }
         }
-        if (dbSaved) saveLocalInspectionV2();
+        if (dbSaved) {
+          saveLocalInspectionV2();
+          if (typeof flushPendingDailyV2SyncDatesToDb === 'function') {
+            flushPendingDailyV2SyncDatesToDb().catch(() => {});
+          }
+        }
       }
       if (state.inspV2DirtyWeeks) {
         savedCleanWeeks.forEach(w => state.inspV2DirtyWeeks.delete(w));
@@ -22501,6 +22565,11 @@
           return;
         }
         if (e.target.classList.contains('insp-v2-date-input') || e.target.classList.contains('insp-defect-qty-input')) {
+          if (e.target.classList.contains('insp-v2-date-input')) {
+            const rId = e.target.dataset.rowId;
+            const cRowFocus = (state.certSavedRows || []).find(r => r.id === rId);
+            e.target._perfLockedOnFocus = cRowFocus ? isInspRowPerfCompleted(cRowFocus) : false;
+          }
           e.target.select();
           e.target._justFocused = true;
         }
@@ -22570,6 +22639,19 @@
 
       const dailyPlans = itemState.dailyPlans;
       const prevVal = parseSafeInt(dailyPlans[dateStr][proc]);
+
+      const isPerfLocked = inp._perfLockedOnFocus !== undefined
+        ? inp._perfLockedOnFocus
+        : isInspRowPerfCompleted(cRow, itemState);
+      if (isPerfLocked && val !== prevVal) {
+        inp.value = prevVal > 0 ? prevVal : '';
+        const nowTs = Date.now();
+        if (!inp._lastPerfLockToastTs || nowTs - inp._lastPerfLockToastTs > 1500) {
+          inp._lastPerfLockToastTs = nowTs;
+          showToast('실적완료로 확정된 품목은 수량을 변경할 수 없습니다.');
+        }
+        return;
+      }
 
       // 현재 화면에 보이는 작업일 셀들의 합계 + 타주차에 이미 입력된 합계 기준으로 계산
       let otherDaysSum = 0;
@@ -22860,6 +22942,12 @@
       if (!td) return;
       const inp = td.querySelector('.insp-v2-date-input');
       if (!inp) return;
+
+      const cRowDbl = (state.certSavedRows || []).find(r => r.id === inp.dataset.rowId);
+      if (cRowDbl && isInspRowPerfCompleted(cRowDbl)) {
+        showToast('실적완료로 확정된 품목은 수량을 변경할 수 없습니다.');
+        return;
+      }
 
       const goalOnDay = parseSafeInt(inp.dataset.goal);
       if (goalOnDay <= 0) return;
@@ -23309,82 +23397,131 @@
     return { entries: result, changed };
   }
 
-  function syncDailyV2ActualsForDate(dateStr) {
-    if (!dateStr) return;
+  const _pendingDailyV2SyncDates = new Set();
+
+  function applyDailyV2SyncToEntries(entries, dateStr) {
+    if (!Array.isArray(entries) || !dateStr) return false;
     const plannedEntries = loadPlanEntriesForProductionDate(dateStr);
-    const applySyncToEntries = (entries) => {
-      if (!Array.isArray(entries)) return false;
-      let changed = false;
-      const mergedRes = mergeDailyV2EntriesByFormat(entries);
-      if (mergedRes.changed) {
-        entries.splice(0, entries.length, ...mergedRes.entries);
+    let changed = false;
+    const mergedRes = mergeDailyV2EntriesByFormat(entries);
+    if (mergedRes.changed) {
+      entries.splice(0, entries.length, ...mergedRes.entries);
+      changed = true;
+    }
+
+    const plannedByKey = new Map();
+    plannedEntries.forEach(pe => {
+      const k = getDailyEntryMergeKey(pe);
+      if (k) plannedByKey.set(k, pe);
+    });
+
+    for (let idx = entries.length - 1; idx >= 0; idx--) {
+      const ent = entries[idx];
+      if (!ent || ent.isLoss || ent.isAdhoc || ent.isPrep) continue;
+      const mKey = getDailyEntryMergeKey(ent);
+      const matched = mKey ? plannedByKey.get(mKey) : null;
+      if (!matched) {
+        const hasHours = Object.values(ent.workerHours || {}).some(v => parseFloat(v) > 0);
+        if (!hasHours && parseSafeInt(ent.actualQty) <= 0) {
+          entries.splice(idx, 1);
+          changed = true;
+        }
+        continue;
+      }
+      if (ent.actualQty !== matched.actualQty) {
+        ent.actualQty = matched.actualQty;
         changed = true;
       }
-
-      const plannedByKey = new Map();
-      plannedEntries.forEach(pe => {
-        const k = getDailyEntryMergeKey(pe);
-        if (k) plannedByKey.set(k, pe);
-      });
-
-      for (let idx = entries.length - 1; idx >= 0; idx--) {
-        const ent = entries[idx];
-        if (!ent || ent.isLoss || ent.isAdhoc || ent.isPrep) continue;
-        const mKey = getDailyEntryMergeKey(ent);
-        const matched = mKey ? plannedByKey.get(mKey) : null;
-        if (!matched) {
-          const hasHours = Object.values(ent.workerHours || {}).some(v => parseFloat(v) > 0);
-          if (!hasHours && parseSafeInt(ent.actualQty) <= 0) {
-            entries.splice(idx, 1);
-            changed = true;
-          }
-          continue;
-        }
-        if (ent.actualQty !== matched.actualQty) {
-          ent.actualQty = matched.actualQty;
-          changed = true;
-        }
-        if (ent.targetQty !== matched.targetQty) {
-          ent.targetQty = matched.targetQty;
-          changed = true;
-        }
-        if (!!ent.isInProgress !== !!matched.isInProgress) {
-          ent.isInProgress = !!matched.isInProgress;
-          changed = true;
-        }
-        if (ent.lotNo !== matched.lotNo) {
-          ent.lotNo = matched.lotNo;
-          changed = true;
-        }
-        if (matched.certRowIds) ent.certRowIds = [...matched.certRowIds];
-        if (matched.certRowId) ent.certRowId = matched.certRowId;
+      if (ent.targetQty !== matched.targetQty) {
+        ent.targetQty = matched.targetQty;
+        changed = true;
       }
+      if (!!ent.isInProgress !== !!matched.isInProgress) {
+        ent.isInProgress = !!matched.isInProgress;
+        changed = true;
+      }
+      if (ent.lotNo !== matched.lotNo) {
+        ent.lotNo = matched.lotNo;
+        changed = true;
+      }
+      if (matched.certRowIds) ent.certRowIds = [...matched.certRowIds];
+      if (matched.certRowId) ent.certRowId = matched.certRowId;
+    }
 
-      const existingKeys = new Set(entries.map(e => getDailyEntryMergeKey(e)).filter(Boolean));
-      plannedEntries.forEach(pe => {
-        if (parseSafeInt(pe.actualQty) <= 0 && !pe.isInProgress) return;
-        const k = getDailyEntryMergeKey(pe);
-        if (k && !existingKeys.has(k)) {
-          entries.push(pe);
-          existingKeys.add(k);
-          changed = true;
+    const existingKeys = new Set(entries.map(e => getDailyEntryMergeKey(e)).filter(Boolean));
+    plannedEntries.forEach(pe => {
+      if (parseSafeInt(pe.actualQty) <= 0 && !pe.isInProgress) return;
+      const k = getDailyEntryMergeKey(pe);
+      if (k && !existingKeys.has(k)) {
+        entries.push(pe);
+        existingKeys.add(k);
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  async function flushPendingDailyV2SyncDatesToDb() {
+    if (!isFirestoreActive || !db || _pendingDailyV2SyncDates.size === 0) return;
+    const dates = Array.from(_pendingDailyV2SyncDates);
+    _pendingDailyV2SyncDates.clear();
+    for (const ds of dates) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) continue;
+      const syncTx = async (docRef) => {
+        let finalDoc = null;
+        let didChange = false;
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(docRef);
+          const remoteRaw = snap.exists ? snap.data() : null;
+          finalDoc = normalizeDailyV2(remoteRaw);
+          if (applyDailyV2SyncToEntries(finalDoc.entries, ds)) {
+            didChange = true;
+            tx.set(docRef, {
+              date: ds,
+              supportByLine: finalDoc.supportByLine || {},
+              entries: finalDoc.entries || [],
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+          }
+        });
+        if (didChange && finalDoc) {
+          if (state.productionDate === ds) {
+            state.dailyV2Data = finalDoc;
+            syncDailyV2Snapshot(ds, finalDoc);
+            saveLocalDailyV2();
+          } else {
+            try {
+              localStorage.setItem(STORAGE_KEYS.DAILY_V2_PREFIX + ds, JSON.stringify(finalDoc));
+            } catch (e) { /* ignore */ }
+          }
         }
-      });
-      return changed;
-    };
+      };
+      try {
+        await syncTx(db.collection('pms_daily_v2').doc(ds));
+      } catch (err) {
+        try {
+          await syncTx(db.collection('pms_metadata').doc(`daily_v2__${ds}`));
+        } catch (fbErr) {
+          console.warn(`생산일보 DB 자동 병합 동기화 실패 (${ds}):`, fbErr);
+        }
+      }
+    }
+  }
+
+  function syncDailyV2ActualsForDate(dateStr) {
+    if (!dateStr) return;
+    _pendingDailyV2SyncDates.add(dateStr);
 
     if (state.productionDate === dateStr && state.dailyV2Data && Array.isArray(state.dailyV2Data.entries)) {
-      if (applySyncToEntries(state.dailyV2Data.entries)) {
+      if (applyDailyV2SyncToEntries(state.dailyV2Data.entries, dateStr)) {
         saveLocalDailyV2();
       }
     } else {
       try {
         const raw = localStorage.getItem(STORAGE_KEYS.DAILY_V2_PREFIX + dateStr);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.entries) && applySyncToEntries(parsed.entries)) {
-            localStorage.setItem(STORAGE_KEYS.DAILY_V2_PREFIX + dateStr, JSON.stringify(parsed));
-          }
+        const parsed = raw ? JSON.parse(raw) : { entries: [], supportByLine: {} };
+        if (parsed && Array.isArray(parsed.entries) && applyDailyV2SyncToEntries(parsed.entries, dateStr)) {
+          localStorage.setItem(STORAGE_KEYS.DAILY_V2_PREFIX + dateStr, JSON.stringify(parsed));
         }
       } catch (e) { /* ignore */ }
     }
@@ -28367,8 +28504,9 @@
   function getCalSchedStatusMeta(status) {
     switch (status) {
       case '일정완료': return { label: '일정완료', dotCls: 'st-done' };
-      case '검정신청':
-      case '품검요청': return { label: '검정신청', dotCls: 'st-apply' };
+      case '실적완료':
+      case '품검요청': return { label: '실적완료', dotCls: 'st-perf' };
+      case '검정신청': return { label: '검정신청', dotCls: 'st-apply' };
       default: return { label: '검정등록', dotCls: 'st-reg' };
     }
   }
@@ -28447,6 +28585,9 @@
       if (!excl.inspect) activeTotals.push(sumInspect);
       const lotTotalActual = activeTotals.length > 0 ? Math.min(...activeTotals) : sumInspect;
       const lotRemainQty = Math.max(0, lotQty - lotTotalActual);
+      const effectiveStatus = (status !== '일정완료' && ((lotQty > 0 && lotTotalActual >= lotQty) || String(cRow.status || '').trim() === '품검요청'))
+        ? '실적완료'
+        : status;
 
       const allDates = new Set([...Object.keys(dailyGoals), ...Object.keys(dailyPlans)]);
       allDates.forEach(ds => {
@@ -28478,7 +28619,7 @@
           planQty,
           actualQty,
           remainQty: Math.max(0, planQty - actualQty),
-          status
+          status: effectiveStatus
         });
       });
     });
@@ -28994,6 +29135,7 @@
       const statusDefs = [
         { key: '등록완료', label: '검정등록', cls: 'st-reg' },
         { key: '검정신청', label: '검정신청', cls: 'st-apply' },
+        { key: '실적완료', label: '실적완료', cls: 'st-perf' },
         { key: '일정완료', label: '일정완료', cls: 'st-done' }
       ];
       const statusPills = statusDefs.map(sd => {
@@ -39047,8 +39189,18 @@
       /* ignore quota */
     }
     if (isFirestoreActive && db) {
+      const ref = db.collection('pms_metadata').doc('report_printed');
       try {
-        await db.collection('pms_metadata').doc('report_printed').set({ printedMap: state.reportPrintedMap || {} });
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          const remoteMap = (snap.exists && snap.data() && snap.data().printedMap) || {};
+          const mergedMap = { ...remoteMap, ...(state.reportPrintedMap || {}) };
+          state.reportPrintedMap = mergedMap;
+          tx.set(ref, { printedMap: mergedMap }, { merge: true });
+        });
+        try {
+          localStorage.setItem(STORAGE_KEYS.REPORT_PRINTED, JSON.stringify(state.reportPrintedMap || {}));
+        } catch (e) { /* ignore */ }
       } catch (err) {
         console.warn('출력 이력 DB 저장 실패:', err);
       }
@@ -46277,9 +46429,12 @@
     const myUid = typeof getPrefUserKey === 'function' ? getPrefUserKey() : '__anon__';
     const remoteRunningUsers = [];
     const remoteWaitingUsers = [];
+    const WORK_TIMER_STALE_MS = 15 * 60 * 1000;
+    const nowTs = Date.now();
 
     Object.entries(remoteWorkTimersByUser || {}).forEach(([uid, uInfo]) => {
       if (uid === myUid || !uInfo || !uInfo.items) return;
+      if (!uInfo.updatedAt || (nowTs - Number(uInfo.updatedAt)) > WORK_TIMER_STALE_MS) return;
       const itemInfo = uInfo.items[certRowId];
       if (!itemInfo) return;
       const label = uInfo.userName || uid;
@@ -46326,9 +46481,12 @@
         entries.push(procTxt ? `내 PC(${procTxt})` : '내 PC');
       }
     }
+    const WORK_TIMER_STALE_MS = 15 * 60 * 1000;
+    const nowTs = Date.now();
     const myUid = typeof getPrefUserKey === 'function' ? getPrefUserKey() : '__anon__';
     Object.entries(remoteWorkTimersByUser || {}).forEach(([uid, uInfo]) => {
       if (uid === myUid || !uInfo || !uInfo.items) return;
+      if (!uInfo.updatedAt || (nowTs - Number(uInfo.updatedAt)) > WORK_TIMER_STALE_MS) return;
       const itemInfo = uInfo.items[certRowId];
       if (!itemInfo || !itemInfo.running) return;
       if (itemInfo.workDate && itemInfo.workDate !== dateStr) return;
@@ -46478,6 +46636,13 @@
       });
     } catch (e) { /* ignore */ }
     syncMyWorkTimerPresenceToDb();
+    if (!window._workTimerHeartbeatTimer) {
+      window._workTimerHeartbeatTimer = setInterval(() => {
+        if (Array.isArray(workTimersState) && workTimersState.some(t => t.assembly?.running || t.inspect?.running)) {
+          syncMyWorkTimerPresenceToDb();
+        }
+      }, 5 * 60 * 1000);
+    }
   }
 
   // =========================================================================
