@@ -342,6 +342,7 @@
     certFilterStatus: 'ALL',
     certFilterSearch: '',
     certMode: 'auto', // 'auto' | 'manual'
+    certSubMode: localStorage.getItem('pms_last_cert_sub_mode') || 'status', // 'status' | 'verify'
     planStockBasis: 'forecast', // 'forecast' (출고예정 기준) | 'actual' (실출고 기준)
     planHistory: [],
     planHistoryArchive: [],
@@ -3674,6 +3675,7 @@
       if (typeof startCalIssueCustomRealtimeSync === 'function') startCalIssueCustomRealtimeSync();
       if (typeof startDocLedgerRealtimeSync === 'function') startDocLedgerRealtimeSync();
       if (typeof startWorkTimerRealtimeSync === 'function') startWorkTimerRealtimeSync();
+      if (typeof startAppVersionUpdateWatcher === 'function') startAppVersionUpdateWatcher();
       if (typeof startUserRequestsRealtimeSync === 'function') startUserRequestsRealtimeSync();
       if (window.LotShipmentModule && typeof window.LotShipmentModule.loadFromDb === 'function') {
         window.LotShipmentModule.loadFromDb(true);
@@ -5307,6 +5309,9 @@
       if (tabId === 'tab-attendance') {
         return state.calendarMode || 'attendance';
       }
+      if (tabId === 'tab-certification') {
+        return state.certSubMode || 'status';
+      }
       return '';
     }
 
@@ -5372,6 +5377,22 @@
         const defLabel = validCal === 'schedule' ? '생산일정' : (validCal === 'issue' ? '자재요청' : '근태관리');
         const label = syncDropdownActive('tab-attendance', validCal) || defLabel;
         if (chip) chip.textContent = label;
+      } else if (tabId === 'tab-certification') {
+        const validSub = subMode === 'verify' ? 'verify' : 'status';
+        state.certSubMode = validSub;
+        try { localStorage.setItem('pms_last_cert_sub_mode', validSub); } catch (e) {}
+        const item = document.querySelector(`.nav-dropdown-item[data-parent-tab="tab-certification"][data-cert-sub="${validSub}"]`);
+        const menu = item?.closest('.nav-dropdown-menu');
+        if (menu) {
+          menu.querySelectorAll('.nav-dropdown-item').forEach(el => el.classList.remove('active'));
+          item.classList.add('active');
+        }
+        const chip = document.getElementById('chip-cert-mode');
+        if (chip) chip.textContent = item?.getAttribute('data-line-name') || (validSub === 'verify' ? '등록내역확인' : '검정 신청현황');
+        const statusPane = document.getElementById('cert-sub-status');
+        const verifyPane = document.getElementById('cert-sub-verify');
+        if (statusPane) statusPane.style.display = validSub === 'status' ? '' : 'none';
+        if (verifyPane) verifyPane.style.display = validSub === 'verify' ? '' : 'none';
       }
     }
     window.getTabSubMode = getTabSubMode;
@@ -5798,6 +5819,9 @@
           state.calIssueSelectedDate = null;
           const chip = document.getElementById('chip-cal-mode');
           if (chip) chip.textContent = lineName;
+        } else if (parentTabId === 'tab-certification') {
+          const certSub = item.getAttribute('data-cert-sub') === 'verify' ? 'verify' : 'status';
+          applyTabSubMode('tab-certification', certSub);
         }
 
         const menu = item.closest('.nav-dropdown-menu');
@@ -8079,6 +8103,12 @@
 
     renderCertDraftTable();
     renderCertSavedTable();
+    if (typeof applyTabSubMode === 'function') {
+      applyTabSubMode('tab-certification', state.certSubMode || 'status');
+    }
+    if ((state.certSubMode || 'status') === 'verify' && typeof renderCertVerifyGrid === 'function') {
+      renderCertVerifyGrid();
+    }
   }
 
   function formatCertWeekOptionLabel(weekDate, sourceWeekId) {
@@ -10338,6 +10368,30 @@
       if (e.target === modalCertEdit) closeCertEditModal();
     });
 
+    const openCertSavedEditModalById = (targetId) => {
+      const row = (state.certSavedRows || []).find(r => r.id === targetId);
+      if (!row) return;
+      if (isCertSavedLocked(row)) {
+        alert(`[${row.status}] 상태인 항목은 수정할 수 없습니다.\n('등록완료' 상태인 건만 수정 가능합니다.)`);
+        return;
+      }
+      document.getElementById('cert-edit-id').value = row.id;
+      const subEl = document.getElementById('cert-edit-item-subtitle');
+      if (subEl) subEl.textContent = `${row.code || ''} · ${getDisplayNameByCode(row.code, row.name) || ''} (${row.status || '등록완료'})`;
+      document.getElementById('cert-edit-inspect-date').value = row.inspectDate || '';
+      document.getElementById('cert-edit-week-date').value = row.weekDate || '';
+      document.getElementById('cert-edit-qty').value = row.qty || 1;
+      document.getElementById('cert-edit-lot').value = row.lotNo || '';
+      document.getElementById('cert-edit-from').value = row.from || '';
+      document.getElementById('cert-edit-to').value = row.to || '';
+      document.getElementById('cert-edit-passno').value = row.passNo || '';
+      document.getElementById('cert-edit-color').value = row.color || '';
+      document.getElementById('cert-edit-dept').value = row.dept || '';
+      document.getElementById('cert-edit-site').value = row.site || '';
+      if (modalCertEdit) modalCertEdit.style.display = 'flex';
+    };
+    window.openCertSavedEditModalById = openCertSavedEditModalById;
+
     if (btnEditSaved) {
       btnEditSaved.addEventListener('click', () => {
         const checkedBoxes = Array.from(document.querySelectorAll('#cert-saved-tbody .check-cert-saved-row:checked'));
@@ -10349,28 +10403,7 @@
           alert('수정은 1건씩 선택하여 진행해 주세요.');
           return;
         }
-        const targetId = checkedBoxes[0].dataset.id;
-        const row = (state.certSavedRows || []).find(r => r.id === targetId);
-        if (!row) return;
-        if (isCertSavedLocked(row)) {
-          alert(`[${row.status}] 상태인 항목은 수정할 수 없습니다.\n('등록완료' 상태인 건만 수정 가능합니다.)`);
-          return;
-        }
-
-        document.getElementById('cert-edit-id').value = row.id;
-        const subEl = document.getElementById('cert-edit-item-subtitle');
-        if (subEl) subEl.textContent = `${row.code || ''} · ${getDisplayNameByCode(row.code, row.name) || ''} (${row.status || '등록완료'})`;
-        document.getElementById('cert-edit-inspect-date').value = row.inspectDate || '';
-        document.getElementById('cert-edit-week-date').value = row.weekDate || '';
-        document.getElementById('cert-edit-qty').value = row.qty || 1;
-        document.getElementById('cert-edit-lot').value = row.lotNo || '';
-        document.getElementById('cert-edit-from').value = row.from || '';
-        document.getElementById('cert-edit-to').value = row.to || '';
-        document.getElementById('cert-edit-passno').value = row.passNo || '';
-        document.getElementById('cert-edit-color').value = row.color || '';
-        document.getElementById('cert-edit-dept').value = row.dept || '';
-        document.getElementById('cert-edit-site').value = row.site || '';
-        if (modalCertEdit) modalCertEdit.style.display = 'flex';
+        openCertSavedEditModalById(checkedBoxes[0].dataset.id);
       });
     }
 
@@ -10459,6 +10492,7 @@
             await recordCertDirectScheduleChangeNotification(row, oldInspectDate, oldWeekDate);
           }
           renderCertSavedTable();
+          if (typeof renderCertVerifyGrid === 'function') renderCertVerifyGrid();
           if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
           if (typeof renderPlanModule === 'function' && state.currentTab === 'tab-plan') renderPlanModule();
           closeCertEditModal();
@@ -10466,6 +10500,590 @@
         });
       });
     }
+
+    // -------------------------------------------------------------
+    // 3-D2b. [등록내역확인] 1~52주차 품목 프리셋 매트릭스 그리드
+    // -------------------------------------------------------------
+    const CV_PRESETS_KEY = 'pms_cert_verify_presets_v1';
+    const CV_SELECTED_KEY = 'pms_cert_verify_selected_v1';
+
+    const escCv = (v) => String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    const loadCvJson = (key, fallback) => {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) { return fallback; }
+    };
+    const saveCvJson = (key, val) => {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+    };
+
+    const cvState = {
+      year: String(new Date().getFullYear()),
+      line: 'ALL',
+      status: 'ALL',
+      sortOrder: 'desc',
+      anomalyOnly: false,
+      selectedItems: loadCvJson(CV_SELECTED_KEY, []), // [{ key, label, code?, keyword?, matchType }]
+      presets: loadCvJson(CV_PRESETS_KEY, []),        // [{ id, name, items }]
+      checkedIds: new Set()
+    };
+
+    const getCvWeekNumber = (row) => {
+      const mId = String(row?.sourceWeekId || '').trim().match(/^W?(\d+)$/i);
+      if (mId) return Number(mId[1]);
+      const wd = String(row?.weekDate || row?.inspectDate || '').trim();
+      const m = wd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (m && typeof getIsoWeek1Monday === 'function') {
+        const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        const dow = dt.getDay();
+        const diffToThu = (dow === 0 ? -3 : 4 - dow);
+        const thu = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + diffToThu);
+        const w1Mon = getIsoWeek1Monday(thu.getFullYear());
+        return Math.max(1, Math.min(53, Math.floor((thu - w1Mon) / (7 * 86400000)) + 1));
+      }
+      return 0;
+    };
+
+    const getCvWeekShortDate = (yr, wNum) => {
+      if (typeof getIsoWeek1Monday !== 'function') return '';
+      const w1Mon = getIsoWeek1Monday(Number(yr) || new Date().getFullYear());
+      const fri = new Date(w1Mon.getFullYear(), w1Mon.getMonth(), w1Mon.getDate() + (wNum - 1) * 7 + 4);
+      const mm = String(fri.getMonth() + 1).padStart(2, '0');
+      const dd = String(fri.getDate()).padStart(2, '0');
+      return `${mm}/${dd}`;
+    };
+
+    const getCvRowAnomalies = (row) => {
+      const issues = [];
+      const t = String(row?.type || '').trim();
+      const st = String(row?.status || '등록완료').trim();
+      const todayStr = new Date().toISOString().slice(0, 10);
+      if ((t === '품질' || t === '생산') && (st === '검정신청' || st === '일정완료') && !String(row?.passNo || '').trim()) {
+        issues.push('합격번호 누락');
+      }
+      if ((t === '품질' || t === '생산') && (!String(row?.from || '').trim() || !String(row?.to || '').trim())) {
+        issues.push('제조번호 누락');
+      }
+      if (row?.inspectDate && row.inspectDate < todayStr && (st === '등록완료' || st === '검정신청')) {
+        issues.push('수검일 경과');
+      }
+      return issues;
+    };
+
+    const getCvCatalogItems = () => {
+      const map = new Map();
+      (state.certMasterItems || []).forEach(it => {
+        const code = String(it?.code || '').trim();
+        const name = (typeof getDisplayItemName === 'function' ? getDisplayItemName(it) : it?.name) || '';
+        if (code && !map.has(code)) map.set(code, { key: code, code, label: name || code, matchType: 'code' });
+      });
+      (state.certSavedRows || []).forEach(r => {
+        const code = String(r?.code || '').trim();
+        const name = (code ? getDisplayNameByCode(code, r?.name) : r?.name) || '';
+        if (code && !map.has(code)) map.set(code, { key: code, code, label: name || code, matchType: 'code' });
+      });
+      return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, 'ko'));
+    };
+
+    const rowMatchesCvItem = (row, item) => {
+      if (!row || !item) return false;
+      const rCode = String(row.code || '').trim().toUpperCase();
+      const rName = String((rCode ? getDisplayNameByCode(row.code, row.name) : row.name) || '').trim().toUpperCase();
+      if (item.matchType === 'code' && item.code) {
+        return rCode === String(item.code).trim().toUpperCase();
+      }
+      const kw = String(item.keyword || item.label || '').trim().toUpperCase();
+      if (!kw) return false;
+      return rName.includes(kw) || rCode.includes(kw);
+    };
+
+    const renderCvPresets = () => {
+      const listEl = document.getElementById('cv-preset-list');
+      if (!listEl) return;
+      if (!cvState.presets.length) {
+        listEl.innerHTML = '<span class="cv-preset-empty">저장된 프리셋 없음</span>';
+        return;
+      }
+      listEl.innerHTML = cvState.presets.map(p => (
+        `<span class="cv-preset-chip" data-preset-id="${escCv(p.id)}">` +
+          `<button type="button" class="cv-preset-apply" data-preset-id="${escCv(p.id)}" title="${escCv((p.items || []).map(x => x.label).join(', '))}">${escCv(p.name)} (${(p.items || []).length})</button>` +
+          `<button type="button" class="cv-preset-del" data-preset-del="${escCv(p.id)}" title="프리셋 삭제">×</button>` +
+        `</span>`
+      )).join('');
+    };
+
+    const renderCvSelectedItems = () => {
+      const wrap = document.getElementById('cv-selected-items');
+      if (!wrap) return;
+      if (!cvState.selectedItems.length) {
+        wrap.innerHTML = '<span class="cv-preset-empty">품목을 추가하거나 위 프리셋을 선택해 주세요. (예: 경종, 발신기, 시각경보기)</span>';
+        return;
+      }
+      wrap.innerHTML = cvState.selectedItems.map((it, idx) => (
+        `<span class="cv-item-chip">` +
+          `<span class="cv-item-chip-type">${it.matchType === 'code' ? escCv(it.code) : '키워드'}</span>` +
+          `<strong>${escCv(it.label)}</strong>` +
+          `<button type="button" class="cv-item-chip-del" data-cv-del-item="${idx}" title="제거">×</button>` +
+        `</span>`
+      )).join('');
+    };
+
+    const syncCvBulkBar = () => {
+      const bar = document.getElementById('cv-bulk-bar');
+      const cntEl = document.getElementById('cv-bulk-count');
+      if (!bar) return;
+      const cnt = cvState.checkedIds.size;
+      if (cntEl) cntEl.textContent = String(cnt);
+      bar.style.display = cnt > 0 ? 'flex' : 'none';
+    };
+
+    function renderCertVerifyGrid() {
+      const tbody = document.getElementById('cv-matrix-tbody');
+      if (!tbody) return;
+
+      // 연도 셀렉트 동기화
+      const yearSel = document.getElementById('cv-filter-year');
+      if (yearSel) {
+        const curY = String(new Date().getFullYear());
+        const ySet = new Set([curY, String(Number(curY) + 1)]);
+        (state.certSavedRows || []).forEach(r => {
+          const y = getCertRowYear(r);
+          if (/^\d{4}$/.test(y)) ySet.add(y);
+        });
+        const sortedY = Array.from(ySet).sort((a, b) => b.localeCompare(a));
+        if (!ySet.has(cvState.year)) cvState.year = sortedY[0] || curY;
+        yearSel.innerHTML = sortedY.map(y => `<option value="${y}">${y}년</option>`).join('');
+        yearSel.value = cvState.year;
+      }
+
+      renderCvPresets();
+      renderCvSelectedItems();
+
+      const items = cvState.selectedItems;
+      const pillItems = document.getElementById('cv-pill-items');
+      const pillCount = document.getElementById('cv-pill-count');
+      const pillAnom = document.getElementById('cv-pill-anomaly');
+      const pillQty = document.getElementById('cv-pill-qty');
+      const sumQtyEl = document.getElementById('cv-sum-qty');
+      const chkAllEl = document.getElementById('cv-check-all');
+      if (pillItems) pillItems.textContent = `${items.length}개`;
+
+      if (!items.length) {
+        tbody.innerHTML = `<tr><td colspan="22" style="padding:48px 20px; text-align:center; color:#94a3b8;">상단 검색창에서 품목(예: <strong>경종, 발신기, 시각경보기</strong>)을 추가하거나 저장된 프리셋을 선택하면<br>해당 품목들의 검정 등록 내역이 <strong>주차별</strong>로 표시됩니다.</td></tr>`;
+        if (pillCount) pillCount.textContent = '0건';
+        if (pillAnom) pillAnom.textContent = '0건';
+        if (pillQty) pillQty.textContent = '0';
+        if (sumQtyEl) sumQtyEl.textContent = '0';
+        if (chkAllEl) chkAllEl.checked = false;
+        syncCvBulkBar();
+        return;
+      }
+
+      // 필터 + 선택 품목 매칭
+      const matchedRows = [];
+      let totalQty = 0;
+      let totalAnomalies = 0;
+
+      (state.certSavedRows || []).forEach(r => {
+        if (cvState.year !== 'ALL' && getCertRowYear(r) !== cvState.year) return;
+        if (cvState.line !== 'ALL') {
+          const rLine = String(r.line || r.group || '').trim();
+          if (rLine && rLine !== cvState.line) return;
+        }
+        if (cvState.status !== 'ALL' && (r.status || '등록완료') !== cvState.status) return;
+        if (!items.some(it => rowMatchesCvItem(r, it))) return;
+
+        const issues = getCvRowAnomalies(r);
+        if (cvState.anomalyOnly && issues.length === 0) return;
+
+        const wNum = getCvWeekNumber(r);
+        matchedRows.push({ row: r, wNum, issues });
+        totalQty += parseSafeInt(r.qty);
+        if (issues.length) totalAnomalies += 1;
+      });
+
+      if (pillCount) pillCount.textContent = `${matchedRows.length}건`;
+      if (pillAnom) pillAnom.textContent = `${totalAnomalies}건`;
+      if (pillQty) pillQty.textContent = formatNumberDisplay(totalQty);
+      if (sumQtyEl) sumQtyEl.textContent = formatNumberDisplay(totalQty);
+
+      if (!matchedRows.length) {
+        tbody.innerHTML = `<tr><td colspan="22" style="padding:36px; text-align:center; color:#94a3b8;">선택한 품목에 해당하는 검정 등록 내역이 없습니다.</td></tr>`;
+        if (chkAllEl) chkAllEl.checked = false;
+        syncCvBulkBar();
+        return;
+      }
+
+      // 주차별 그룹핑
+      const weekMap = new Map();
+      matchedRows.forEach(entry => {
+        const key = entry.wNum > 0 ? entry.wNum : 0;
+        if (!weekMap.has(key)) weekMap.set(key, []);
+        weekMap.get(key).push(entry);
+      });
+
+      const sortedWeeks = Array.from(weekMap.keys()).sort((a, b) => {
+        if (a === 0) return 1;
+        if (b === 0) return -1;
+        return cvState.sortOrder === 'asc' ? (a - b) : (b - a);
+      });
+
+      const masterNameMap = new Map();
+      (state.certMasterItems || []).forEach(it => {
+        const c = String(it?.code || '').trim();
+        if (c && !masterNameMap.has(c)) masterNameMap.set(c, getDisplayItemName(it));
+      });
+
+      let rowSeq = 0;
+      const htmlParts = [];
+
+      sortedWeeks.forEach(wNum => {
+        const entries = weekMap.get(wNum);
+        const wQty = entries.reduce((s, e) => s + parseSafeInt(e.row.qty), 0);
+        const wAnom = entries.filter(e => e.issues.length > 0).length;
+        const sampleWeekDate = entries.find(e => e.row.weekDate)?.row.weekDate || '';
+        const shortDt = getCvWeekShortDate(cvState.year, wNum);
+        const wTitle = wNum > 0
+          ? `[W${String(wNum).padStart(2, '0')}] ${sampleWeekDate || (shortDt ? cvState.year + '-' + shortDt.replace('/', '-') : '')}`
+          : '주차 미지정';
+
+        // 선택된 품목별 주차 소계
+        const itemSubSummary = items.map(it => {
+          const sumIt = entries
+            .filter(e => rowMatchesCvItem(e.row, it))
+            .reduce((s, e) => s + parseSafeInt(e.row.qty), 0);
+          return `<span class="cv-wk-item-pill${sumIt === 0 ? ' is-zero' : ''}">${escCv(it.label)}: <strong>${formatNumberDisplay(sumIt)}</strong></span>`;
+        }).join('');
+
+        htmlParts.push(
+          `<tr class="cv-week-group-row">` +
+            `<td colspan="22">` +
+              `<div class="cv-week-group-inner">` +
+                `<span class="cv-week-group-title">${escCv(wTitle)}</span>` +
+                `<span class="cv-week-group-meta">${entries.length}건 · 합계 <strong>${formatNumberDisplay(wQty)}</strong>개` +
+                  (wAnom > 0 ? ` · <span class="cv-meta-warn">⚠ 이상 ${wAnom}건</span>` : '') +
+                `</span>` +
+                `<div class="cv-week-item-pills">${itemSubSummary}</div>` +
+              `</div>` +
+            `</td>` +
+          `</tr>`
+        );
+
+        entries.forEach(({ row, issues }) => {
+          rowSeq += 1;
+          const qtyNum = parseSafeInt(row.qty);
+          const status = row.status || '등록완료';
+          let statusBadge = '';
+          let rowClass = '';
+          if (status === '검정신청' || status === '품검요청') {
+            const reqCnt = parseSafeInt(row.requestCount);
+            const reqLabel = reqCnt > 1 ? `검정신청 (${reqCnt})` : '검정신청';
+            statusBadge = `<span class="cert-status-badge status-applied">${reqLabel}</span>`;
+            rowClass = 'row-status-applied';
+          } else if (status === '부적합') {
+            statusBadge = `<span class="cert-status-badge status-failed">부적합</span>`;
+            rowClass = 'row-status-failed';
+          } else if (status === '일정완료') {
+            statusBadge = `<span class="cert-status-badge status-completed"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>일정완료</span>`;
+            rowClass = 'row-status-completed';
+          } else {
+            statusBadge = `<span class="cert-status-badge status-registered">등록완료</span>`;
+          }
+
+          const anomBadge = issues.length
+            ? `<span class="cv-row-warn-tag" title="${escCv(issues.join(', '))}">⚠ ${escCv(issues[0])}${issues.length > 1 ? ' +' + (issues.length - 1) : ''}</span>`
+            : '';
+          const checked = cvState.checkedIds.has(row.id) ? 'checked' : '';
+          const dispName = (row.code && masterNameMap.get(String(row.code).trim())) || row.name || '-';
+
+          htmlParts.push(
+            `<tr data-cv-row-id="${escCv(row.id)}" class="${rowClass}${issues.length ? ' cv-tr-anomaly' : ''}">` +
+              `<td class="col-cert-check" style="text-align: center;"><input type="checkbox" class="cv-row-check" data-cv-check-id="${escCv(row.id)}" ${checked}></td>` +
+              `<td class="col-cert-no" style="text-align: center; color: #64748b; font-weight: 600;">${rowSeq}</td>` +
+              `<td class="col-cert-status" style="text-align: center;">${statusBadge}${anomBadge}</td>` +
+              `<td class="col-cert-code text-center font-bold text-slate-700">${escCv(row.code || '-')}</td>` +
+              `<td class="col-cert-name font-bold text-primary">${escCv(dispName)}</td>` +
+              `<td class="col-cert-spec text-slate-600" title="${escCv(row.spec || '')}">${escCv(row.spec || '-')}</td>` +
+              `<td class="col-cert-format text-center">${escCv(row.formatNo || '-')}</td>` +
+              `<td class="col-cert-type text-center" style="text-align: center;">${escCv(row.type || '-')}</td>` +
+              `<td class="col-cert-date text-center">${escCv(row.writeDate || '-')}</td>` +
+              `<td class="col-cert-date text-center">${escCv(row.inspectDate || '-')}</td>` +
+              `<td class="col-cert-date text-center">${escCv(row.weekDate || '-')}</td>` +
+              `<td class="col-cert-qty num-cell text-right font-bold text-primary" style="text-align: right; padding-right: 8px;">${formatNumberDisplay(qtyNum)}</td>` +
+              `<td class="col-cert-lot text-center font-bold text-slate-800">${escCv(row.lotNo || '-')}</td>` +
+              `<td class="col-cert-from num-cell text-right" style="text-align: right; padding-right: 8px;">${row.from ? formatNumberDisplay(row.from) : '-'}</td>` +
+              `<td class="col-cert-to num-cell text-right" style="text-align: right; padding-right: 8px;">${row.to ? formatNumberDisplay(row.to) : '-'}</td>` +
+              `<td class="col-cert-passno font-bold text-emerald-700">${escCv(row.passNo || '-')}</td>` +
+              `<td class="col-cert-site text-slate-700" title="${escCv(row.site || '')}">${escCv(row.site || '-')}</td>` +
+              `<td class="col-cert-color text-center">${escCv(row.color || '-')}</td>` +
+              `<td class="col-cert-dept text-center" style="text-align: center;">${escCv(row.dept || '-')}</td>` +
+              `<td class="col-cert-sensor text-center">${escCv(row.sensor || '-')}</td>` +
+              `<td class="col-cert-ctrl text-center">${escCv(row.ctrl || '-')}</td>` +
+              `<td class="col-cert-gas text-center">${escCv(row.gas || '-')}</td>` +
+            `</tr>`
+          );
+        });
+      });
+
+      tbody.innerHTML = htmlParts.join('');
+      if (chkAllEl) {
+        const allBoxes = tbody.querySelectorAll('.cv-row-check');
+        chkAllEl.checked = allBoxes.length > 0 && Array.from(allBoxes).every(b => b.checked);
+      }
+      syncCvBulkBar();
+    }
+    window.renderCertVerifyGrid = renderCertVerifyGrid;
+
+    // 이벤트 바인딩
+    const addItemsFromInput = (rawVal) => {
+      const tokens = String(rawVal || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+      if (!tokens.length) return;
+      const catalog = getCvCatalogItems();
+      let added = 0;
+      tokens.forEach(tok => {
+        const up = tok.toUpperCase();
+        const exactCode = catalog.find(c => c.code.toUpperCase() === up);
+        const exactLabel = exactCode || catalog.find(c => c.label.toUpperCase() === up);
+        const itemObj = exactLabel
+          ? exactLabel
+          : { key: `KW:${tok}`, label: tok, keyword: tok, matchType: 'keyword' };
+        if (!cvState.selectedItems.some(x => x.key === itemObj.key)) {
+          cvState.selectedItems.push(itemObj);
+          added += 1;
+        }
+      });
+      if (added > 0) {
+        saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
+        renderCertVerifyGrid();
+      }
+      const inp = document.getElementById('cv-item-add-input');
+      const sug = document.getElementById('cv-item-suggest');
+      if (inp) inp.value = '';
+      if (sug) sug.style.display = 'none';
+    };
+
+    const cvInp = document.getElementById('cv-item-add-input');
+    const cvSug = document.getElementById('cv-item-suggest');
+    cvInp?.addEventListener('input', () => {
+      if (!cvSug) return;
+      const val = cvInp.value.split(',').pop().trim().toLowerCase();
+      if (!val) { cvSug.style.display = 'none'; return; }
+      const matches = getCvCatalogItems().filter(c =>
+        c.label.toLowerCase().includes(val) || c.code.toLowerCase().includes(val)
+      ).slice(0, 12);
+      if (!matches.length) {
+        cvSug.innerHTML = `<div class="cv-suggest-kw" data-kw="${escCv(val)}">"${escCv(val)}" 키워드로 추가 (유사 품목 전체)</div>`;
+      } else {
+        cvSug.innerHTML =
+          `<div class="cv-suggest-kw" data-kw="${escCv(val)}">🔍 "${escCv(val)}" 포함 품목 묶음으로 추가</div>` +
+          matches.map(m => (
+            `<div class="cv-suggest-item" data-code="${escCv(m.code)}" data-label="${escCv(m.label)}">` +
+              `<span class="cv-sug-code">${escCv(m.code)}</span>` +
+              `<span class="cv-sug-name">${escCv(m.label)}</span>` +
+            `</div>`
+          )).join('');
+      }
+      cvSug.style.display = 'block';
+    });
+
+    cvSug?.addEventListener('click', (e) => {
+      const kwEl = e.target.closest('.cv-suggest-kw');
+      if (kwEl) {
+        addItemsFromInput(kwEl.getAttribute('data-kw'));
+        return;
+      }
+      const itEl = e.target.closest('.cv-suggest-item');
+      if (itEl) {
+        const code = itEl.getAttribute('data-code');
+        const label = itEl.getAttribute('data-label');
+        if (code && !cvState.selectedItems.some(x => x.key === code)) {
+          cvState.selectedItems.push({ key: code, code, label, matchType: 'code' });
+          saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
+          renderCertVerifyGrid();
+        }
+        if (cvInp) cvInp.value = '';
+        cvSug.style.display = 'none';
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (cvSug && !e.target.closest('.cv-item-add-wrap')) cvSug.style.display = 'none';
+    });
+
+    cvInp?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addItemsFromInput(cvInp.value);
+      }
+    });
+    document.getElementById('cv-btn-add-item')?.addEventListener('click', () => addItemsFromInput(cvInp?.value));
+    document.getElementById('cv-btn-clear-items')?.addEventListener('click', () => {
+      cvState.selectedItems = [];
+      cvState.checkedIds.clear();
+      saveCvJson(CV_SELECTED_KEY, []);
+      renderCertVerifyGrid();
+    });
+
+    document.getElementById('cv-selected-items')?.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-cv-del-item]');
+      if (!delBtn) return;
+      const idx = parseInt(delBtn.getAttribute('data-cv-del-item'), 10);
+      if (!isNaN(idx)) {
+        cvState.selectedItems.splice(idx, 1);
+        saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
+        renderCertVerifyGrid();
+      }
+    });
+
+    document.getElementById('cv-btn-save-preset')?.addEventListener('click', () => {
+      if (!cvState.selectedItems.length) {
+        alert('먼저 프리셋으로 저장할 품목을 1개 이상 선택해 주세요.');
+        return;
+      }
+      const defName = cvState.selectedItems.map(x => x.label).slice(0, 3).join('·');
+      const name = prompt('저장할 프리셋 이름을 입력하세요:', defName);
+      if (!name || !name.trim()) return;
+      cvState.presets.push({
+        id: 'cvp_' + Date.now(),
+        name: name.trim(),
+        items: cvState.selectedItems.map(x => ({ ...x }))
+      });
+      saveCvJson(CV_PRESETS_KEY, cvState.presets);
+      renderCvPresets();
+      showToast(`프리셋 [${name.trim()}] 저장 완료`);
+    });
+
+    document.getElementById('cv-preset-list')?.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-preset-del]');
+      if (delBtn) {
+        const pid = delBtn.getAttribute('data-preset-del');
+        cvState.presets = cvState.presets.filter(p => p.id !== pid);
+        saveCvJson(CV_PRESETS_KEY, cvState.presets);
+        renderCvPresets();
+        return;
+      }
+      const applyBtn = e.target.closest('.cv-preset-apply');
+      if (applyBtn) {
+        const pid = applyBtn.getAttribute('data-preset-id');
+        const found = cvState.presets.find(p => p.id === pid);
+        if (found) {
+          cvState.selectedItems = (found.items || []).map(x => ({ ...x }));
+          cvState.checkedIds.clear();
+          saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
+          renderCertVerifyGrid();
+        }
+      }
+    });
+
+    document.getElementById('cv-filter-year')?.addEventListener('change', (e) => {
+      cvState.year = e.target.value;
+      cvState.checkedIds.clear();
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-filter-line')?.addEventListener('change', (e) => {
+      cvState.line = e.target.value;
+      cvState.checkedIds.clear();
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-filter-status')?.addEventListener('change', (e) => {
+      cvState.status = e.target.value;
+      cvState.checkedIds.clear();
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-sort-order')?.addEventListener('change', (e) => {
+      cvState.sortOrder = e.target.value === 'asc' ? 'asc' : 'desc';
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-btn-anomaly-only')?.addEventListener('click', (e) => {
+      cvState.anomalyOnly = !cvState.anomalyOnly;
+      e.currentTarget.classList.toggle('is-active', cvState.anomalyOnly);
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-btn-edit-one')?.addEventListener('click', () => {
+      if (cvState.checkedIds.size !== 1) {
+        alert('수정할 내역을 1건 선택해 주세요.');
+        return;
+      }
+      const id = Array.from(cvState.checkedIds)[0];
+      openCertSavedEditModalById(id);
+    });
+    document.getElementById('cv-check-all')?.addEventListener('change', (e) => {
+      const checked = e.target.checked;
+      document.querySelectorAll('#cv-matrix-tbody .cv-row-check').forEach(chk => {
+        chk.checked = checked;
+        const id = chk.getAttribute('data-cv-check-id');
+        if (id) {
+          if (checked) cvState.checkedIds.add(id);
+          else cvState.checkedIds.delete(id);
+        }
+      });
+      syncCvBulkBar();
+    });
+
+    document.getElementById('cv-matrix-tbody')?.addEventListener('click', (e) => {
+      const chk = e.target.closest('.cv-row-check');
+      if (chk) {
+        const id = chk.getAttribute('data-cv-check-id');
+        if (id) {
+          if (chk.checked) cvState.checkedIds.add(id);
+          else cvState.checkedIds.delete(id);
+          syncCvBulkBar();
+        }
+      }
+    });
+    document.getElementById('cv-matrix-tbody')?.addEventListener('dblclick', (e) => {
+      if (e.target.closest('input[type="checkbox"]')) return;
+      const tr = e.target.closest('tr[data-cv-row-id]');
+      if (tr) {
+        const id = tr.getAttribute('data-cv-row-id');
+        if (id) openCertSavedEditModalById(id);
+      }
+    });
+
+    document.getElementById('cv-btn-bulk-clear')?.addEventListener('click', () => {
+      cvState.checkedIds.clear();
+      renderCertVerifyGrid();
+    });
+
+    document.getElementById('cv-btn-bulk-apply')?.addEventListener('click', async () => {
+      if (typeof isGuestReadOnly === 'function' && isGuestReadOnly()) return;
+      if (!cvState.checkedIds.size) return;
+      const nextStatus = document.getElementById('cv-bulk-status')?.value || '';
+      const nextType = document.getElementById('cv-bulk-type')?.value || '';
+      const nextInspectDate = document.getElementById('cv-bulk-inspect-date')?.value || '';
+      const nextWeekDate = document.getElementById('cv-bulk-week-date')?.value || '';
+      if (!nextStatus && !nextType && !nextInspectDate && !nextWeekDate) {
+        alert('변경할 항목(상태, 구분, 수검일, 생산주차)을 1개 이상 선택해 주세요.');
+        return;
+      }
+      const btn = document.getElementById('cv-btn-bulk-apply');
+      await withButtonLoading(btn, '적용 중...', async () => {
+        let changed = 0;
+        (state.certSavedRows || []).forEach(r => {
+          if (!cvState.checkedIds.has(r.id)) return;
+          if (nextStatus) r.status = nextStatus;
+          if (nextType) r.type = nextType;
+          if (nextInspectDate) r.inspectDate = nextInspectDate;
+          if (nextWeekDate) r.weekDate = nextWeekDate;
+          changed += 1;
+        });
+        if (changed > 0) {
+          saveLocalCertData();
+          await saveCertDataToDb(true);
+          renderCertSavedTable();
+          cvState.checkedIds.clear();
+          document.getElementById('cv-bulk-status').value = '';
+          document.getElementById('cv-bulk-type').value = '';
+          document.getElementById('cv-bulk-inspect-date').value = '';
+          document.getElementById('cv-bulk-week-date').value = '';
+          renderCertVerifyGrid();
+          showToast(`${changed}건 일괄 수정 및 저장 완료`);
+        }
+      });
+    });
 
     // 3-D3. [등록취소] 버튼 (등록완료 상태만 취소 가능; 품검요청·검정신청·일정완료 불가)
     const btnCancelSaved = document.getElementById('btn-cert-cancel-saved');
@@ -14331,14 +14949,14 @@
       }
       if (!pd.hideCumIoCols) {
         fixedCols.push(
-          { key: 'cumProd', field: 'cumProd', label: '누적생산량', fixed: true, editable: false, cls: 'plan-col-minstock', width: 84, isNum: true },
-          { key: 'cumOut', field: 'cumOut', label: '누적출고량', fixed: true, editable: false, cls: 'plan-col-minstock', width: 84, isNum: true }
+          { key: 'cumProd', field: 'cumProd', label: '누적생산량', fixed: true, editable: false, cls: 'plan-col-cumio', width: 84, isNum: true },
+          { key: 'cumOut', field: 'cumOut', label: '누적출고량', fixed: true, editable: false, cls: 'plan-col-cumio', width: 84, isNum: true }
         );
       }
       if (!pd.hideMinMaxOutCols) {
         fixedCols.push(
-          { key: 'minOut', field: 'minOut', label: '최소출고량', fixed: true, editable: false, cls: 'plan-col-minstock', width: 82, isNum: true },
-          { key: 'maxOut', field: 'maxOut', label: '최대출고량', fixed: true, editable: false, cls: 'plan-col-maxstock', width: 82, isNum: true }
+          { key: 'minOut', field: 'minOut', label: '최소출고량', fixed: true, editable: false, cls: 'plan-col-minmaxout', width: 82, isNum: true },
+          { key: 'maxOut', field: 'maxOut', label: '최대출고량', fixed: true, editable: false, cls: 'plan-col-minmaxout', width: 82, isNum: true }
         );
       }
     }
@@ -18442,20 +19060,21 @@
   // 14-C. 일정계획 v2 (1품목 1행, 공정 다중 선택, ■/◧/□) & 생산일보 v2 & 월별 ST 공수집계
   // =========================================================================
   const INSP_LINES = ['감지기반', '유도등반', '수신기반'];
-  const INSP_VIEW_LINES = ['감지기반', '유도등반', '수신기반', 'PBL류'];
+  const INSP_VIEW_LINES = ['감지기반', '유도등반', '유도등_PBL류', '수신기반', 'PBL류'];
   const INSP_PROCS = ['assembly', 'inspect', 'pack'];
   const PROC_LABELS = { assembly: '조립', inspect: '검사+포장', pack: '검사+포장' };
   const PROC_SHORT = { assembly: '조', inspect: '검', pack: '검' };
   const INSP_PREPROD_START_WEEK_DATE = '2026-12-04';
-  const INSP_LINE_PREPROD_OFFSET = { '감지기반': 1, '유도등반': 1, '수신기반': 0, 'PBL류': 1 };
+  const INSP_LINE_PREPROD_OFFSET = { '감지기반': 1, '유도등반': 1, '유도등_PBL류': 1, '수신기반': 0, 'PBL류': 1 };
 
   function getInspRowVirtualLine(cRow, masterMap) {
     const rawGroup = String((cRow && cRow.group) || '').trim();
-    if (rawGroup !== '수신기반') return rawGroup;
+    if (rawGroup !== '수신기반' && rawGroup !== '유도등반') return rawGroup;
     const code = String((cRow && cRow.code) || '').trim();
     const m = masterMap ? (masterMap.get(code) || {}) : {};
     const ig = String(m.itemGroup || (cRow && cRow.itemGroup) || '').trim();
-    return ig === 'PBL류' ? 'PBL류' : rawGroup;
+    if (ig !== 'PBL류') return rawGroup;
+    return rawGroup === '유도등반' ? '유도등_PBL류' : 'PBL류';
   }
 
   function getActiveInspLine() {
@@ -18550,11 +19169,15 @@
     const defaultOffset = INSP_LINE_PREPROD_OFFSET[ln] || 0;
     const map = new Map();
 
+    let inheritedOffset = null;
     sorted.forEach((wd, i) => {
       const doc = getInspV2DocForWeek(wd);
       const cfg = (doc && doc.lineConfig && doc.lineConfig[ln]) || null;
       const manualBase = cfg && cfg.baseWeekDate ? String(cfg.baseWeekDate).trim() : '';
-      const effectiveOffset = (wd && wd >= INSP_PREPROD_START_WEEK_DATE) ? defaultOffset : 0;
+      const defaultForWeek = (wd && wd >= INSP_PREPROD_START_WEEK_DATE) ? defaultOffset : 0;
+      const effectiveOffset = (wd && wd >= INSP_PREPROD_START_WEEK_DATE && inheritedOffset !== null)
+        ? inheritedOffset
+        : defaultForWeek;
 
       let baseWeekDate = '';
       let isManual = false;
@@ -18565,6 +19188,11 @@
         const mIdx = sorted.indexOf(manualBase);
         if (mIdx >= 0) {
           rowOffset = mIdx - i;
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(manualBase) && /^\d{4}-\d{2}-\d{2}$/.test(wd)) {
+          rowOffset = Math.round((new Date(manualBase + 'T00:00:00') - new Date(wd + 'T00:00:00')) / (7 * 86400000));
+        }
+        if (wd && wd >= INSP_PREPROD_START_WEEK_DATE) {
+          inheritedOffset = rowOffset;
         }
       } else {
         baseWeekDate = (i + effectiveOffset >= 0 && i + effectiveOffset < sorted.length)
@@ -18724,8 +19352,45 @@
     return targetDate;
   }
 
+  function isInspStartDateLocked(targetDate, lineName, startDate) {
+    if (!targetDate || !lineName || !startDate) return false;
+    const { rows } = getInspLineDisplayRows(targetDate, lineName);
+    if (!Array.isArray(rows) || rows.length === 0) return false;
+    return rows.some(cRow => {
+      const st = getInspItemState(cRow);
+      const pObj = st && st.dailyPlans && st.dailyPlans[startDate];
+      if (!pObj) return false;
+      const itemCfg = getInspItemLinkConfig(cRow.code, String(cRow.group || lineName).trim());
+      const rawExcl = st.excludedProcs || {};
+      return INSP_PROCS.some(p => {
+        const isExcl = rawExcl[p] !== undefined ? !!rawExcl[p] : !!itemCfg.excludedProcs?.[p];
+        return !isExcl && parseSafeInt(pObj[p]) > 0;
+      });
+    });
+  }
+
+  function syncInspStartDateLockUI(targetDate, lineName, startDate) {
+    const locked = isInspStartDateLocked(targetDate, lineName, startDate);
+    const sInput = document.getElementById('inspection-date');
+    const wrap = sInput ? sInput.closest('.date-picker-wrap') : null;
+    if (wrap) wrap.classList.toggle('is-start-locked', locked);
+    if (sInput) {
+      sInput.disabled = locked;
+      sInput.title = locked
+        ? `시작일(${startDate})에 입력된 실적이 있어 일정 시작일이 고정되었습니다.`
+        : '일정 시작일 (달력에서 날짜 선택)';
+    }
+    return locked;
+  }
+
   function getInspProdWeekDate(certWeekDate, lineName) {
     if (!certWeekDate || certWeekDate <= INSP_PREPROD_START_WEEK_DATE) return certWeekDate;
+    if (INSP_VIEW_LINES.includes(lineName)) {
+      const map = computeInspLineWeekMapping(lineName);
+      for (const [prodWd, info] of map.entries()) {
+        if (info && info.baseWeekDate === certWeekDate) return prodWd;
+      }
+    }
     const offset = INSP_LINE_PREPROD_OFFSET[lineName] || 0;
     if (offset <= 0) return certWeekDate;
     const sorted = getSortedCertWeekDates();
@@ -18977,7 +19642,7 @@
     return { visibleByProc, outsideByProc, totalByProc, outsideMaxQty };
   }
 
-  function tryAutoCompleteNonQualityCertRow(cRow) {
+  function tryAutoCompleteNonQualityCertRow(cRow, opts = {}) {
     if (!cRow || !cRow.id) return false;
     if ((cRow.type || '').trim() === '품질') return false;
     if (cRow.status === '일정완료') return false;
@@ -18985,7 +19650,7 @@
     if (targetQty <= 0) return false;
 
     const itemState = getInspItemState(cRow);
-    const lineName = String(cRow.group || '감지기반').trim();
+    const lineName = String(cRow.group || cRow.line || '감지기반').trim();
     const itemCfg = typeof getInspItemLinkConfig === 'function'
       ? getInspItemLinkConfig(cRow.code, lineName)
       : { fromStConfig: false, excludedProcs: {} };
@@ -18996,9 +19661,6 @@
       pack: itemCfg.fromStConfig ? !!itemCfg.excludedProcs.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs.pack)
     };
 
-    // 포장 공정이 활성화되어 있어야 하며, 조립·검사(활성 시) 및 포장이 모두 목표 수량 이상이어야 완료 처리
-    if (excl.pack) return false;
-
     const totals = { assembly: 0, inspect: 0, pack: 0 };
     Object.values(itemState.dailyPlans || {}).forEach(pObj => {
       if (!pObj) return;
@@ -19007,21 +19669,56 @@
       });
     });
 
-    if (totals.pack < targetQty) return false;
-    if (!excl.assembly && totals.assembly < targetQty) return false;
-    if (!excl.inspect && totals.inspect < targetQty) return false;
+    if (!excl.pack) {
+      if (totals.pack < targetQty) return false;
+    } else {
+      const activeProcs = INSP_PROCS.filter(p => !excl[p]);
+      if (!activeProcs.length) return false;
+      if (activeProcs.some(p => totals[p] < targetQty)) return false;
+    }
 
     cRow.status = '일정완료';
     cRow.completedAt = Date.now();
-    if (typeof saveCertDataToDb === 'function') saveCertDataToDb(true);
-    if (typeof renderCertSavedTable === 'function') renderCertSavedTable();
-    if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
-    if (typeof updateNavBadges === 'function') updateNavBadges();
-    if (typeof window.appendAdminAuditLog === 'function') {
-      window.appendAdminAuditLog('생산실적 완료', '생산실적', `${cRow.name || cRow.code || cRow.id} (${cRow.lotNo || '-'}) 포장 완료 → 일정완료`);
+    if (!opts.skipSave) {
+      if (typeof saveLocalCertData === 'function') saveLocalCertData();
+      if (typeof saveCertDataToDb === 'function') saveCertDataToDb(true);
     }
-    showToast(`[${cRow.name || cRow.code || '품목'}] 포장까지 실적이 완료되어 검정현황이 '일정완료' 처리되었습니다.`);
+    if (!opts.skipRefresh) {
+      if (typeof renderCertSavedTable === 'function') renderCertSavedTable();
+      if (typeof renderCertVerifyGrid === 'function') renderCertVerifyGrid();
+      if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
+      if (typeof renderPlanModule === 'function' && state.currentTab === 'tab-plan') renderPlanModule();
+      if (typeof renderAttendanceModule === 'function' && state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule') renderAttendanceModule();
+      if (typeof updateNavBadges === 'function') updateNavBadges();
+    }
+    if (!opts.silent) {
+      if (typeof window.appendAdminAuditLog === 'function') {
+        window.appendAdminAuditLog('생산실적 완료', '생산실적', `${cRow.name || cRow.code || cRow.id} (${cRow.lotNo || '-'}) 포장 완료 → 일정완료`);
+      }
+      showToast(`[${cRow.name || cRow.code || '품목'}] 포장이 완료되어 검정현황이 '일정완료' 처리되었습니다.`);
+    }
     return true;
+  }
+
+  function syncAllNonQualityAutoComplete(opts = { silent: true }) {
+    let changed = 0;
+    (state.certSavedRows || []).forEach(cRow => {
+      if (tryAutoCompleteNonQualityCertRow(cRow, { skipSave: true, skipRefresh: true, silent: true })) {
+        changed += 1;
+      }
+    });
+    if (changed > 0) {
+      if (typeof saveLocalCertData === 'function') saveLocalCertData();
+      if (typeof saveCertDataToDb === 'function') saveCertDataToDb(true);
+      if (typeof renderCertSavedTable === 'function') renderCertSavedTable();
+      if (typeof renderCertVerifyGrid === 'function') renderCertVerifyGrid();
+      if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
+      if (typeof updateNavBadges === 'function') updateNavBadges();
+      if (!opts?.silent) {
+        showToast(`${changed}건의 포장 완료 품목이 '일정완료'로 자동 반영되었습니다.`);
+      }
+    }
+    return changed;
   }
 
   function getMondayOfWeek(dateStr) {
@@ -19058,7 +19755,7 @@
       hasPlan,
       earliestPlanDate,
       defaultMonday,
-      effectiveStartDate: hasPlan ? earliestPlanDate : defaultMonday
+      effectiveStartDate: defaultMonday
     };
   }
 
@@ -19305,6 +20002,95 @@
   let _inspV2SaveQueued = false;
   let _inspV2SaveQueuedSilent = true;
 
+  function pullCalendarGoalToActualDate(itemState, dateStr, actualVal, targetQty, activeTargetProc) {
+    if (!itemState || !dateStr || actualVal <= 0) return false;
+    if (!itemState.dailyGoals) itemState.dailyGoals = {};
+    const dGoals = itemState.dailyGoals;
+    const dPlans = itemState.dailyPlans || {};
+    const curGoalOnDay = parseSafeInt(dGoals[dateStr]);
+    if (curGoalOnDay >= actualVal) return false;
+
+    let needed = actualVal - curGoalOnDay;
+    let moved = false;
+    // 초과 작업 시 일정의 가장 마지막 날(최신 날짜) 예정 수량부터 차감
+    const otherEntries = Object.entries(dGoals)
+      .filter(([d, g]) => d !== dateStr && parseSafeInt(g) > 0)
+      .sort((a, b) => b[0].localeCompare(a[0]));
+
+    otherEntries.forEach(([otherDate, otherGoalRaw]) => {
+      if (needed <= 0) return;
+      const otherGoal = parseSafeInt(otherGoalRaw);
+      const otherActual = Math.max(
+        parseSafeInt(dPlans[otherDate]?.[activeTargetProc]),
+        parseSafeInt(dPlans[otherDate]?.assembly)
+      );
+      const movable = Math.max(0, otherGoal - otherActual);
+      if (movable <= 0) return;
+      const take = Math.min(needed, movable);
+      if (otherGoal - take > 0) dGoals[otherDate] = otherGoal - take;
+      else delete dGoals[otherDate];
+      dGoals[dateStr] = parseSafeInt(dGoals[dateStr]) + take;
+      needed -= take;
+      moved = true;
+    });
+
+    if (needed > 0 && targetQty > 0) {
+      const totalAllocated = Object.values(dGoals).reduce((acc, v) => acc + parseSafeInt(v), 0);
+      const unalloc = Math.max(0, targetQty - totalAllocated);
+      if (unalloc > 0) {
+        const addQty = Math.min(needed, unalloc);
+        dGoals[dateStr] = parseSafeInt(dGoals[dateStr]) + addQty;
+        moved = true;
+      }
+    }
+    return moved;
+  }
+
+  function reconcileAllCalendarGoalsWithActuals(doc) {
+    if (!doc || !doc.items || typeof doc.items !== 'object') return false;
+    const certRowMap = new Map((state.certSavedRows || []).map(r => [r.id, r]));
+    let anyMoved = false;
+    Object.entries(doc.items).forEach(([rowId, itemState]) => {
+      if (!itemState || !itemState.dailyPlans) return;
+      const cRow = certRowMap.get(rowId);
+      const lineName = String(cRow?.group || '').trim();
+      const itemCfg = typeof getInspItemLinkConfig === 'function'
+        ? getInspItemLinkConfig(cRow?.code || '', lineName)
+        : { excludedProcs: {} };
+      const rawExcl = itemState.excludedProcs || {};
+      const isAssemblyExcl = rawExcl.assembly !== undefined ? !!rawExcl.assembly : !!itemCfg.excludedProcs?.assembly;
+      const isInspectExcl = rawExcl.inspect !== undefined ? !!rawExcl.inspect : !!itemCfg.excludedProcs?.inspect;
+      const isPackExcl = rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs?.pack;
+      const activeTargetProc = isInspectExcl ? 'assembly' : 'inspect';
+      const targetQty = parseSafeInt(cRow?.qty);
+      const linkedGrp = (itemCfg.groups || []).find(g => Array.isArray(g) && g.includes('assembly') && g.includes(activeTargetProc));
+      Object.keys(itemState.dailyPlans).sort().forEach(ds => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return;
+        const pObj = itemState.dailyPlans[ds];
+        if (!pObj) return;
+        const asmVal = !isAssemblyExcl ? parseSafeInt(pObj.assembly) : 0;
+        let tgtVal = parseSafeInt(pObj[activeTargetProc]);
+        if (linkedGrp && asmVal > tgtVal) {
+          linkedGrp.forEach(lp => {
+            if (lp === 'assembly' && isAssemblyExcl) return;
+            if (lp === 'inspect' && isInspectExcl) return;
+            if (lp === 'pack' && isPackExcl) return;
+            if (parseSafeInt(pObj[lp]) < asmVal) {
+              pObj[lp] = asmVal;
+              anyMoved = true;
+            }
+          });
+          tgtVal = asmVal;
+        }
+        const actualVal = tgtVal > 0 ? tgtVal : asmVal;
+        if (actualVal > 0 && pullCalendarGoalToActualDate(itemState, ds, actualVal, targetQty, activeTargetProc)) {
+          anyMoved = true;
+        }
+      });
+    });
+    return anyMoved;
+  }
+
   async function saveInspectionV2ToDb(silent = false) {
     if (isGuestReadOnly(!silent)) return;
     if (_inspV2DirectSaveInFlight) {
@@ -19320,7 +20106,21 @@
       if (state.inspV2DirtyWeeks) {
         state.inspV2DirtyWeeks.forEach(w => { if (w) weeksToSave.add(w); });
       }
+      if (state.inspV2Cache && typeof state.inspV2Cache === 'object') {
+        Object.entries(state.inspV2Cache).forEach(([wk, cachedDoc]) => {
+          if (wk && cachedDoc && reconcileAllCalendarGoalsWithActuals(cachedDoc)) {
+            weeksToSave.add(wk);
+            if (!state.inspV2DirtyWeeks) state.inspV2DirtyWeeks = new Set();
+            state.inspV2DirtyWeeks.add(wk);
+          }
+        });
+      }
       if (weeksToSave.size === 0) return;
+
+      weeksToSave.forEach(wk => {
+        const doc = (wk === weekDate && state.inspV2Data) ? state.inspV2Data : (state.inspV2Cache && state.inspV2Cache[wk]);
+        if (doc) reconcileAllCalendarGoalsWithActuals(doc);
+      });
 
       saveLocalInspectionV2();
 
@@ -20079,7 +20879,9 @@
     if (sidebarTitleEl) {
       sidebarTitleEl.textContent = viewMode === 'cert' ? '검정주차 일정' : '생산주차 일정';
     }
-    const sidebarLines = activeLine === '수신기반' ? ['수신기반', 'PBL류'] : [activeLine];
+    const sidebarLines = activeLine === '수신기반'
+      ? ['수신기반', 'PBL류']
+      : (activeLine === '유도등반' ? ['유도등반', '유도등_PBL류'] : [activeLine]);
     const weekMapping = computeInspLineWeekMapping(activeLine);
 
     const weekSet = new Set();
@@ -20364,7 +21166,7 @@
       const wd = String(r.weekDate || '').trim();
       if (!wd) return;
       const lineName = String(r.group || '').trim() || '-';
-      const navLine = lineName === 'PBL류' ? '수신기반' : lineName;
+      const navLine = lineName === 'PBL류' ? '수신기반' : (lineName === '유도등_PBL류' ? '유도등반' : lineName);
       const dispDate = getInspDisplayDateByMode(wd, navLine, viewMode) || wd;
       if (targetYear && !dispDate.startsWith(targetYear) && !wd.startsWith(targetYear)) return;
 
@@ -20492,6 +21294,8 @@
       loadLocalInspectionV2(savedLineWeek);
     }
 
+    syncAllNonQualityAutoComplete({ silent: true });
+
     const targetDate = state.inspectionTargetDate;
     if (!state.inspV2Data || !state.inspV2Data.startDate) {
       loadLocalInspectionV2(targetDate);
@@ -20519,6 +21323,9 @@
 
     const dayCount = lineCfg.dayCount || 10;
     const baseDate = lineCfg.startDate || getMondayOfWeek(targetDate);
+    if (typeof syncInspStartDateLockUI === 'function') {
+      syncInspStartDateLockUI(targetDate, activeLine, baseDate);
+    }
     const dowLabels = ['일', '월', '화', '수', '목', '금', '토'];
     const dateCols = [];
     for (let d = 0; d < dayCount; d++) {
@@ -20537,7 +21344,9 @@
     const visibleDateSet = getInspVisibleDatesSet(dateCols);
     const pulledByMap = getInspAllPulledByMap();
 
-    const visibleLines = activeLine === '수신기반' ? ['수신기반', 'PBL류'] : [activeLine];
+    const visibleLines = activeLine === '수신기반'
+      ? ['수신기반', 'PBL류']
+      : (activeLine === '유도등반' ? ['유도등반', '유도등_PBL류'] : [activeLine]);
     const weekAccess = getInspWeekAccessState(targetDate);
 
     container.classList.toggle('is-week-locked', !!weekAccess.locked);
@@ -20563,11 +21372,12 @@
       const dailyQtySums = new Array(dayCount).fill(0);
       const dailyStSeconds = new Array(dayCount).fill(0);
 
+      const lineDispTitle = lineName === '유도등_PBL류' ? 'PBL류' : lineName;
       let tbodyHtml = '';
       if (lineRows.length === 0) {
         const emptyText = allLineRows.length === 0
-          ? `해당 기준주차(${baseWeekShort ? `${baseWeekShort} · ` : ''}${baseWeekDate || '-'})에 등록된 [${lineName}] 검정 내역이 없습니다.`
-          : `선택한 상태 조건에 해당하는 [${lineName}] 품목이 없습니다.`;
+          ? `해당 기준주차(${baseWeekShort ? `${baseWeekShort} · ` : ''}${baseWeekDate || '-'})에 등록된 [${lineDispTitle}] 검정 내역이 없습니다.`
+          : `선택한 상태 조건에 해당하는 [${lineDispTitle}] 품목이 없습니다.`;
         tbodyHtml = `<tr><td colspan="${9 + dayCount}" style="text-align:center; padding: 20px; color:#94a3b8;">${emptyText}</td></tr>`;
       } else {
         const procLabelMap = { assembly: '조립', inspect: '검사', pack: '포장' };
@@ -20828,13 +21638,13 @@
 
       const lineHeaderCls = lineName === '감지기반'
         ? 'header-line-detector'
-        : (lineName === '유도등반' ? 'header-line-guide' : 'header-line-receiver');
+        : ((lineName === '유도등반' || lineName === '유도등_PBL류') ? 'header-line-guide' : 'header-line-receiver');
 
       card.innerHTML = `
         <div class="table-section-header header-process ${lineHeaderCls}" style="padding: 10px 14px;">
           <div class="section-title-wrap" style="flex-wrap: wrap;">
             <span class="section-indicator bar-process"></span>
-            <h3 class="section-title">${lineName}</h3>
+            <h3 class="section-title">${lineDispTitle}</h3>
             <span class="sidebar-count-badge">${lineRows.length < allLineRows.length ? `${lineRows.length}/${allLineRows.length}건` : `${lineRows.length}건`}</span>
             ${lineWeekPillHtml}
             ${inProgBadgeHtml}
@@ -21441,32 +22251,19 @@
     document.getElementById('inspection-date')?.addEventListener('change', (e) => {
       const activeLine = getActiveInspLine();
       const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      const prevStart = lineCfg.startDate || getMondayOfWeek(state.inspectionTargetDate) || '';
+      if (prevStart && isInspStartDateLocked(state.inspectionTargetDate, activeLine, prevStart)) {
+        e.target.value = prevStart;
+        syncInspStartDateLockUI(state.inspectionTargetDate, activeLine, prevStart);
+        showToast(`시작일(${prevStart})에 입력된 실적이 있어 일정 시작일을 변경할 수 없습니다.`);
+        return;
+      }
       lineCfg.startDate = e.target.value;
       saveLocalInspectionV2();
       markAsDirty(true);
       renderSidebarSchedulesV2();
       renderInspectionV2();
     });
-
-    const shiftInspStartDate = (delta) => {
-      const activeLine = getActiveInspLine();
-      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
-      const curStart = lineCfg.startDate
-        || document.getElementById('inspection-date')?.value
-        || getMondayOfWeek(state.inspectionTargetDate)
-        || getTodayDateString();
-      const nextDate = addDaysStr(curStart, delta);
-      lineCfg.startDate = nextDate;
-      const sInput = document.getElementById('inspection-date');
-      if (sInput) sInput.value = nextDate;
-      saveLocalInspectionV2();
-      markAsDirty(true);
-      renderSidebarSchedulesV2();
-      renderInspectionV2();
-    };
-
-    document.getElementById('btn-insp-prev-day')?.addEventListener('click', () => shiftInspStartDate(-1));
-    document.getElementById('btn-insp-next-day')?.addEventListener('click', () => shiftInspStartDate(1));
 
     document.getElementById('btn-insp-add-day')?.addEventListener('click', () => {
       const activeLine = getActiveInspLine();
@@ -21853,35 +22650,7 @@
           dGoals[nextDate] = parseSafeInt(dGoals[nextDate]) + remainder;
           moved = true;
         } else if (curGoalOnDay < inspectVal) {
-          let needed = inspectVal - curGoalOnDay;
-          // 초과 작업 시 일정의 가장 마지막 날(최신 날짜) 예정 수량부터 차감
-          const otherEntries = Object.entries(dGoals)
-            .filter(([d, g]) => d !== dateStr && parseSafeInt(g) > 0)
-            .sort((a, b) => b[0].localeCompare(a[0]));
-
-          otherEntries.forEach(([otherDate, otherGoalRaw]) => {
-            if (needed <= 0) return;
-            const otherGoal = parseSafeInt(otherGoalRaw);
-            const otherActual = parseSafeInt(dailyPlans[otherDate]?.[activeTargetProc]);
-            const movable = Math.max(0, otherGoal - otherActual);
-            if (movable <= 0) return;
-            const take = Math.min(needed, movable);
-            if (otherGoal - take > 0) dGoals[otherDate] = otherGoal - take;
-            else delete dGoals[otherDate];
-            dGoals[dateStr] = parseSafeInt(dGoals[dateStr]) + take;
-            needed -= take;
-            moved = true;
-          });
-
-          if (needed > 0) {
-            const totalAllocated = Object.values(dGoals).reduce((acc, v) => acc + parseSafeInt(v), 0);
-            const unalloc = Math.max(0, targetQty - totalAllocated);
-            if (unalloc > 0) {
-              const addQty = Math.min(needed, unalloc);
-              dGoals[dateStr] = parseSafeInt(dGoals[dateStr]) + addQty;
-              moved = true;
-            }
-          }
+          moved = pullCalendarGoalToActualDate(itemState, dateStr, inspectVal, targetQty, activeTargetProc);
         }
 
         if (moved) {
@@ -21990,6 +22759,12 @@
       }
 
       saveLocalInspectionV2();
+      const curStartForLock = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, getActiveInspLine())?.startDate
+        || document.getElementById('inspection-date')?.value
+        || '';
+      if (curStartForLock && dateStr === curStartForLock && typeof syncInspStartDateLockUI === 'function') {
+        syncInspStartDateLockUI(state.inspectionTargetDate, getActiveInspLine(), curStartForLock);
+      }
       if (typeof syncDailyV2ActualsForDate === 'function') {
         syncDailyV2ActualsForDate(dateStr);
         clearedOtherDates.forEach(d => syncDailyV2ActualsForDate(d));
@@ -28226,15 +29001,17 @@
         return `<span class="att-legend-pill is-clickable ${isActive ? 'is-active-filter' : ''}" data-cal-status="${sd.key}" title="클릭 시 [${sd.label}] 상태만 강조">${`<span class="cal-status-dot ${sd.cls}"></span>`}${sd.label}</span>`;
       }).join('');
       const lineDefs = [
-        { key: '감지기반', cls: 'line-sensor' },
-        { key: '유도등반', cls: 'line-guide' },
-        { key: '수신기반', cls: 'line-receiver' }
+        { key: 'ALL', label: '전체', cls: 'line-all' },
+        { key: '감지기반', label: '감지기반', cls: 'line-sensor' },
+        { key: '유도등반', label: '유도등반', cls: 'line-guide' },
+        { key: '수신기반', label: '수신기반', cls: 'line-receiver' }
       ];
       const linePills = lineDefs.map(ld => {
-        const isDimmed = lineFilter !== 'ALL' && lineFilter !== ld.key;
-        return `<span class="att-legend-pill cal-line-chip ${ld.cls} ${isDimmed ? 'is-dimmed' : ''}">${ld.key}</span>`;
+        const isSelected = lineFilter === ld.key;
+        const isDimmed = lineFilter !== 'ALL' && !isSelected && ld.key !== 'ALL';
+        return `<button type="button" class="att-legend-pill cal-line-chip cal-line-opt-btn ${ld.cls} ${isSelected ? 'is-active-filter' : ''} ${isDimmed ? 'is-dimmed' : ''}" data-cal-line="${ld.key}" aria-pressed="${isSelected ? 'true' : 'false'}" title="클릭 시 [${ld.label}] 일정만 표시">${ld.label}</button>`;
       }).join('');
-      legendEl.innerHTML = `${linePills}<span style="color:#cbd5e1; margin:0 2px;">|</span>${statusPills}`;
+      legendEl.innerHTML = `<span class="cal-line-opt-group" role="radiogroup" aria-label="작업반 선택">${linePills}</span><span style="color:#cbd5e1; margin:0 2px;">|</span>${statusPills}`;
     }
 
     const dateMap = collectScheduleCalendarData();
@@ -28412,7 +29189,17 @@
                 ? `선행 실적(검사+포장) : ${it.actualQty.toLocaleString()}`
                 : `목표 : ${it.planQty.toLocaleString()} / 실적(검사+포장) : ${it.actualQty.toLocaleString()} (${pct}%)`
             );
-            const tooltip = tooltipLines.join('\n').replace(/"/g, '&quot;');
+            const baseTooltip = tooltipLines.join('\n').replace(/"/g, '&quot;');
+            const workNow = typeof getSharedWorkTimerForDate === 'function'
+              ? getSharedWorkTimerForDate(it.certRowId, ds)
+              : { running: false, label: '' };
+            const tooltip = workNow.running
+              ? `${baseTooltip}&#10;▶ 작업 진행중 : ${escapeHtmlPlan(workNow.label)}`
+              : baseTooltip;
+            const workingPillHtml = workNow.running
+              ? `<span class="cal-working-pill" title="작업 진행중: ${escapeHtmlPlan(workNow.label)}"><span class="cal-working-dot"></span>작업중</span>`
+              : '';
+            const workingCls = workNow.running ? 'is-working-now' : '';
             const qtyText = it.planQty > 0
               ? (it.actualQty > 0 ? it.actualQty.toLocaleString() : it.planQty.toLocaleString())
               : it.actualQty.toLocaleString();
@@ -28424,11 +29211,12 @@
             const showSiteSub = lineFilter === '수신기반' && Boolean(String(it.site || '').trim());
             if (showSiteSub) {
               return `
-                <div class="cal-sched-chip ${lineCls} has-site-sub ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" data-line="${safeLineAttr}" data-site="${safeSiteAttr}" data-tooltip="${tooltip}">
+                <div class="cal-sched-chip ${lineCls} has-site-sub ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''} ${workingCls}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" data-line="${safeLineAttr}" data-site="${safeSiteAttr}" data-base-tooltip="${baseTooltip}" data-tooltip="${tooltip}">
                   <div class="cal-sched-chip-body">
                     <div class="cal-sched-chip-top">
                       ${lotBadgeHtml}
                       <span class="cal-sched-chip-name">${it.name}</span>
+                      ${workingPillHtml}
                       <span class="cal-sched-chip-qty">${qtyText}</span>
                       <span class="cal-status-dot ${stMeta.dotCls}" title="${stMeta.label}"></span>
                     </div>
@@ -28438,9 +29226,10 @@
               `;
             }
             return `
-              <div class="cal-sched-chip ${lineCls} ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" data-line="${safeLineAttr}" data-site="${safeSiteAttr}" data-tooltip="${tooltip}">
+              <div class="cal-sched-chip ${lineCls} ${isDimmed ? 'is-dimmed' : ''} ${it.isEarlyActual ? 'is-early-actual' : ''} ${workingCls}" draggable="${it.planQty > 0 ? 'true' : 'false'}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${ds}" data-week-date="${it.weekDate}" data-line="${safeLineAttr}" data-site="${safeSiteAttr}" data-base-tooltip="${baseTooltip}" data-tooltip="${tooltip}">
                 ${lotBadgeHtml}
                 <span class="cal-sched-chip-name">${it.name}</span>
+                ${workingPillHtml}
                 <span class="cal-sched-chip-qty">${qtyText}</span>
                 <span class="cal-status-dot ${stMeta.dotCls}" title="${stMeta.label}"></span>
               </div>
@@ -28517,13 +29306,27 @@
               : '';
             const serialStr = (it.from || it.to) ? `${it.from || '-'} - ${it.to || '-'}` : '-';
             const passStr = it.passNo || '-';
+            const workNow = typeof getSharedWorkTimerForDate === 'function'
+              ? getSharedWorkTimerForDate(it.certRowId, selDate)
+              : { running: false, label: '' };
+            const workingDetailBadgeHtml = workNow.running
+              ? `<div class="cal-detail-working-badge"><span class="cal-working-dot"></span>작업 진행중 · ${escapeHtmlPlan(workNow.label)}</div>`
+              : '';
+            const timerSt = typeof getSharedWorkTimerStatus === 'function'
+              ? getSharedWorkTimerStatus(it.certRowId)
+              : { running: false, active: false, title: '조립/검사 시간 측정 위젯 열기' };
+            const timerBtnCls = timerSt.running ? 'is-running' : (timerSt.active ? 'is-active' : '');
+            const timerBtnIcon = timerSt.running
+              ? `<svg class="wt-btn-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>`
+              : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
             return `
-              <div class="cal-detail-item ${lineCls}">
+              <div class="cal-detail-item ${lineCls} ${workNow.running ? 'is-working-now' : ''}" data-cert-id="${escapeHtmlPlan(it.certRowId)}" data-date="${escapeHtmlPlan(selDate)}">
                 <div class="cal-detail-item-main">
                   <div class="cal-detail-item-name">
                     <span class="cal-detail-item-name-text" title="${it.name}">${it.name}</span>
                     <span class="cal-detail-item-status"><span class="cal-status-dot ${stMeta.dotCls}"></span> ${stMeta.label}</span>
                   </div>
+                  ${workingDetailBadgeHtml}
                   ${siteHtml}
                   <div class="cal-detail-item-sub">${it.lineName} · 로트 ${it.lotNo || '-'} (${it.lotQty.toLocaleString()} · 로트잔여 ${it.lotRemainQty.toLocaleString()})</div>
                   <div class="cal-detail-item-sub">제조번호 ${escapeHtmlPlan(serialStr)} · 합격표시번호 ${escapeHtmlPlan(passStr)}</div>
@@ -28531,6 +29334,10 @@
                 </div>
                 <div class="cal-detail-item-actions">
                   <button type="button" class="cal-detail-jump-btn" data-report-cert-id="${it.certRowId}"${rptStyle} title="${isPrinted ? '공정검사보고서 출력 완료 (클릭 시 다시 다운로드)' : '공정검사보고서 출력 (.xlsx 다운로드)'}">${isPrinted ? '완료' : '출력'}</button>
+                  <button type="button" class="insp-timer-btn cal-detail-timer-btn ${timerBtnCls}" data-timer-cert-id="${escapeHtmlPlan(it.certRowId)}" title="${escapeHtmlPlan(timerSt.title)}">
+                    ${timerBtnIcon}
+                    <span>측정</span>
+                  </button>
                 </div>
               </div>
             `;
@@ -30191,6 +30998,16 @@
         renderAttendanceModule();
         return;
       }
+      const lineBtn = e.target.closest('[data-cal-line]');
+      if (lineBtn) {
+        const nextLine = lineBtn.dataset.calLine;
+        if (!nextLine || state.calSchedLineFilter === nextLine) return;
+        state.calSchedLineFilter = nextLine;
+        state.calSchedExpandedWeekIdx = null;
+        scheduleUserPrefsSave();
+        renderAttendanceModule();
+        return;
+      }
       const pill = e.target.closest('[data-cal-status]');
       if (!pill) return;
       const st = pill.dataset.calStatus;
@@ -30316,6 +31133,14 @@
         const certRowId = reportBtn.dataset.reportCertId;
         if (certRowId && typeof exportProcessInspectionReport === 'function') {
           exportProcessInspectionReport(certRowId);
+        }
+        return;
+      }
+      const timerBtn = e.target.closest('.insp-timer-btn[data-timer-cert-id]');
+      if (timerBtn) {
+        const certRowId = timerBtn.dataset.timerCertId;
+        if (certRowId && typeof openWorkTimerForCertRow === 'function') {
+          openWorkTimerForCertRow(certRowId);
         }
         return;
       }
@@ -45479,6 +46304,110 @@
     return { running, active, title };
   }
 
+  function formatWorkProcLabel(assemblyRunning, inspectRunning) {
+    if (assemblyRunning && inspectRunning) return '조립·검사';
+    if (assemblyRunning) return '조립';
+    if (inspectRunning) return '검사';
+    return '';
+  }
+
+  function getSharedWorkTimerForDate(certRowId, dateStr) {
+    const todayStr = typeof getTodayDateString === 'function' ? getTodayDateString() : '';
+    if (!certRowId || !dateStr || !todayStr || dateStr !== todayStr) {
+      return { running: false, label: '' };
+    }
+    const entries = [];
+    const local = getWorkTimerByCertRowId(certRowId);
+    if (local && (!local.workDate || local.workDate === dateStr)) {
+      const aRun = !!local.assembly?.running;
+      const iRun = !!local.inspect?.running;
+      if (aRun || iRun) {
+        const procTxt = formatWorkProcLabel(aRun, iRun);
+        entries.push(procTxt ? `내 PC(${procTxt})` : '내 PC');
+      }
+    }
+    const myUid = typeof getPrefUserKey === 'function' ? getPrefUserKey() : '__anon__';
+    Object.entries(remoteWorkTimersByUser || {}).forEach(([uid, uInfo]) => {
+      if (uid === myUid || !uInfo || !uInfo.items) return;
+      const itemInfo = uInfo.items[certRowId];
+      if (!itemInfo || !itemInfo.running) return;
+      if (itemInfo.workDate && itemInfo.workDate !== dateStr) return;
+      const uName = uInfo.userName || uid;
+      const procTxt = formatWorkProcLabel(!!itemInfo.assemblyRunning, !!itemInfo.inspectRunning);
+      entries.push(procTxt ? `${uName}(${procTxt})` : uName);
+    });
+    return {
+      running: entries.length > 0,
+      label: entries.join(', ')
+    };
+  }
+
+  function refreshCalSchedWorkingIndicatorsInDom() {
+    const calBody = document.getElementById('att-cal-body');
+    if (calBody && calBody.classList.contains('is-schedule-mode')) {
+      calBody.querySelectorAll('.cal-sched-chip[data-cert-id][data-date]').forEach(chip => {
+        const certId = chip.dataset.certId;
+        const ds = chip.dataset.date;
+        if (!certId || !ds) return;
+        const workNow = getSharedWorkTimerForDate(certId, ds);
+        chip.classList.toggle('is-working-now', workNow.running);
+
+        const baseTooltip = chip.dataset.baseTooltip || '';
+        if (baseTooltip) {
+          chip.dataset.tooltip = workNow.running
+            ? `${baseTooltip}\n▶ 작업 진행중 : ${workNow.label}`
+            : baseTooltip;
+        }
+
+        const existingPill = chip.querySelector('.cal-working-pill');
+        if (workNow.running) {
+          if (existingPill) {
+            existingPill.title = `작업 진행중: ${workNow.label}`;
+          } else {
+            const qtyEl = chip.querySelector('.cal-sched-chip-qty');
+            const pillEl = document.createElement('span');
+            pillEl.className = 'cal-working-pill';
+            pillEl.title = `작업 진행중: ${workNow.label}`;
+            pillEl.innerHTML = '<span class="cal-working-dot"></span>작업중';
+            if (qtyEl && qtyEl.parentNode) {
+              qtyEl.parentNode.insertBefore(pillEl, qtyEl);
+            }
+          }
+        } else if (existingPill) {
+          existingPill.remove();
+        }
+      });
+    }
+
+    const detailEl = document.getElementById('cal-sched-day-detail');
+    if (detailEl && detailEl.style.display !== 'none') {
+      detailEl.querySelectorAll('.cal-detail-item[data-cert-id][data-date]').forEach(card => {
+        const certId = card.dataset.certId;
+        const ds = card.dataset.date;
+        if (!certId || !ds) return;
+        const workNow = getSharedWorkTimerForDate(certId, ds);
+        card.classList.toggle('is-working-now', workNow.running);
+        const existingBadge = card.querySelector('.cal-detail-working-badge');
+        if (workNow.running) {
+          const text = `작업 진행중 · ${workNow.label}`;
+          if (existingBadge) {
+            existingBadge.innerHTML = `<span class="cal-working-dot"></span>${escapeHtmlPlan(text)}`;
+          } else {
+            const nameEl = card.querySelector('.cal-detail-item-name');
+            if (nameEl) {
+              const badgeEl = document.createElement('div');
+              badgeEl.className = 'cal-detail-working-badge';
+              badgeEl.innerHTML = `<span class="cal-working-dot"></span>${escapeHtmlPlan(text)}`;
+              nameEl.insertAdjacentElement('afterend', badgeEl);
+            }
+          }
+        } else if (existingBadge) {
+          existingBadge.remove();
+        }
+      });
+    }
+  }
+
   function refreshInspTimerButtonsInDom() {
     document.querySelectorAll('.insp-timer-btn[data-timer-cert-id]').forEach(btn => {
       const certId = btn.dataset.timerCertId;
@@ -45512,7 +46441,8 @@
           itemsMap[t.certRowId] = {
             running: !!(t.assembly?.running || t.inspect?.running),
             assemblyRunning: !!t.assembly?.running,
-            inspectRunning: !!t.inspect?.running
+            inspectRunning: !!t.inspect?.running,
+            workDate: t.workDate || (typeof getTodayDateString === 'function' ? getTodayDateString() : '')
           };
         });
         const userName = (state.currentUser && (state.currentUser.name || state.currentUser.loginId)) || uid;
@@ -45542,6 +46472,7 @@
         const data = doc.exists ? doc.data() : null;
         remoteWorkTimersByUser = (data && data.byUser) ? data.byUser : {};
         refreshInspTimerButtonsInDom();
+        refreshCalSchedWorkingIndicatorsInDom();
       }, (err) => {
         console.warn('작업시간 측정 실시간 구독 오류:', err);
       });
@@ -45549,11 +46480,138 @@
     syncMyWorkTimerPresenceToDb();
   }
 
+  // =========================================================================
+  // 21-B. 웹 배포 버전 감지 & 현재 접속자 새로고침 안내 배너
+  // =========================================================================
+  let _appVersionUnsub = null;
+  let _appVersionPollTimer = null;
+  let _appVersionLastCheckTs = 0;
+  let _dismissedUpdateVersion = '';
+
+  function getLoadedClientAppVersion() {
+    try {
+      const sc = document.querySelector('script[src*="app.js?v="]');
+      const src = sc ? (sc.getAttribute('src') || '') : '';
+      const m = src.match(/[?&]v=([0-9.]+)/);
+      if (m && m[1]) return m[1];
+    } catch (e) { /* ignore */ }
+    return '0';
+  }
+
+  function compareAppVersionStrings(a, b) {
+    const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
+    const pb = String(b || '0').split('.').map(n => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const va = pa[i] || 0;
+      const vb = pb[i] || 0;
+      if (va > vb) return 1;
+      if (va < vb) return -1;
+    }
+    return 0;
+  }
+
+  function showAppUpdateBanner(latestVer) {
+    if (!latestVer || _dismissedUpdateVersion === latestVer) return;
+    let banner = document.getElementById('app-update-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'app-update-banner';
+      banner.className = 'app-update-banner';
+      banner.innerHTML = `
+        <div class="app-update-banner-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        </div>
+        <div class="app-update-banner-text">
+          <strong>새 업데이트가 배포되었습니다</strong>
+          <span class="app-update-banner-sub"></span>
+        </div>
+        <div class="app-update-banner-actions">
+          <button type="button" class="app-update-btn-reload" id="btn-app-update-reload">지금 새로고침</button>
+          <button type="button" class="app-update-btn-later" id="btn-app-update-later" title="나중에 하기">×</button>
+        </div>
+      `;
+      document.body.appendChild(banner);
+
+      document.getElementById('btn-app-update-reload')?.addEventListener('click', () => {
+        if (state && state.isDirty) {
+          if (!confirm('저장하지 않은 변경사항이 있습니다. 그래도 새로고침하시겠습니까?')) return;
+        }
+        window.location.reload();
+      });
+      document.getElementById('btn-app-update-later')?.addEventListener('click', () => {
+        _dismissedUpdateVersion = banner.dataset.latestVer || '';
+        banner.classList.remove('is-visible');
+      });
+    }
+    banner.dataset.latestVer = latestVer;
+    const subEl = banner.querySelector('.app-update-banner-sub');
+    if (subEl) {
+      subEl.textContent = `최신 버전(v${latestVer}) 적용을 위해 새로고침해 주세요.`;
+    }
+    requestAnimationFrame(() => banner.classList.add('is-visible'));
+  }
+
+  async function checkServerIndexHtmlForUpdate() {
+    const proto = window.location.protocol;
+    if (proto !== 'http:' && proto !== 'https:') return;
+    const now = Date.now();
+    if (now - _appVersionLastCheckTs < 30000) return;
+    _appVersionLastCheckTs = now;
+    const loadedVer = getLoadedClientAppVersion();
+    if (!loadedVer || loadedVer === '0') return;
+    try {
+      const res = await fetch(`index.html?_=${now}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const htmlText = await res.text();
+      const m = htmlText.match(/app\.js\?v=([0-9.]+)/);
+      const remoteVer = m && m[1] ? m[1] : '';
+      if (remoteVer && compareAppVersionStrings(remoteVer, loadedVer) > 0) {
+        showAppUpdateBanner(remoteVer);
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function startAppVersionUpdateWatcher() {
+    const loadedVer = getLoadedClientAppVersion();
+    if (loadedVer && loadedVer !== '0' && isFirestoreActive && db) {
+      if (_appVersionUnsub) {
+        try { _appVersionUnsub(); } catch (e) { /* ignore */ }
+        _appVersionUnsub = null;
+      }
+      try {
+        const ref = db.collection('pms_metadata').doc('app_version');
+        _appVersionUnsub = ref.onSnapshot((doc) => {
+          const data = doc.exists ? (doc.data() || {}) : null;
+          const remoteVer = data && data.version ? String(data.version).trim() : '';
+          if (!remoteVer || compareAppVersionStrings(loadedVer, remoteVer) > 0) {
+            ref.set({ version: loadedVer, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+          } else if (compareAppVersionStrings(remoteVer, loadedVer) > 0) {
+            showAppUpdateBanner(remoteVer);
+          }
+        }, () => { /* ignore */ });
+      } catch (e) { /* ignore */ }
+    }
+
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      if (_appVersionPollTimer) clearInterval(_appVersionPollTimer);
+      _appVersionPollTimer = setInterval(checkServerIndexHtmlForUpdate, 3 * 60 * 1000);
+      if (!window._appVersionVisBound) {
+        window._appVersionVisBound = true;
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkServerIndexHtmlForUpdate();
+        });
+      }
+    }
+  }
+
   function saveWorkTimersLocal() {
     try {
       localStorage.setItem(getWorkTimerStorageKey(), JSON.stringify(workTimersState));
     } catch (e) { /* ignore */ }
     syncMyWorkTimerPresenceToDb();
+    refreshInspTimerButtonsInDom();
+    refreshCalSchedWorkingIndicatorsInDom();
   }
 
   function flushTimerHoursToDailyV2(timer, targetDateStr) {
@@ -45699,6 +46757,7 @@
     syncMyWorkTimerPresenceToDb();
     renderWorkTimerDock();
     refreshInspTimerButtonsInDom();
+    refreshCalSchedWorkingIndicatorsInDom();
     if (state.currentTab === 'tab-inspection' && typeof renderInspectionV2 === 'function') {
       renderInspectionV2();
     }
