@@ -1288,10 +1288,10 @@
                 <span class="sidebar-count-badge" id="insp-schedule-count">0개</span>
               </div>
               <div class="sidebar-filter-row">
-                <select id="filter-insp-year" class="sidebar-filter-select" title="연도 선택">
+                <select id="filter-insp-year" class="form-select-sm sidebar-filter-select" title="연도 선택">
                   <option value="ALL">전체 연도</option>
                 </select>
-                <select id="filter-insp-month" class="sidebar-filter-select" title="월 선택">
+                <select id="filter-insp-month" class="form-select-sm sidebar-filter-select" title="월 선택">
                   <option value="ALL">전체</option>
                   <option value="1">1월</option>
                   <option value="2">2월</option>
@@ -1347,9 +1347,18 @@
                   </div>
                 </div>
 
-                <div class="toolbar-group" style="gap: 6px;">
+                <div class="toolbar-group" style="gap: 6px; position: relative;">
                   <button type="button" class="btn btn-sm btn-outline" id="btn-insp-add-day" title="일정 1일 추가">+1일</button>
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-insp-add-specific-day" title="시작일 이후 특정 날짜 열 추가">+ 특정일</button>
                   <button type="button" class="btn btn-sm btn-outline" id="btn-insp-sub-day" title="추가된 일정 1일 삭제" style="display:none;">-1일</button>
+                  <div id="insp-specific-day-popover" class="insp-specific-day-popover" style="display:none;">
+                    <div class="insp-specific-day-title">추가할 날짜 선택</div>
+                    <input type="date" id="insp-specific-day-input" class="form-input form-input-sm">
+                    <div class="insp-specific-day-actions">
+                      <button type="button" class="btn btn-sm btn-outline" id="btn-insp-specific-day-cancel">취소</button>
+                      <button type="button" class="btn btn-sm btn-primary" id="btn-insp-specific-day-confirm">추가</button>
+                    </div>
+                  </div>
                   <button type="button" class="btn btn-sm btn-save-success" id="btn-insp-save" title="현재 주차 일정을 DB에 저장">
                     <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
                     저장
@@ -1979,6 +1988,7 @@
                     </select>
                     <button type="button" class="btn btn-xs btn-outline" id="btn-cert-filter-reset" title="모든 필터 초기화">초기화</button>
                     <input type="text" id="cert-filter-search" class="form-input form-input-sm" placeholder="통합검색" style="width: 250px;" title="품목코드, 품명, 규격, 형식번호, 현장명, 로트번호, 합격표시번호 검색">
+                    <button type="button" id="cert-focus-ids-chip" class="btn btn-xs btn-outline" style="display: none; border-color: #60a5fa; color: #2563eb; font-weight: 600;" title="클릭하면 전체 목록으로 돌아갑니다">선택 건만 보기 ✕</button>
                   </div>
                 </div>
                 <div class="section-actions-wrap" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -2006,6 +2016,9 @@
                     <button type="button" class="btn btn-sm btn-outline" id="btn-cert-export-csv" title="현재 화면에 표시된 검정 등록 내역을 서식 있는 엑셀(.xlsx)로 내려받습니다">
                       <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                       내려받기
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline" id="btn-cert-sticker-print" title="선택한 검정 등록 내역의 제조명판 또는 QR BOX 스티커 출력">
+                      스티커 출력
                     </button>
                   </div>
 
@@ -2099,10 +2112,36 @@
           </div>
         </div>
 
-        <!-- [서브메뉴 2] 등록내역확인 (품목·프리셋 기반 주차별 검정등록 그리드) -->
+        <!-- [서브메뉴 2] 등록내역확인 (좌측 독립 사이드바 카드 + 우측 검정등록 그리드 카드) -->
         <div id="cert-sub-verify" class="cert-sub-pane" style="display: none;">
-          <div class="table-section-card cv-grid-card">
-            <div class="table-section-header header-cert-saved" style="flex-wrap: wrap; gap: 8px;">
+          <div class="cv-outer-split">
+            <aside class="cv-sidebar" id="cv-sidebar">
+              <div class="cv-sidebar-head">
+                <div class="cv-sidebar-head-top">
+                  <span class="cv-sidebar-title">품목 · 로트 폴더</span>
+                  <div class="cv-sb-head-btns">
+                    <button type="button" class="btn btn-xs btn-outline" id="cv-sb-clear-sel" style="display:none;" title="체크한 폴더 선택 해제">선택해제</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="cv-sb-expand-all" title="모든 품목 폴더 펼치기">펼침</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="cv-sb-collapse-all" title="모든 품목 폴더 접기">접기</button>
+                  </div>
+                </div>
+                <div class="cv-sidebar-search-wrap">
+                  <input type="text" id="cv-sidebar-search" class="form-input form-input-sm" placeholder="품목 / 로트 검색" autocomplete="off">
+                </div>
+                <div class="cv-sidebar-summary">
+                  <span class="cv-sb-ok-txt">정상 <strong id="cv-sb-ok-cnt">0</strong></span>
+                  <span class="cv-sb-warn-txt">이상 <strong id="cv-sb-warn-cnt">0</strong></span>
+                  <button type="button" class="cv-sb-anom-folder-btn" id="cv-sb-anom-folders-btn" title="이상이 있는 품목 폴더만 보기">이상폴더만</button>
+                </div>
+              </div>
+              <div class="cv-sidebar-list" id="cv-sidebar-list"></div>
+              <button type="button" class="cv-sidebar-footer" id="cv-sidebar-footer-btn" title="클릭 시 이상/누락 건만 보기 토글">
+                <span>이상 / 누락 목록</span>
+                <strong id="cv-sb-footer-cnt">0</strong>
+              </button>
+            </aside>
+            <div class="table-section-card cv-grid-card">
+            <div class="table-section-header header-cert-saved" style="flex-wrap: wrap; gap: 8px; justify-content: space-between;">
               <div class="section-title-wrap" style="flex-wrap: wrap; gap: 6px;">
                 <span class="section-indicator bar-done"></span>
                 <h3 class="section-title">등록내역확인</h3>
@@ -2121,23 +2160,52 @@
                     <option value="일정완료">일정완료</option>
                     <option value="부적합">부적합</option>
                   </select>
-                  <select id="cv-sort-order" class="form-select form-select-sm" title="주차 정렬 순서">
-                    <option value="desc">최신 주차순</option>
-                    <option value="asc">1주차부터</option>
-                  </select>
-                  <button type="button" class="btn btn-sm btn-outline cv-toggle-btn" id="cv-btn-anomaly-only" title="합격번호·제조번호 누락 및 일정경과 건만 보기">⚠ 이상만</button>
+                  <div class="cv-item-add-wrap">
+                    <svg class="cv-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.5" y2="16.5"></line></svg>
+                    <input type="text" id="cv-item-add-input" class="form-input form-input-sm cv-item-add-input" placeholder="통합검색" autocomplete="off">
+                    <div id="cv-item-suggest" class="cv-item-suggest" style="display: none;"></div>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-outline" id="cv-btn-clear-items">초기화</button>
                 </div>
-                <div class="cv-item-add-wrap">
-                  <input type="text" id="cv-item-add-input" class="cv-item-add-input" placeholder="품목 검색/추가 (예: 경종, 발신기, 시각경보기)" autocomplete="off">
-                  <div id="cv-item-suggest" class="cv-item-suggest" style="display: none;"></div>
-                </div>
-                <button type="button" class="btn btn-sm btn-primary" id="cv-btn-add-item">추가</button>
-                <button type="button" class="btn btn-sm btn-outline" id="cv-btn-clear-items">초기화</button>
               </div>
 
-              <div class="section-actions-wrap" style="flex-wrap: wrap; gap: 6px;">
-                <button type="button" class="btn btn-sm btn-outline" id="cv-btn-edit-one">수정</button>
-                <div class="section-summary-pills">
+              <div class="section-actions-wrap cv-right-actions" style="flex-wrap: nowrap; gap: 6px; align-items: center;">
+                <button type="button" class="btn btn-sm btn-outline cv-toggle-btn is-active" id="cv-btn-anomaly-only" title="이상 상태가 있는 건만 보기" style="white-space: nowrap; flex-shrink: 0;">⚠ 이상만</button>
+                <div class="plan-seg-group cv-view-seg" id="cv-view-mode-group">
+                  <button type="button" class="plan-seg-btn active" data-cv-view="item" title="품목별 로트 1번부터 순서대로 확인">로트순</button>
+                  <button type="button" class="plan-seg-btn" data-cv-view="week" title="생산주차별로 묶어서 확인">주차별</button>
+                </div>
+                <select id="cv-sort-order" class="form-select form-select-sm" title="정렬 순서">
+                  <option value="asc">로트 1번부터 / 오름차순</option>
+                  <option value="desc">최신순 / 내림차순</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-outline" id="cv-btn-toggle-extra-cols" title="요청부서·감지·제어·가스 열 보기/숨김" style="white-space: nowrap; flex-shrink: 0;">상세열 보기</button>
+                <button type="button" class="btn btn-sm btn-outline" id="cv-btn-kfi-rematch" title="합격표시번호 누락 건을 KFI 데이터에서 다시 매칭" style="white-space: nowrap; flex-shrink: 0;">KFI 재매칭</button>
+                <button type="button" class="btn btn-sm btn-outline" id="cv-btn-go-cert-status" title="검정신청현황 화면으로 이동하여 수정·신청취소 진행" style="white-space: nowrap; flex-shrink: 0;">검정신청현황에서 수정</button>
+              </div>
+            </div>
+
+            <!-- 프리셋 & 선택 품목 바 -->
+            <div class="cv-subbar">
+              <div class="cv-subbar-row">
+                <span class="cv-bar-label">프리셋</span>
+                <select id="cv-preset-select" class="form-select form-select-sm" title="저장된 프리셋 선택" style="min-width: 170px;">
+                  <option value="">프리셋 선택 (전체)</option>
+                </select>
+                <button type="button" class="btn btn-xs btn-outline" id="cv-btn-open-preset-modal" title="프리셋 사전 생성·수정·삭제">프리셋 설정</button>
+                <span class="cv-bar-divider">|</span>
+                <span class="cv-bar-label">선택 품목</span>
+                <div id="cv-selected-items" class="cv-selected-items"></div>
+              </div>
+              <div class="cv-subbar-row cv-anomaly-filter-bar" id="cv-anomaly-filter-bar">
+                <span class="cv-bar-label">이상진단</span>
+                <button type="button" class="cv-anom-chip is-active" data-cv-anom="ALL"><span class="cv-anom-dot is-all"></span>전체 <strong id="cv-anom-cnt-all">0</strong></button>
+                <button type="button" class="cv-anom-chip is-overdue" data-cv-anom="OVERDUE"><span class="cv-anom-dot is-overdue"></span>주차경과 <strong id="cv-anom-cnt-overdue">0</strong></button>
+                <button type="button" class="cv-anom-chip is-nopass" data-cv-anom="NO_PASS"><span class="cv-anom-dot is-nopass"></span>합격번호누락 <strong id="cv-anom-cnt-nopass">0</strong></button>
+                <button type="button" class="cv-anom-chip is-lot" data-cv-anom="LOT"><span class="cv-anom-dot is-lot"></span>로트이상 <strong id="cv-anom-cnt-lot">0</strong></button>
+                <button type="button" class="cv-anom-chip is-serial" data-cv-anom="SERIAL"><span class="cv-anom-dot is-serial"></span>제조번호이상 <strong id="cv-anom-cnt-serial">0</strong></button>
+                <button type="button" class="cv-anom-chip is-failed" data-cv-anom="FAILED"><span class="cv-anom-dot is-failed"></span>부적합 <strong id="cv-anom-cnt-failed">0</strong></button>
+                <div class="section-summary-pills cv-anom-right-pills">
                   <span class="summary-pill">선택 품목: <strong id="cv-pill-items">0개</strong></span>
                   <span class="summary-pill">조회 건수: <strong id="cv-pill-count">0건</strong></span>
                   <span class="summary-pill cv-pill-warn">이상: <strong id="cv-pill-anomaly">0건</strong></span>
@@ -2146,88 +2214,94 @@
               </div>
             </div>
 
-            <!-- 프리셋 & 선택 품목 바 -->
-            <div class="cv-subbar">
-              <div class="cv-subbar-row">
-                <span class="cv-bar-label">프리셋</span>
-                <div id="cv-preset-list" class="cv-preset-list"></div>
-                <button type="button" class="btn btn-xs btn-outline" id="cv-btn-save-preset" title="현재 선택된 품목들을 프리셋으로 저장">+ 프리셋 저장</button>
-                <span class="cv-bar-divider">|</span>
-                <span class="cv-bar-label">선택 품목</span>
-                <div id="cv-selected-items" class="cv-selected-items"></div>
-              </div>
-            </div>
-
-            <!-- 일괄 수정 액션바 (체크 시 표시) -->
-            <div class="cv-bulk-bar" id="cv-bulk-bar" style="display: none;">
-              <div class="cv-bulk-left">
-                <span class="cv-bulk-count"><strong id="cv-bulk-count">0</strong>건 선택됨</span>
-                <span class="cv-bulk-hint">변경할 항목만 지정 후 적용하세요</span>
-              </div>
-              <div class="cv-bulk-controls">
-                <select id="cv-bulk-status" class="form-select form-select-sm" title="상태 일괄 변경">
-                  <option value="">상태 변경 안함</option>
-                  <option value="등록완료">등록완료</option>
-                  <option value="검정신청">검정신청</option>
-                  <option value="일정완료">일정완료</option>
-                  <option value="부적합">부적합</option>
-                </select>
-                <select id="cv-bulk-type" class="form-select form-select-sm" title="구분 일괄 변경">
-                  <option value="">구분 변경 안함</option>
-                  <option value="품질">품질</option>
-                  <option value="생산">생산</option>
-                  <option value="내작">내작</option>
-                  <option value="외작">외작</option>
-                </select>
-                <label class="cv-bulk-date-lbl">수검일 <input type="date" id="cv-bulk-inspect-date" class="form-input form-input-sm"></label>
-                <label class="cv-bulk-date-lbl">생산주차 <input type="date" id="cv-bulk-week-date" class="form-input form-input-sm"></label>
-                <button type="button" class="btn btn-sm btn-primary" id="cv-btn-bulk-apply">일괄 적용 · 저장</button>
-                <button type="button" class="btn btn-sm btn-outline" id="cv-btn-bulk-clear">선택 해제</button>
-              </div>
-            </div>
-
-            <!-- 검정 등록 내역과 동일한 그리드 테이블 (주차별 그룹 표시) -->
-            <div class="table-container cert-table-scroll-container cv-table-scroll">
+            <!-- 검정 등록 내역과 동일한 그리드 테이블 (품목별/주차별 그룹 표시) -->
+            <div class="table-container cert-table-scroll-container cv-table-scroll cv-hide-extra" id="cv-table-scroll-wrap">
               <table class="grid-table certification-table" id="cv-matrix-table">
-                <thead>
-                  <tr class="header-row-primary">
-                    <th class="col-cert-check" style="width: 40px; text-align: center;"><input type="checkbox" id="cv-check-all" title="전체 선택"></th>
-                    <th class="col-cert-no" style="width: 45px; text-align: center;">No</th>
-                    <th class="col-cert-status" style="width: 95px; text-align: center;">상태</th>
-                    <th class="col-cert-code" style="width: 120px;">품목코드</th>
-                    <th class="col-cert-name" style="width: 210px;">품명</th>
-                    <th class="col-cert-spec" style="width: 190px;">규격</th>
-                    <th class="col-cert-format" style="width: 100px;">형식번호</th>
-                    <th class="col-cert-type" style="width: 70px; text-align: center;">구분</th>
-                    <th class="col-cert-date" style="width: 115px; text-align: center;">작성일자</th>
-                    <th class="col-cert-date" style="width: 115px; text-align: center;">수검일자</th>
-                    <th class="col-cert-date" style="width: 115px; text-align: center;">생산주차</th>
-                    <th class="col-cert-qty" style="width: 85px; text-align: right;">신청수량</th>
-                    <th class="col-cert-lot" style="width: 100px; text-align: center;">로트번호</th>
-                    <th class="col-cert-from" style="width: 90px; text-align: right;">제조번호<br>FROM</th>
-                    <th class="col-cert-to" style="width: 90px; text-align: right;">제조번호<br>TO</th>
-                    <th class="col-cert-passno" style="width: 150px;">합격표시번호</th>
-                    <th class="col-cert-site" style="width: 160px;">현장명 (비고)</th>
-                    <th class="col-cert-color" style="width: 100px; text-align: center;">외함색상</th>
-                    <th class="col-cert-dept" style="width: 100px; text-align: center;">요청부서</th>
-                    <th class="col-cert-sensor" style="width: 60px; text-align: center;">감지</th>
-                    <th class="col-cert-ctrl" style="width: 60px; text-align: center;">제어</th>
-                    <th class="col-cert-gas" style="width: 60px; text-align: center;">가스</th>
-                  </tr>
-                </thead>
-                <tbody id="cv-matrix-tbody"></tbody>
-                <tfoot>
-                  <tr class="summary-row">
-                    <td colspan="11" class="summary-label" style="text-align: right; padding-right: 12px;">조회 합계:</td>
-                    <td class="num-cell font-bold text-primary" id="cv-sum-qty" style="text-align: right; padding-right: 8px;">0</td>
-                    <td colspan="10" class="summary-empty"></td>
-                  </tr>
-                </tfoot>
-              </table>
+                  <thead>
+                    <tr class="header-row-primary">
+                      <th class="col-cert-check" style="width: 40px; text-align: center;"><input type="checkbox" id="cv-check-all" title="전체 선택"></th>
+                      <th class="col-cert-no" style="width: 45px; text-align: center;">No</th>
+                      <th class="col-cert-status" style="width: 95px; text-align: center;">상태</th>
+                      <th class="col-cv-anomaly" style="width: 190px; min-width: 190px; text-align: center;">이상 진단</th>
+                      <th class="col-cert-code" style="width: 120px;">품목코드</th>
+                      <th class="col-cert-name" style="width: 210px;">품명</th>
+                      <th class="col-cert-spec" style="width: 190px;">규격</th>
+                      <th class="col-cert-format" style="width: 100px;">형식번호</th>
+                      <th class="col-cert-type" style="width: 70px; text-align: center;">구분</th>
+                      <th class="col-cert-date" style="width: 115px; text-align: center;">작성일자</th>
+                      <th class="col-cert-date" style="width: 115px; text-align: center;">수검일자</th>
+                      <th class="col-cert-date" style="width: 115px; text-align: center;">생산주차</th>
+                      <th class="col-cert-qty" style="width: 85px; text-align: right;">신청수량</th>
+                      <th class="col-cert-lot" style="width: 100px; text-align: center;">로트번호</th>
+                      <th class="col-cert-from" style="width: 90px; text-align: right;">제조번호<br>FROM</th>
+                      <th class="col-cert-to" style="width: 90px; text-align: right;">제조번호<br>TO</th>
+                      <th class="col-cert-passno" style="width: 150px;">합격표시번호</th>
+                      <th class="col-cert-site" style="width: 160px;">현장명 (비고)</th>
+                      <th class="col-cert-color" style="width: 100px; text-align: center;">외함색상</th>
+                      <th class="col-cert-dept col-cv-extra" style="width: 100px; text-align: center;">요청부서</th>
+                      <th class="col-cert-sensor col-cv-extra" style="width: 60px; text-align: center;">감지</th>
+                      <th class="col-cert-ctrl col-cv-extra" style="width: 60px; text-align: center;">제어</th>
+                      <th class="col-cert-gas col-cv-extra" style="width: 60px; text-align: center;">가스</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cv-matrix-tbody"></tbody>
+                  <tfoot>
+                    <tr class="summary-row">
+                      <td colspan="12" class="summary-label" style="text-align: right; padding-right: 12px;">조회 합계:</td>
+                      <td class="num-cell font-bold text-primary" id="cv-sum-qty" style="text-align: right; padding-right: 8px;">0</td>
+                      <td colspan="6" class="summary-empty"></td>
+                      <td colspan="4" class="summary-empty col-cv-extra"></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             </div>
           </div>
         </div>
       </section>
+
+      <!-- 등록내역확인 프리셋 설정 모달 -->
+      <div id="cv-preset-modal" class="modal-overlay" style="display: none; z-index: 1200;">
+        <div class="modal-content cv-preset-modal-box">
+          <div class="modal-header">
+            <h3 class="modal-title">프리셋 설정</h3>
+            <button type="button" class="btn-close-modal" id="cv-pm-close" aria-label="닫기">&times;</button>
+          </div>
+          <div class="modal-body cv-pm-body">
+            <!-- 저장된 프리셋 목록 -->
+            <div class="cv-pm-saved-bar">
+              <span class="cv-bar-label">저장된 프리셋</span>
+              <div id="cv-pm-saved-list" class="cv-pm-saved-list"></div>
+              <button type="button" class="btn btn-xs btn-primary" id="cv-pm-new-btn">+ 새 프리셋</button>
+            </div>
+            <!-- 2분할 카드: 좌측(프리셋 이름 + 품목 검색) / 우측(담긴 품목) -->
+            <div class="cv-pm-card cv-pm-split">
+              <div class="cv-pm-col-left">
+                <div class="cv-pm-field">
+                  <label class="cv-pm-label" for="cv-pm-name">프리셋 이름</label>
+                  <input type="text" id="cv-pm-name" class="form-input cv-pm-tall-input" placeholder="예: 경종/발신기 세트" autocomplete="off">
+                </div>
+                <div class="cv-pm-field cv-pm-search-field">
+                  <label class="cv-pm-label" for="cv-pm-search">품목 검색 및 추가</label>
+                  <input type="text" id="cv-pm-search" class="form-input cv-pm-tall-input" placeholder="품목명 또는 품목코드 검색..." autocomplete="off">
+                  <div id="cv-pm-search-results" class="cv-pm-search-results"></div>
+                </div>
+              </div>
+              <div class="cv-pm-col-right">
+                <div class="cv-pm-card-head">
+                  <label class="cv-pm-label">담긴 품목 (<span id="cv-pm-card-cnt">0</span>개)</label>
+                  <button type="button" class="btn btn-xs btn-outline" id="cv-pm-clear-card">비우기</button>
+                </div>
+                <div id="cv-pm-card-items" class="cv-pm-card-items"></div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn btn-sm btn-outline" id="cv-pm-cancel">닫기</button>
+            <button type="button" class="btn btn-sm btn-primary" id="cv-pm-save">프리셋 저장</button>
+          </div>
+        </div>
+      </div>
 
       <!-- ============================================ -->
       <!-- 탭 2-2: [검정정산] (수수료 명세서 / 명세서 집계표 / 사용 정산서 / 월별 요약) -->
@@ -5401,6 +5475,292 @@
       </div>
     </div>
 
+    <!-- 스티커 출력 모달 (제조명판 / QR BOX) -->
+    <div id="cert-sticker-modal" class="modal-overlay" style="display: none; z-index: 9999;">
+      <div class="cs-modal-box">
+        <div class="cs-modal-head">
+          <div>
+            <h3 class="cs-modal-title">스티커 출력</h3>
+            <p class="cs-modal-sub" id="cs-target-summary">-</p>
+          </div>
+          <button type="button" class="btn-close-modal" id="cs-btn-close-x" title="닫기">×</button>
+        </div>
+
+        <div class="cs-top-strip">
+          <div class="plan-seg-group cs-mode-seg" id="cs-mode-seg">
+            <button type="button" class="plan-seg-btn active" data-cs-mode="nameplate">제조명판</button>
+            <button type="button" class="plan-seg-btn" data-cs-mode="qrbox">QR BOX</button>
+          </div>
+          <div class="cs-preset-bar">
+            <select id="cs-preset-select" class="form-select form-select-sm" title="저장된 스티커 양식 선택"></select>
+            <button type="button" class="btn btn-xs btn-outline" id="cs-btn-new-preset">+ 새 양식</button>
+            <button type="button" class="btn btn-xs btn-outline" id="cs-btn-dup-preset">복제</button>
+            <button type="button" class="btn btn-xs btn-primary" id="cs-btn-save-preset">양식 저장</button>
+            <button type="button" class="btn btn-xs btn-outline text-danger" id="cs-btn-del-preset">삭제</button>
+          </div>
+        </div>
+
+        <!-- 다중 선택 시 출력 예약 대기열 바 -->
+        <div class="cs-queue-bar" id="cs-queue-bar" style="display: none;">
+          <span class="cs-queue-label" id="cs-queue-label">출력 예약 (0건)</span>
+          <div class="cs-queue-list" id="cs-queue-list"></div>
+        </div>
+
+        <div class="cs-modal-body">
+          <!-- 좌측: 데이터 및 위치 설정 -->
+          <div class="cs-col-left">
+            <div class="cs-section">
+              <div class="cs-section-title">라벨 규격 · 모양</div>
+              <div class="cs-selected-item-box" id="cs-selected-item-box">
+                <div class="cs-sel-cell"><span class="cs-sel-lbl">품목</span><strong class="cs-sel-val" id="cs-sel-name">-</strong></div>
+                <div class="cs-sel-cell"><span class="cs-sel-lbl">품목코드</span><strong class="cs-sel-val" id="cs-sel-code">-</strong></div>
+                <div class="cs-sel-cell"><span class="cs-sel-lbl">로트번호</span><strong class="cs-sel-val" id="cs-sel-lot">-</strong></div>
+              </div>
+              <div class="cs-grid-2">
+                <label class="cs-field cs-span-2">
+                  <span>양식 이름</span>
+                  <input type="text" id="cs-preset-name" class="form-input form-input-sm" placeholder="예: 발신기 6단자 (35×20mm)">
+                </label>
+                <div class="cs-grid-2" style="gap: 6px;">
+                  <label class="cs-field">
+                    <span>모양</span>
+                    <select id="cs-shape" class="form-select form-select-sm">
+                      <option value="rect">사각형</option>
+                      <option value="roundrect">둥근 사각형</option>
+                      <option value="circle">원형 / 타원</option>
+                    </select>
+                  </label>
+                  <label class="cs-field">
+                    <span>번호 순서</span>
+                    <select id="cs-serial-order" class="form-select form-select-sm">
+                      <option value="asc">올림차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="cs-grid-2" style="gap: 6px;">
+                  <label class="cs-field">
+                    <span>가로 (mm)</span>
+                    <input type="number" id="cs-width-mm" class="form-input form-input-sm" step="0.5" min="5" max="200">
+                  </label>
+                  <label class="cs-field">
+                    <span>세로 (mm)</span>
+                    <input type="number" id="cs-height-mm" class="form-input form-input-sm" step="0.5" min="5" max="200">
+                  </label>
+                </div>
+                <label class="cs-field">
+                  <span>용지 열 수</span>
+                  <select id="cs-cols" class="form-select form-select-sm">
+                    <option value="1">1열 (단열)</option>
+                    <option value="2">2열 (좌·우 2개씩)</option>
+                  </select>
+                </label>
+                <label class="cs-field" id="cs-col-gap-wrap">
+                  <span>열 간격 (mm)</span>
+                  <input type="number" id="cs-col-gap-mm" class="form-input form-input-sm" step="0.5" min="0" max="50" value="2">
+                </label>
+              </div>
+              <label class="cs-check-inline" style="margin-top: 6px;">
+                <input type="checkbox" id="cs-print-border">
+                <span>인쇄 시 외곽선 함께 인쇄 (빈칸 명판 덧인쇄 시 해제 권장)</span>
+              </label>
+            </div>
+
+            <!-- 제조명판 전용 입력 -->
+            <div class="cs-section" id="cs-sec-nameplate">
+              <div class="cs-section-title">제조명판 출력 데이터</div>
+              <div class="cs-grid-3">
+                <label class="cs-field">
+                  <span>제조년월</span>
+                  <input type="text" id="cs-np-ym" class="form-input form-input-sm" placeholder="2026.12">
+                </label>
+                <label class="cs-field">
+                  <span>제조번호 시작</span>
+                  <input type="number" id="cs-np-from" class="form-input form-input-sm" min="0">
+                </label>
+                <label class="cs-field">
+                  <span>제조번호 끝</span>
+                  <input type="number" id="cs-np-to" class="form-input form-input-sm" min="0">
+                </label>
+              </div>
+              <div class="cs-grid-3" style="margin-top: 6px; align-items: end;">
+                <label class="cs-field">
+                  <span>번호 자릿수</span>
+                  <select id="cs-np-pad" class="form-select form-select-sm">
+                    <option value="0">그대로 (예: 851)</option>
+                    <option value="4">4자리 0채움 (0851)</option>
+                    <option value="5">5자리 0채움 (00851)</option>
+                    <option value="6">6자리 0채움 (000851)</option>
+                  </select>
+                </label>
+                <div class="cs-field">
+                  <span>출력 구분</span>
+                  <div class="cs-range-btns">
+                    <button type="button" class="btn btn-xs btn-primary cs-range-btn is-active" id="cs-np-mode-all">전체</button>
+                    <button type="button" class="btn btn-xs btn-outline cs-range-btn" id="cs-np-mode-sample">샘플</button>
+                  </div>
+                </div>
+                <label class="cs-field">
+                  <span>출력 매수</span>
+                  <div class="cs-range-cnt-wrap">
+                    <input type="number" id="cs-np-sample-cnt" class="form-input form-input-sm" min="1" value="2" title="출력할 매수">
+                    <span class="cs-range-unit">매</span>
+                  </div>
+                </label>
+              </div>
+
+              <div class="cs-detail-toggle-wrap">
+                <button type="button" class="btn btn-xs btn-outline cs-detail-toggle-btn" id="cs-np-pos-toggle">자세히 보기 (위치·QR 포맷 조정) ▾</button>
+              </div>
+              <div class="cs-pos-detail" id="cs-np-pos-detail" style="display: none;">
+                <div class="cs-section-title" style="margin-top: 8px;">항목별 위치 조정 (mm · pt)</div>
+                <div class="cs-pos-table">
+                  <div class="cs-pos-row cs-pos-head">
+                    <span>항목</span><span>표시</span><span>X (mm)</span><span>Y (mm)</span><span>크기</span>
+                  </div>
+                  <div class="cs-pos-row">
+                    <span>제조년월</span>
+                    <input type="checkbox" id="cs-np-ym-on" checked>
+                    <input type="number" id="cs-np-ym-x" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-np-ym-y" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-np-ym-fs" class="form-input form-input-sm" step="0.5" min="3" max="36" title="글자 크기(pt)">
+                  </div>
+                  <div class="cs-pos-row">
+                    <span>제조번호</span>
+                    <input type="checkbox" id="cs-np-sn-on" checked>
+                    <input type="number" id="cs-np-sn-x" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-np-sn-y" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-np-sn-fs" class="form-input form-input-sm" step="0.5" min="3" max="36" title="글자 크기(pt)">
+                  </div>
+                  <div class="cs-pos-row">
+                    <span>QR코드</span>
+                    <input type="checkbox" id="cs-np-qr-on">
+                    <input type="number" id="cs-np-qr-x" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-np-qr-y" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-np-qr-sz" class="form-input form-input-sm" step="0.5" min="3" max="60" title="QR 크기(mm)">
+                  </div>
+                </div>
+                <label class="cs-field" style="margin-top: 6px;">
+                  <span>명판 QR 내용 포맷 (비우면 품목코드/로트/제조번호/제조년월)</span>
+                  <input type="text" id="cs-np-qr-tpl" class="form-input form-input-sm" placeholder="{code}/{lot}/{serial}/{ym}">
+                </label>
+              </div>
+            </div>
+
+            <!-- QR BOX 전용 입력 -->
+            <div class="cs-section" id="cs-sec-qrbox" style="display: none;">
+              <div class="cs-section-title">QR BOX 출력 데이터</div>
+              <div class="cs-grid-2">
+                <label class="cs-field">
+                  <span>품명</span>
+                  <input type="text" id="cs-qb-name" class="form-input form-input-sm">
+                </label>
+                <label class="cs-field">
+                  <span>품목코드</span>
+                  <input type="text" id="cs-qb-code" class="form-input form-input-sm">
+                </label>
+                <label class="cs-field">
+                  <span>로트번호</span>
+                  <input type="text" id="cs-qb-lot" class="form-input form-input-sm">
+                </label>
+                <div class="cs-grid-2" style="gap: 6px;">
+                  <label class="cs-field">
+                    <span>수량</span>
+                    <input type="text" id="cs-qb-qty" class="form-input form-input-sm">
+                  </label>
+                  <label class="cs-field">
+                    <span>제조년월</span>
+                    <input type="text" id="cs-qb-ym" class="form-input form-input-sm">
+                  </label>
+                </div>
+                <label class="cs-field cs-span-2">
+                  <span>QR 내용 (품목코드 / 로트번호 / 수량 / 제조년월)</span>
+                  <input type="text" id="cs-qb-qr-val" class="form-input form-input-sm">
+                </label>
+                <label class="cs-field">
+                  <span>출력 매수</span>
+                  <input type="number" id="cs-qb-copies" class="form-input form-input-sm" min="1" max="500" value="1">
+                </label>
+              </div>
+
+              <div class="cs-detail-toggle-wrap">
+                <button type="button" class="btn btn-xs btn-outline cs-detail-toggle-btn" id="cs-qb-pos-toggle">자세히 보기 (위치 조정) ▾</button>
+              </div>
+              <div class="cs-pos-detail" id="cs-qb-pos-detail" style="display: none;">
+                <div class="cs-section-title" style="margin-top: 8px;">항목별 위치 조정 (mm · pt)</div>
+                <div class="cs-pos-table">
+                  <div class="cs-pos-row cs-pos-head">
+                    <span>항목</span><span>표시</span><span>X (mm)</span><span>Y (mm)</span><span>크기</span>
+                  </div>
+                  <div class="cs-pos-row">
+                    <span>QR코드</span>
+                    <input type="checkbox" id="cs-qb-qr-on" checked>
+                    <input type="number" id="cs-qb-qr-x" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-qr-y" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-qr-sz" class="form-input form-input-sm" step="0.5" min="5" max="120" title="QR 크기(mm)">
+                  </div>
+                  <div class="cs-pos-row">
+                    <span>품명</span>
+                    <input type="checkbox" id="cs-qb-name-on" checked>
+                    <input type="number" id="cs-qb-name-x" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-name-y" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-name-fs" class="form-input form-input-sm" step="0.5" min="4" max="36">
+                  </div>
+                  <div class="cs-pos-row">
+                    <span>품목코드</span>
+                    <input type="checkbox" id="cs-qb-code-on" checked>
+                    <input type="number" id="cs-qb-code-x" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-code-y" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-code-fs" class="form-input form-input-sm" step="0.5" min="4" max="36">
+                  </div>
+                  <div class="cs-pos-row">
+                    <span>로트번호</span>
+                    <input type="checkbox" id="cs-qb-lot-on" checked>
+                    <input type="number" id="cs-qb-lot-x" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-lot-y" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-lot-fs" class="form-input form-input-sm" step="0.5" min="4" max="36">
+                  </div>
+                  <div class="cs-pos-row">
+                    <span>수량</span>
+                    <input type="checkbox" id="cs-qb-qty-on" checked>
+                    <input type="number" id="cs-qb-qty-x" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-qty-y" class="form-input form-input-sm" step="0.5">
+                    <input type="number" id="cs-qb-qty-fs" class="form-input form-input-sm" step="0.5" min="4" max="36">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 우측: 실제 비율 미리보기 -->
+          <div class="cs-col-right">
+            <div class="cs-preview-head">
+              <span>실제 비율 미리보기</span>
+              <span id="cs-preview-meta" class="cs-preview-meta">-</span>
+            </div>
+            <div class="cs-preview-stage" id="cs-preview-stage">
+              <div class="cs-preview-row" id="cs-preview-row">
+                <div class="cs-preview-label" id="cs-preview-label"></div>
+                <div class="cs-preview-label cs-preview-label-r" id="cs-preview-label-r" style="display: none;"></div>
+              </div>
+            </div>
+            <div class="cs-preview-note" id="cs-preview-note">
+              항목을 <b>드래그</b>하거나 클릭 후 <b>방향키(↑↓←→: 0.5mm, Shift+방향키: 0.1mm)</b>로 이동할 수 있습니다. (점선 테두리는 기본 미인쇄)
+            </div>
+          </div>
+        </div>
+
+        <div class="cs-modal-foot">
+          <button type="button" class="btn btn-sm btn-outline" id="cs-btn-export-csv" title="BarTender 연동용 CSV 파일 내려받기">BarTender CSV</button>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-sm btn-outline" id="cs-btn-close">닫기</button>
+            <button type="button" class="btn btn-sm btn-outline" id="cs-btn-print-all" style="display: none; border-color: #2563eb; color: #2563eb; font-weight: 600;" title="예약된 모든 항목을 각 품목의 저장된 양식으로 한 번에 출력합니다">예약 전체 일괄 출력</button>
+            <button type="button" class="btn btn-sm btn-primary" id="cs-btn-print">라벨 출력</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 검정 등록 내역 수정 모달 (등록완료 건 전용) -->
     <div id="modal-cert-saved-edit" class="modal-overlay" style="display: none; z-index: 9999;">
       <div class="cert-modal-box" style="max-width: 560px; width: 94%; background: var(--bg-card); border-radius: 14px; overflow: hidden;">
@@ -6222,16 +6582,16 @@
   <!-- XLSX Engine (오프라인 엑셀 파서 & 생성기) -->
   <script src="xlsx-engine.js?v=2.1"></script>
   <!-- ExcelJS (전자서명 이미지 포함 .xlsx 생성기) -->
-  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
   <!-- PptxGenJS (경영보고자료 대시보드 .pptx 생성기) -->
-  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" defer></script>
   <!-- pdf-lib & pdf.js (PDF 양식 미리보기 · 위치 지정 · 바로 인쇄) -->
-  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <!-- Chart.js (인터랙티브 대시보드 차트) -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
   <!-- QRCode Generator (제품식별표 물류 입고 QR 생성기) -->
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
   <!-- 검정현황 & 신규 품목정보 마스터 기본 데이터셋 -->
   <script src="cert-data.js?v=4.3"></script>
   <!-- 문서관리(가칭) 합격표시관리대장 테스트 데이터 -->

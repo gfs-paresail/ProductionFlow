@@ -43,6 +43,8 @@
 
   // UI 상태
   const LS_SUBTAB_KEY = 'pms_ls_active_subtab_v1';
+  const LS_OVERRIDES_KEY = 'pms_lot_shipment_overrides_v2';
+  const _dirtySubtabs = new Set(['compare', 'edit', 'folders']);
   let activeSubtab = (() => {
     try {
       const s = localStorage.getItem(LS_SUBTAB_KEY);
@@ -395,8 +397,10 @@
     };
   }
 
-  function saveToLocalCache() {
+  function saveToLocalCache(overridesOnly = false) {
     try {
+      localStorage.setItem(LS_OVERRIDES_KEY, JSON.stringify(lotOverrides || {}));
+      if (overridesOnly) return;
       localStorage.setItem(LS_LOCAL_KEY, JSON.stringify({
         v: 2,
         ship: shipRows.map(packShipRow),
@@ -412,11 +416,17 @@
   function loadFromLocalCache() {
     try {
       const raw = localStorage.getItem(LS_LOCAL_KEY) || localStorage.getItem('pms_lot_shipment_ledger_v1');
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.ship)) shipRows = parsed.ship.map(unpackShipRow).filter(r => isProductCodeP(r.code));
-      if (parsed && Array.isArray(parsed.prod)) prodRows = parsed.prod.map(unpackProdRow).filter(r => isProductCodeP(r.code));
-      if (parsed && parsed.overrides && typeof parsed.overrides === 'object') lotOverrides = parsed.overrides;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.ship)) shipRows = parsed.ship.map(unpackShipRow).filter(r => isProductCodeP(r.code));
+        if (parsed && Array.isArray(parsed.prod)) prodRows = parsed.prod.map(unpackProdRow).filter(r => isProductCodeP(r.code));
+        if (parsed && parsed.overrides && typeof parsed.overrides === 'object') lotOverrides = parsed.overrides;
+      }
+      const rawOv = localStorage.getItem(LS_OVERRIDES_KEY);
+      if (rawOv) {
+        const parsedOv = JSON.parse(rawOv);
+        if (parsedOv && typeof parsedOv === 'object') lotOverrides = parsedOv;
+      }
     } catch (e) {
       console.warn('[LotShipment] 로컬 캐시 로드 실패:', e);
     }
@@ -1779,11 +1789,21 @@
   function refreshAllViews() {
     recomputeAllData();
     updateSummaryBar();
-    populateCompareYearSelect();
-    renderCompareTab();
-    populateEditLotDropdown();
-    renderEditTab();
-    renderFoldersTab();
+    _dirtySubtabs.add('compare');
+    _dirtySubtabs.add('edit');
+    _dirtySubtabs.add('folders');
+    if (activeSubtab === 'compare') {
+      populateCompareYearSelect();
+      renderCompareTab();
+      _dirtySubtabs.delete('compare');
+    } else if (activeSubtab === 'edit') {
+      populateEditLotDropdown();
+      renderEditTab();
+      _dirtySubtabs.delete('edit');
+    } else {
+      renderFoldersTab();
+      _dirtySubtabs.delete('folders');
+    }
   }
 
   function switchSubtab(subtab, skipHistory = false) {
@@ -1808,9 +1828,24 @@
       const el = document.getElementById(id);
       if (el) el.style.display = isCompare ? (id === 'ls-compare-year-wrap' ? 'inline-flex' : '') : 'none';
     });
-    if (subtab === 'compare') renderCompareTab();
-    else if (subtab === 'edit') renderEditTab();
-    else renderFoldersTab();
+    if (subtab === 'compare') {
+      if (_dirtySubtabs.has('compare')) {
+        populateCompareYearSelect();
+        renderCompareTab();
+        _dirtySubtabs.delete('compare');
+      } else {
+        renderCompareTab();
+      }
+    } else if (subtab === 'edit') {
+      if (_dirtySubtabs.has('edit')) {
+        populateEditLotDropdown();
+      }
+      renderEditTab();
+      _dirtySubtabs.delete('edit');
+    } else {
+      renderFoldersTab();
+      _dirtySubtabs.delete('folders');
+    }
   }
 
   function jumpToEdit(code, lot) {
@@ -2260,7 +2295,11 @@
 
       pop.addEventListener('click', (e) => e.stopPropagation());
       pop.querySelector('#ls-cf-close-btn')?.addEventListener('click', closeLsFilterPopover);
-      pop.querySelector('#ls-cf-search-input')?.addEventListener('input', renderLsFilterPopoverList);
+      let lsCfSearchTimer = null;
+      pop.querySelector('#ls-cf-search-input')?.addEventListener('input', () => {
+        clearTimeout(lsCfSearchTimer);
+        lsCfSearchTimer = setTimeout(renderLsFilterPopoverList, 160);
+      });
 
       pop.querySelector('#ls-cf-list-wrap')?.addEventListener('change', (e) => {
         if (!lsFilterPopoverCtx) return;

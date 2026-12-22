@@ -1544,6 +1544,9 @@
   }
 
   function getCertSavedDisplayRows() {
+    if (state.certFilterIds instanceof Set && state.certFilterIds.size > 0) {
+      return (state.certSavedRows || []).filter(r => r && state.certFilterIds.has(r.id));
+    }
     const base = getCertSavedBaseFilteredRows();
     const nameMap = getCertMasterNameMap();
     const getter = (row, colKey) => getCertSavedRowColVal(row, colKey, nameMap);
@@ -3487,6 +3490,7 @@
       norm.changeLogs = norm.changeLogs.slice(0, 50);
     }
     state.stConfig = norm;
+    state._stConfigGen = (state._stConfigGen || 0) + 1;
 
     let localSaved = false;
     try {
@@ -4708,7 +4712,8 @@
   }
 
   function renderProductionTable() {
-    if (typeof updateNavTabBadges === 'function') updateNavTabBadges();
+    if (typeof scheduleNavTabBadgesUpdate === 'function') scheduleNavTabBadgesUpdate();
+    else if (typeof updateNavTabBadges === 'function') updateNavTabBadges();
     if (typeof renderProdMissingDropdown === 'function') renderProdMissingDropdown();
     if (typeof renderProductionV2 === 'function') {
       renderProductionV2();
@@ -5473,6 +5478,9 @@
 
     async function activateTab(tabId, options = {}) {
       if (!tabId) return false;
+      if (typeof window._flushInspPostUpdate === 'function') {
+        window._flushInspPostUpdate();
+      }
 
       // 미저장 데이터 확인: 다른 탭으로 이동 시 실제 변경된 탭만 자동 저장
       const isPlanDirty = state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-plan');
@@ -5580,34 +5588,52 @@
         } else if (tabId === 'tab-receiver-plan') {
           renderReceiverPlanModule();
         } else if (tabId === 'tab-production') {
-          await loadProductionDataFromDb(state.productionDate);
-          await loadDailyV2FromDb(state.productionDate);
+          if (typeof loadLocalDailyV2 === 'function') loadLocalDailyV2(state.productionDate);
           if (typeof syncDailyV2WithPlan === 'function') {
             syncDailyV2WithPlan(state.productionDate, { silent: true });
           }
           renderProductionTable();
+          const targetProdDate = state.productionDate;
+          Promise.all([
+            loadProductionDataFromDb(targetProdDate),
+            loadDailyV2FromDb(targetProdDate)
+          ]).then(() => {
+            if (state.currentTab === 'tab-production' && state.productionDate === targetProdDate) {
+              if (typeof syncDailyV2WithPlan === 'function') syncDailyV2WithPlan(targetProdDate, { silent: true });
+              renderProductionTable();
+            }
+          }).catch(() => {});
         } else if (tabId === 'tab-inspection') {
           const activeLine = typeof getActiveInspLine === 'function' ? getActiveInspLine() : '감지기반';
           const savedLineWeek = (state.inspLineTargetDates && state.inspLineTargetDates[activeLine]) || '';
+          let targetInspWk = '';
           if (state._skipAutoTodayInspWeek) {
             state._skipAutoTodayInspWeek = false;
+            targetInspWk = state.inspectionTargetDate || '';
           } else if (savedLineWeek) {
             state.inspectionTargetDate = savedLineWeek;
-            if (typeof loadInspectionV2FromDb === 'function') {
-              await loadInspectionV2FromDb(savedLineWeek);
-            }
+            targetInspWk = savedLineWeek;
           } else if (typeof getTodayCertWeekDate === 'function') {
             const todayWeek = getTodayCertWeekDate();
             if (todayWeek) {
               state.inspectionTargetDate = todayWeek;
               if (typeof setInspLineTargetDate === 'function') setInspLineTargetDate(activeLine, todayWeek);
-              if (typeof loadInspectionV2FromDb === 'function') {
-                await loadInspectionV2FromDb(todayWeek);
-              }
+              targetInspWk = todayWeek;
             }
+          }
+          if (targetInspWk && typeof loadLocalInspectionV2 === 'function') {
+            loadLocalInspectionV2(targetInspWk);
           }
           renderSidebarSchedules();
           renderInspectionTable();
+          if (targetInspWk && typeof loadInspectionV2FromDb === 'function') {
+            loadInspectionV2FromDb(targetInspWk).then(() => {
+              if (state.currentTab === 'tab-inspection' && state.inspectionTargetDate === targetInspWk) {
+                renderSidebarSchedules();
+                renderInspectionTable();
+              }
+            }).catch(() => {});
+          }
         } else if (tabId === 'tab-certification') {
           if ((state.certMode || 'auto') === 'auto' && !(state.certDraftRows || []).some(r => r.sourceWeekId || (r.name && r.name.trim()))) {
             populateCertPlanWeekSelect();
@@ -6934,27 +6960,46 @@
     updateCertBadgeCounts();
   }
 
-  function saveLocalCertData() {
+  function saveLocalCertData(opts = null) {
+    const onlySet = (opts && Array.isArray(opts.only)) ? new Set(opts.only) : null;
+    const shouldSave = (k) => !onlySet || onlySet.has(k);
     try {
-      localStorage.setItem(STORAGE_KEYS.CERT_MASTER_ITEMS, JSON.stringify(state.certMasterItems));
-      localStorage.setItem(STORAGE_KEYS.KFI_DATA_MAP, JSON.stringify(state.kfiDataMap));
-      localStorage.setItem(STORAGE_KEYS.KFI_RECORDS, JSON.stringify(state.kfiRecords || []));
-      localStorage.setItem(STORAGE_KEYS.DEPARTMENTS, JSON.stringify(state.departments));
-      localStorage.setItem(STORAGE_KEYS.CERT_SAVED_ROWS, JSON.stringify(state.certSavedRows));
-      localStorage.setItem(STORAGE_KEYS.CERT_DRAFT_ROWS, JSON.stringify(state.certDraftRows));
-      localStorage.setItem(STORAGE_KEYS.CERT_FILTER_TYPE, state.certFilterType || 'writeDate');
-      localStorage.setItem(STORAGE_KEYS.CERT_FILTER_DATE, state.certFilterDate || '');
-      localStorage.setItem(STORAGE_KEYS.CERT_FILTER_LINE, state.certFilterLine || 'ALL');
-      localStorage.setItem(STORAGE_KEYS.QUALITY_ROWS, JSON.stringify(state.qualityRows || []));
-      localStorage.setItem(STORAGE_KEYS.QUALITY_FILTER_DATE, state.qualityFilterDate || '');
+      if (shouldSave('master')) {
+        localStorage.setItem(STORAGE_KEYS.CERT_MASTER_ITEMS, JSON.stringify(state.certMasterItems));
+        state._certMasterGen = (state._certMasterGen || 0) + 1;
+      }
+      if (shouldSave('kfi')) {
+        localStorage.setItem(STORAGE_KEYS.KFI_DATA_MAP, JSON.stringify(state.kfiDataMap));
+        localStorage.setItem(STORAGE_KEYS.KFI_RECORDS, JSON.stringify(state.kfiRecords || []));
+      }
+      if (shouldSave('departments')) {
+        localStorage.setItem(STORAGE_KEYS.DEPARTMENTS, JSON.stringify(state.departments));
+      }
+      if (shouldSave('saved')) {
+        localStorage.setItem(STORAGE_KEYS.CERT_SAVED_ROWS, JSON.stringify(state.certSavedRows));
+        state._inspV2EditGen = (state._inspV2EditGen || 0) + 1;
+      }
+      if (shouldSave('draft')) {
+        localStorage.setItem(STORAGE_KEYS.CERT_DRAFT_ROWS, JSON.stringify(state.certDraftRows));
+      }
+      if (shouldSave('filters')) {
+        localStorage.setItem(STORAGE_KEYS.CERT_FILTER_TYPE, state.certFilterType || 'writeDate');
+        localStorage.setItem(STORAGE_KEYS.CERT_FILTER_DATE, state.certFilterDate || '');
+        localStorage.setItem(STORAGE_KEYS.CERT_FILTER_LINE, state.certFilterLine || 'ALL');
+        localStorage.setItem(STORAGE_KEYS.QUALITY_FILTER_DATE, state.qualityFilterDate || '');
+      }
+      if (shouldSave('quality')) {
+        localStorage.setItem(STORAGE_KEYS.QUALITY_ROWS, JSON.stringify(state.qualityRows || []));
+      }
     } catch (e) {
       console.error('검정현황 로컬 저장 실패:', e);
     }
-    updateCertBadgeCounts();
+    if (typeof scheduleNavTabBadgesUpdate === 'function') scheduleNavTabBadgesUpdate();
+    else updateCertBadgeCounts();
   }
 
   function saveLocalQualityRows() {
-    saveLocalCertData();
+    saveLocalCertData({ only: ['quality'] });
   }
 
   function syncCertSnapshotTracking(kind, rows, deletedIds) {
@@ -7132,13 +7177,15 @@
     // 4) 품질검사: 일정계획 실적이 완료된(실적완료) 품목 건수
     const qualRows = state.qualityRows || [];
     const qualCompletedMap = typeof aggregateCompletedByCertRow === 'function' ? aggregateCompletedByCertRow() : {};
+    const certSavedById = new Map();
+    (state.certSavedRows || []).forEach(r => { if (r && r.id) certSavedById.set(r.id, r); });
     let qualDoneCount = 0;
     qualRows.forEach(row => {
       const qtyNum = parseSafeInt(row.qty);
       if (qtyNum <= 0) return;
       const certId = row.certRowId || row.id;
       const comp = qualCompletedMap[certId] || { assembly: 0, inspect: 0, pack: 0 };
-      const cRowObj = (state.certSavedRows || []).find(r => r.id === certId) || { id: certId, code: row.code, group: row.group, qty: qtyNum, weekDate: row.weekDate };
+      const cRowObj = certSavedById.get(certId) || { id: certId, code: row.code, group: row.group, qty: qtyNum, weekDate: row.weekDate };
       const completedQty = typeof getInspRowCompletedAndBalance === 'function'
         ? getInspRowCompletedAndBalance(cRowObj, comp).completedQty
         : 0;
@@ -7149,6 +7196,15 @@
       qualBadge.textContent = qualDoneCount > 0 ? String(qualDoneCount) : '';
       qualBadge.title = `품질검사 실적완료: ${qualDoneCount}건 (전체 대기: ${qualRows.length}건)`;
     }
+  }
+
+  let _navTabBadgesTimer = null;
+  function scheduleNavTabBadgesUpdate() {
+    if (_navTabBadgesTimer) clearTimeout(_navTabBadgesTimer);
+    _navTabBadgesTimer = setTimeout(() => {
+      _navTabBadgesTimer = null;
+      updateNavTabBadges();
+    }, 120);
   }
 
   function updateCertBadgeCounts() {
@@ -7296,16 +7352,23 @@
           if (!Array.isArray(d.rows)) return;
           const delSet = new Set(Array.isArray(d.deletedIds) ? d.deletedIds : []);
           const nextRows = d.rows.filter(r => r && !delSet.has(r.id));
+          if (d.updatedAt && window._lastCertSavedSnapTs === d.updatedAt && nextRows.length === (state.certSavedRows || []).length) {
+            return;
+          }
           let nextJson = '', prevJson = '';
           try {
             nextJson = JSON.stringify(nextRows);
             prevJson = JSON.stringify(state.certSavedRows || []);
           } catch (e) { /* ignore */ }
           if (nextJson && nextJson === prevJson) {
+            if (d.updatedAt) window._lastCertSavedSnapTs = d.updatedAt;
             syncCertSnapshotTracking('cert', nextRows, d.deletedIds || []);
             return;
           }
+          if (d.updatedAt) window._lastCertSavedSnapTs = d.updatedAt;
           state.certSavedRows = nextRows;
+          state._inspV2EditGen = (state._inspV2EditGen || 0) + 1;
+          _kfiCleanDirty = true;
           syncCertSnapshotTracking('cert', nextRows, d.deletedIds || []);
           saveLocalCertData();
           if (typeof syncReceiverPlanFromCertSavedRows === 'function') {
@@ -7346,15 +7409,20 @@
           if (!Array.isArray(d.rows)) return;
           const delSet = new Set(Array.isArray(d.deletedIds) ? d.deletedIds : []);
           const nextRows = d.rows.filter(r => r && !delSet.has(r.id));
+          if (d.updatedAt && window._lastQualitySnapTs === d.updatedAt && nextRows.length === (state.qualityRows || []).length) {
+            return;
+          }
           let nextJson = '', prevJson = '';
           try {
             nextJson = JSON.stringify(nextRows);
             prevJson = JSON.stringify(state.qualityRows || []);
           } catch (e) { /* ignore */ }
           if (nextJson && nextJson === prevJson) {
+            if (d.updatedAt) window._lastQualitySnapTs = d.updatedAt;
             syncCertSnapshotTracking('quality', nextRows, d.deletedIds || []);
             return;
           }
+          if (d.updatedAt) window._lastQualitySnapTs = d.updatedAt;
           state.qualityRows = nextRows;
           syncCertSnapshotTracking('quality', nextRows, d.deletedIds || []);
           saveLocalCertData();
@@ -7774,11 +7842,25 @@
     return '';
   }
 
+  let _kfiCleanDirty = true;
+
   function cleanWrongYearKfiPassNos() {
     const recs = Array.isArray(state.kfiRecords) ? state.kfiRecords : [];
     const saved = Array.isArray(state.certSavedRows) ? state.certSavedRows : [];
     const normPass = (v) => String(v || '').replace(/\s+/g, '').trim();
     let cleaned = 0;
+
+    // KFI 레코드 (normFmt__normPass) O(1) 인덱스 맵
+    const recsByFmtPass = new Map();
+    recs.forEach(rec => {
+      if (!rec) return;
+      const f = normalizeKfiFormatNo(rec.formatNo);
+      const p = normPass(rec.passNo);
+      if (!f || !p) return;
+      const k = `${f}__${p}`;
+      if (!recsByFmtPass.has(k)) recsByFmtPass.set(k, []);
+      recsByFmtPass.get(k).push(rec);
+    });
 
     // 다른 연도 certSavedRows에서 이미 사용중인 (normFmt + normPass) 연도 맵
     const usedPassYearsMap = new Map();
@@ -7804,7 +7886,7 @@
       const numFrom = parseSafeInt(String(row.from ?? '').replace(/,/g, ''));
       const numQty = parseSafeInt(row.qty);
       const numTo = parseSafeInt(String(row.to ?? '').replace(/,/g, '')) || (numFrom > 0 && numQty > 0 ? numFrom + numQty - 1 : numFrom);
-      const matchedCur = recs.filter(rec => rec && normPass(rec.passNo) === curPassNorm && normalizeKfiFormatNo(rec.formatNo) === normFmt);
+      const matchedCur = recsByFmtPass.get(`${normFmt}__${curPassNorm}`) || [];
       const wrongInRecs = matchedCur.length > 0 && matchedCur.every(rec => {
         const yrs = getKfiRecordYears(rec);
         const wrongYear = yrs.size > 0 && !yrs.has(rowYear);
@@ -7828,6 +7910,7 @@
     (state.certSavedRows || []).forEach(checkRow);
     (state.certDraftRows || []).forEach(checkRow);
     (state.qualityRows || []).forEach(checkRow);
+    _kfiCleanDirty = false;
     return cleaned;
   }
 
@@ -8344,10 +8427,13 @@
 
     renderCertSavedFilterWeeks();
 
-    renderCertDraftTable();
+    const curCertSub = state.certSubMode || 'status';
+    if (curCertSub !== 'status') {
+      renderCertDraftTable();
+    }
     renderCertSavedTable();
     if (typeof applyTabSubMode === 'function') {
-      applyTabSubMode('tab-certification', state.certSubMode || 'status');
+      applyTabSubMode('tab-certification', curCertSub);
     }
     if ((state.certSubMode || 'status') === 'verify' && typeof renderCertVerifyGrid === 'function') {
       renderCertVerifyGrid();
@@ -8684,10 +8770,11 @@
   function renderCertSavedTable() {
     const tbody = document.getElementById('cert-saved-tbody');
     if (!tbody) return;
-    if (typeof cleanWrongYearKfiPassNos === 'function' && cleanWrongYearKfiPassNos() > 0) {
-      if (typeof saveLocalCertData === 'function') saveLocalCertData();
+    if (_kfiCleanDirty && typeof cleanWrongYearKfiPassNos === 'function' && cleanWrongYearKfiPassNos() > 0) {
+      if (typeof saveLocalCertData === 'function') saveLocalCertData({ only: ['saved', 'draft', 'quality'] });
       if (typeof saveCertDataToDb === 'function') saveCertDataToDb(true);
     }
+    _kfiCleanDirty = false;
 
     const allSaved = state.certSavedRows || [];
     const rowLimitVal = document.getElementById('cert-row-limit')?.value || '100';
@@ -8707,6 +8794,17 @@
     );
     state.certSavedPage = curPage;
     const displayRows = rowLimit > 0 ? filteredRows.slice(startIdx, startIdx + rowLimit) : filteredRows;
+
+    const focusChip = document.getElementById('cert-focus-ids-chip');
+    const isFocusedByIds = state.certFilterIds instanceof Set && state.certFilterIds.size > 0;
+    if (focusChip) {
+      if (isFocusedByIds) {
+        focusChip.textContent = `선택 건만 보기 (${state.certFilterIds.size}건) ✕`;
+        focusChip.style.display = 'inline-flex';
+      } else {
+        focusChip.style.display = 'none';
+      }
+    }
 
     if (displayRows.length === 0) {
       tbody.innerHTML = `<tr><td colspan="22" style="text-align: center; padding: 25px; color: #94a3b8;">조건에 맞는 등록 내역이 없습니다. (총 누적: ${allSaved.length}건)</td></tr>`;
@@ -8739,7 +8837,8 @@
           statusBadge = `<span class="cert-status-badge status-registered">등록완료</span>`;
         }
 
-        const checkCell = `<input type="checkbox" class="check-cert-saved-row" data-id="${row.id}" ${isCompleted ? 'disabled title="일정완료된 일정은 선택 불가"' : ''}>`;
+        const autoChecked = (!isCompleted && isFocusedByIds && state.certFilterIds.has(row.id)) ? 'checked' : '';
+        const checkCell = `<input type="checkbox" class="check-cert-saved-row" data-id="${row.id}" ${autoChecked} ${isCompleted ? 'disabled title="일정완료된 일정은 선택 불가"' : ''}>`;
         const dispName = (row.code && masterNameMap.get(String(row.code).trim())) || row.name || '-';
 
         return `<tr data-id="${row.id}" class="${rowClass}">
@@ -8971,6 +9070,17 @@
         else waitingCount++;
       }
     });
+
+    const focusChip = document.getElementById('cert-focus-ids-chip');
+    const isFocusedByIds = state.certFilterIds instanceof Set && state.certFilterIds.size > 0;
+    if (focusChip) {
+      if (isFocusedByIds) {
+        focusChip.textContent = `선택 건만 보기 (${state.certFilterIds.size}건) ✕`;
+        focusChip.style.display = 'inline-flex';
+      } else {
+        focusChip.style.display = 'none';
+      }
+    }
 
     if (displayRows.length === 0) {
       const emptyGuide = viewMode === 'passed'
@@ -9719,6 +9829,9 @@
     enhanceSelectToCustomDropdown('quality-filter-week');
     enhanceSelectToCustomDropdown('quality-filter-status');
     enhanceSelectToCustomDropdown('quality-filter-group');
+    enhanceSelectToCustomDropdown('filter-insp-year');
+    enhanceSelectToCustomDropdown('filter-insp-month');
+    enhanceSelectToCustomDropdown('cv-preset-select');
 
     // 0. 자동 / 수동 모드 전환 & 주차 / 작업반 연동
     document.querySelectorAll('.cert-mode-btn').forEach(btn => {
@@ -10138,20 +10251,24 @@
     document.getElementById('cert-filter-year')?.addEventListener('change', (e) => {
       state.certFilterYear = e.target.value || 'ALL';
       state.certFilterWeek = 'ALL';
+      state.certSavedPage = 1;
       scheduleUserPrefsSave();
-      renderCertificationModule();
+      renderCertSavedFilterWeeks();
+      renderCertSavedTable();
     });
 
     document.getElementById('cert-filter-status')?.addEventListener('change', (e) => {
       state.certFilterStatus = e.target.value || 'ALL';
+      state.certSavedPage = 1;
       scheduleUserPrefsSave();
-      renderCertificationModule();
+      renderCertSavedTable();
     });
 
     document.getElementById('cert-filter-week')?.addEventListener('change', (e) => {
       state.certFilterWeek = e.target.value || 'ALL';
+      state.certSavedPage = 1;
       scheduleUserPrefsSave();
-      renderCertificationModule();
+      renderCertSavedTable();
     });
 
     let certSearchTimer = null;
@@ -10182,7 +10299,14 @@
       }
     });
 
+    document.getElementById('cert-focus-ids-chip')?.addEventListener('click', () => {
+      state.certFilterIds = null;
+      state.certSavedPage = 1;
+      renderCertSavedTable();
+    });
+
     document.getElementById('btn-cert-filter-reset')?.addEventListener('click', () => {
+      state.certFilterIds = null;
       state.certFilterYear = String(new Date().getFullYear());
       state.certFilterLine = 'ALL';
       state.certFilterStatus = 'ALL';
@@ -10711,6 +10835,7 @@
         const oldWeekDate = String(row.weekDate || '').trim();
         const oldSourceWeekId = String(row.sourceWeekId || '').trim();
         const oldSourceYear = String(row.sourceYear || '').trim();
+        const oldQty = parseSafeInt(row.qty);
 
         row.inspectDate = document.getElementById('cert-edit-inspect-date').value.trim();
         row.weekDate = nextWeekDate;
@@ -10728,6 +10853,9 @@
           let planSynced = false;
           if (oldWeekDate !== row.weekDate && typeof syncCertWeekChangeToPlan === 'function') {
             planSynced = await syncCertWeekChangeToPlan(row, oldWeekDate, oldSourceWeekId, oldSourceYear);
+          }
+          if (oldQty !== nextQty && typeof syncCertQtyChangeToInspGoals === 'function') {
+            syncCertQtyChangeToInspGoals(row, oldQty, nextQty);
           }
           saveLocalCertData();
           await saveCertDataToDb(true);
@@ -10767,8 +10895,17 @@
       year: String(new Date().getFullYear()),
       line: 'ALL',
       status: 'ALL',
-      sortOrder: 'desc',
-      anomalyOnly: false,
+      viewMode: 'item',     // 'item' (품목별 로트순) | 'week' (주차별)
+      sortOrder: 'asc',     // 'asc' (로트 1번부터) | 'desc' (최신순)
+      anomalyFilter: 'ANY', // 'ALL' | 'ANY' | 'OVERDUE' | 'NO_PASS' | 'LOT' | 'SERIAL' | 'FAILED'
+      anomalyOnly: true,
+      showExtraCols: loadCvJson('pms_cv_extra_cols_v1', false),
+      sidebarSearch: '',
+      anomalyFoldersOnly: false,
+      selectedFolders: new Set(),
+      expandedFolders: new Set(),
+      foldedFolders: new Set(),
+      activePresetId: '',
       selectedItems: loadCvJson(CV_SELECTED_KEY, []), // [{ key, label, code?, keyword?, matchType }]
       presets: loadCvJson(CV_PRESETS_KEY, []),        // [{ id, name, items }]
       checkedIds: new Set()
@@ -10799,21 +10936,149 @@
       return `${mm}/${dd}`;
     };
 
-    const getCvRowAnomalies = (row) => {
-      const issues = [];
-      const t = String(row?.type || '').trim();
-      const st = String(row?.status || '등록완료').trim();
-      const todayStr = new Date().toISOString().slice(0, 10);
-      if ((t === '품질' || t === '생산') && (st === '검정신청' || st === '일정완료') && !String(row?.passNo || '').trim()) {
-        issues.push('합격번호 누락');
-      }
-      if ((t === '품질' || t === '생산') && (!String(row?.from || '').trim() || !String(row?.to || '').trim())) {
-        issues.push('제조번호 누락');
-      }
-      if (row?.inspectDate && row.inspectDate < todayStr && (st === '등록완료' || st === '검정신청')) {
-        issues.push('수검일 경과');
-      }
-      return issues;
+    const parseCvLotMeta = (lotNoRaw) => {
+      const raw = String(lotNoRaw || '').trim();
+      if (!raw) return { raw: '', num: null, prefix: '', padLen: 0 };
+      const m = raw.match(/^(.*?)(\d+)$/);
+      if (!m) return { raw, num: null, prefix: '', padLen: 0 };
+      return {
+        raw,
+        num: parseInt(m[2], 10),
+        prefix: m[1],
+        padLen: m[2].length
+      };
+    };
+
+    const getCvSeriesGroupKey = (r) => {
+      const yr = getCertRowYear(r) || 'UNKNOWN';
+      const rawFmt = String(r?.formatNo || '').trim();
+      const normFmt = (rawFmt && rawFmt !== '-')
+        ? (typeof normalizeKfiFormatNo === 'function' ? normalizeKfiFormatNo(rawFmt) : rawFmt.replace(/\s+/g, '').toUpperCase())
+        : '';
+      if (normFmt) return { gk: `${yr}__FMT__${normFmt}`, isFmt: true, fmtLabel: rawFmt, yr };
+      const codeKey = String(r?.code || r?.name || r?.id || '').trim().toUpperCase();
+      return { gk: `${yr}__CODE__${codeKey}`, isFmt: false, fmtLabel: '', yr };
+    };
+
+    const analyzeCvAllRows = () => {
+      const allRows = state.certSavedRows || [];
+      const todayStr = typeof getTodayDateString === 'function' ? getTodayDateString() : new Date().toISOString().slice(0, 10);
+      const rowIssuesMap = new Map(); // rowId -> [{ code, label, cell }]
+      const groupMetaMap = new Map(); // gk -> { missingLots, lotPrefix, padLen, minLot, maxLot }
+
+      const addIssue = (rowId, code, label, cell = '') => {
+        if (!rowId) return;
+        if (!rowIssuesMap.has(rowId)) rowIssuesMap.set(rowId, []);
+        const list = rowIssuesMap.get(rowId);
+        if (!list.some(x => x.label === label)) {
+          list.push({ code, label, cell });
+        }
+      };
+
+      // 년도 + 형식번호(없으면 품목코드) 단위로 로트 순번 및 제조번호 연속성 분석
+      const bySeriesGroup = new Map();
+      allRows.forEach(r => {
+        if (!r || !r.id) return;
+        const { gk } = getCvSeriesGroupKey(r);
+        if (!bySeriesGroup.has(gk)) bySeriesGroup.set(gk, []);
+        bySeriesGroup.get(gk).push(r);
+
+        const t = String(r.type || '').trim();
+        const st = String(r.status || '등록완료').trim();
+        const dueDate = String(r.weekDate || r.inspectDate || '').trim();
+
+        if (dueDate && dueDate < todayStr && st !== '일정완료') {
+          addIssue(r.id, 'OVERDUE', '주차경과 미완료', 'week');
+        }
+        const fmtStr = String(r.formatNo || '').trim();
+        const hasFormatNo = Boolean(fmtStr && fmtStr !== '-');
+        if (hasFormatNo && (t === '품질' || t === '생산') && (st === '검정신청' || st === '일정완료') && !String(r.passNo || '').trim()) {
+          addIssue(r.id, 'NO_PASS', '합격번호 누락', 'passNo');
+        }
+        if (st === '부적합') {
+          addIssue(r.id, 'FAILED', '부적합', 'status');
+        }
+        if ((t === '품질' || t === '생산') && (!String(r.from || '').trim() || !String(r.to || '').trim())) {
+          addIssue(r.id, 'SERIAL', '제조번호 누락', 'serial');
+        }
+      });
+
+      bySeriesGroup.forEach((grpRows, gk) => {
+        const lotFreq = new Map();
+        let lotPrefix = '';
+        let padLen = 3;
+        const lotNumSet = new Set();
+
+        grpRows.forEach(r => {
+          const lm = parseCvLotMeta(r.lotNo);
+          if (!lm.raw) {
+            addIssue(r.id, 'LOT', '로트 미입력', 'lot');
+          } else {
+            const lk = lm.raw.toUpperCase();
+            lotFreq.set(lk, (lotFreq.get(lk) || 0) + 1);
+            if (lm.num !== null && lm.num > 0) {
+              lotNumSet.add(lm.num);
+              if (!lotPrefix && lm.prefix) lotPrefix = lm.prefix;
+              if (lm.padLen > 0) padLen = lm.padLen;
+            }
+          }
+        });
+
+        // 중복 로트 체크
+        grpRows.forEach(r => {
+          const raw = String(r.lotNo || '').trim().toUpperCase();
+          if (raw && (lotFreq.get(raw) || 0) > 1) {
+            addIssue(r.id, 'LOT', '로트 중복', 'lot');
+          }
+        });
+
+        // 로트 순번 누락 (1번 ~ maxLot)
+        const sortedLotNums = Array.from(lotNumSet).sort((a, b) => a - b);
+        const missingLots = [];
+        if (sortedLotNums.length > 0) {
+          const maxLot = sortedLotNums[sortedLotNums.length - 1];
+          const scanStart = (maxLot <= 200) ? 1 : sortedLotNums[0];
+          for (let n = scanStart; n <= maxLot; n++) {
+            if (!lotNumSet.has(n)) missingLots.push(n);
+          }
+        }
+
+        groupMetaMap.set(gk, {
+          missingLots,
+          lotPrefix,
+          padLen,
+          minLot: sortedLotNums[0] || 0,
+          maxLot: sortedLotNums[sortedLotNums.length - 1] || 0
+        });
+
+        // 제조번호 수량 불일치 및 구간 겹침/끊김 (년도 + 품목 기준)
+        const serialRows = [];
+        grpRows.forEach(r => {
+          const f = parseSafeInt(String(r.from ?? '').replace(/,/g, ''));
+          const t = parseSafeInt(String(r.to ?? '').replace(/,/g, ''));
+          const q = parseSafeInt(r.qty);
+          if (f > 0 && t > 0) {
+            if (t < f || (q > 0 && (t - f + 1) !== q)) {
+              addIssue(r.id, 'SERIAL', `제조번호 수량불일치(${t - f + 1}≠${q})`, 'serial');
+            }
+            const lm = parseCvLotMeta(r.lotNo);
+            serialRows.push({ r, f, t, lotNum: lm.num ?? 999999 });
+          }
+        });
+        serialRows.sort((a, b) => (a.f - b.f) || (a.lotNum - b.lotNum));
+        for (let i = 1; i < serialRows.length; i++) {
+          const prev = serialRows[i - 1];
+          const cur = serialRows[i];
+          if (cur.f <= prev.t) {
+            addIssue(prev.r.id, 'SERIAL', '제조번호 겹침', 'serial');
+            addIssue(cur.r.id, 'SERIAL', '제조번호 겹침', 'serial');
+          } else if (cur.f > prev.t + 1) {
+            addIssue(cur.r.id, 'SERIAL', `제조번호 끊김(${prev.t + 1}~${cur.f - 1})`, 'serial');
+          }
+        }
+      });
+
+      return { rowIssuesMap, groupMetaMap };
     };
 
     const getCvCatalogItems = () => {
@@ -10844,25 +11109,22 @@
     };
 
     const renderCvPresets = () => {
-      const listEl = document.getElementById('cv-preset-list');
-      if (!listEl) return;
-      if (!cvState.presets.length) {
-        listEl.innerHTML = '<span class="cv-preset-empty">저장된 프리셋 없음</span>';
-        return;
-      }
-      listEl.innerHTML = cvState.presets.map(p => (
-        `<span class="cv-preset-chip" data-preset-id="${escCv(p.id)}">` +
-          `<button type="button" class="cv-preset-apply" data-preset-id="${escCv(p.id)}" title="${escCv((p.items || []).map(x => x.label).join(', '))}">${escCv(p.name)} (${(p.items || []).length})</button>` +
-          `<button type="button" class="cv-preset-del" data-preset-del="${escCv(p.id)}" title="프리셋 삭제">×</button>` +
-        `</span>`
-      )).join('');
+      const selEl = document.getElementById('cv-preset-select');
+      if (!selEl) return;
+      const curVal = cvState.activePresetId || '';
+      selEl.innerHTML = `<option value="">프리셋 선택 (전체)</option>` +
+        cvState.presets.map(p =>
+          `<option value="${escCv(p.id)}">${escCv(p.name)} (${(p.items || []).length}개)</option>`
+        ).join('');
+      selEl.value = cvState.presets.some(p => p.id === curVal) ? curVal : '';
+      if (typeof syncCustomSelect === 'function') syncCustomSelect(selEl);
     };
 
     const renderCvSelectedItems = () => {
       const wrap = document.getElementById('cv-selected-items');
       if (!wrap) return;
       if (!cvState.selectedItems.length) {
-        wrap.innerHTML = '<span class="cv-preset-empty">품목을 추가하거나 위 프리셋을 선택해 주세요. (예: 경종, 발신기, 시각경보기)</span>';
+        wrap.innerHTML = '<span class="cv-preset-empty">전체 품목 스캔 중 (품목 검색·추가 시 해당 품목만 모아봅니다)</span>';
         return;
       }
       wrap.innerHTML = cvState.selectedItems.map((it, idx) => (
@@ -10874,14 +11136,7 @@
       )).join('');
     };
 
-    const syncCvBulkBar = () => {
-      const bar = document.getElementById('cv-bulk-bar');
-      const cntEl = document.getElementById('cv-bulk-count');
-      if (!bar) return;
-      const cnt = cvState.checkedIds.size;
-      if (cntEl) cntEl.textContent = String(cnt);
-      bar.style.display = cnt > 0 ? 'flex' : 'none';
-    };
+    const syncCvBulkBar = () => {};
 
     function renderCertVerifyGrid() {
       const tbody = document.getElementById('cv-matrix-tbody');
@@ -10905,6 +11160,26 @@
       renderCvPresets();
       renderCvSelectedItems();
 
+      document.querySelectorAll('#cv-view-mode-group .plan-seg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.cvView === cvState.viewMode);
+      });
+      document.querySelectorAll('#cv-anomaly-filter-bar .cv-anom-chip').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.cvAnom === cvState.anomalyFilter);
+      });
+      const anomBtn = document.getElementById('cv-btn-anomaly-only');
+      if (anomBtn) anomBtn.classList.toggle('is-active', cvState.anomalyFilter !== 'ALL');
+      const sbAnomBtn = document.getElementById('cv-sb-anom-folders-btn');
+      if (sbAnomBtn) sbAnomBtn.classList.toggle('is-active', !!cvState.anomalyFoldersOnly);
+      const sbClearSelBtn = document.getElementById('cv-sb-clear-sel');
+      if (sbClearSelBtn) sbClearSelBtn.style.display = cvState.selectedFolders.size > 0 ? '' : 'none';
+      const scrollWrap = document.getElementById('cv-table-scroll-wrap');
+      if (scrollWrap) scrollWrap.classList.toggle('cv-hide-extra', !cvState.showExtraCols);
+      const extraBtn = document.getElementById('cv-btn-toggle-extra-cols');
+      if (extraBtn) {
+        extraBtn.classList.toggle('is-active', !!cvState.showExtraCols);
+        extraBtn.textContent = cvState.showExtraCols ? '상세열 숨김' : '상세열 보기';
+      }
+
       const items = cvState.selectedItems;
       const pillItems = document.getElementById('cv-pill-items');
       const pillCount = document.getElementById('cv-pill-count');
@@ -10912,67 +11187,76 @@
       const pillQty = document.getElementById('cv-pill-qty');
       const sumQtyEl = document.getElementById('cv-sum-qty');
       const chkAllEl = document.getElementById('cv-check-all');
-      if (pillItems) pillItems.textContent = `${items.length}개`;
+      if (pillItems) pillItems.textContent = items.length ? `${items.length}개` : '전체';
 
-      if (!items.length) {
-        tbody.innerHTML = `<tr><td colspan="22" style="padding:48px 20px; text-align:center; color:#94a3b8;">상단 검색창에서 품목(예: <strong>경종, 발신기, 시각경보기</strong>)을 추가하거나 저장된 프리셋을 선택하면<br>해당 품목들의 검정 등록 내역이 <strong>주차별</strong>로 표시됩니다.</td></tr>`;
-        if (pillCount) pillCount.textContent = '0건';
-        if (pillAnom) pillAnom.textContent = '0건';
-        if (pillQty) pillQty.textContent = '0';
-        if (sumQtyEl) sumQtyEl.textContent = '0';
-        if (chkAllEl) chkAllEl.checked = false;
-        syncCvBulkBar();
-        return;
-      }
+      const { rowIssuesMap, groupMetaMap } = analyzeCvAllRows();
+      const anomCounts = { ALL: 0, ANY: 0, OVERDUE: 0, NO_PASS: 0, LOT: 0, SERIAL: 0, FAILED: 0 };
 
-      // 필터 + 선택 품목 매칭
-      const matchedRows = [];
-      let totalQty = 0;
-      let totalAnomalies = 0;
-
+      // 1) 기본 필터(연도/작업반/상태/선택품목) 적용
+      const baseMatched = [];
       (state.certSavedRows || []).forEach(r => {
+        if (!r) return;
         if (cvState.year !== 'ALL' && getCertRowYear(r) !== cvState.year) return;
         if (cvState.line !== 'ALL') {
           const rLine = String(r.line || r.group || '').trim();
           if (rLine && rLine !== cvState.line) return;
         }
         if (cvState.status !== 'ALL' && (r.status || '등록완료') !== cvState.status) return;
-        if (!items.some(it => rowMatchesCvItem(r, it))) return;
+        if (items.length > 0 && !items.some(it => rowMatchesCvItem(r, it))) return;
 
-        const issues = getCvRowAnomalies(r);
-        if (cvState.anomalyOnly && issues.length === 0) return;
-
-        const wNum = getCvWeekNumber(r);
-        matchedRows.push({ row: r, wNum, issues });
-        totalQty += parseSafeInt(r.qty);
-        if (issues.length) totalAnomalies += 1;
+        const issues = rowIssuesMap.get(r.id) || [];
+        anomCounts.ALL += 1;
+        if (issues.length > 0) {
+          anomCounts.ANY += 1;
+          const seenCodes = new Set(issues.map(x => x.code));
+          if (seenCodes.has('OVERDUE')) anomCounts.OVERDUE += 1;
+          if (seenCodes.has('NO_PASS')) anomCounts.NO_PASS += 1;
+          if (seenCodes.has('LOT')) anomCounts.LOT += 1;
+          if (seenCodes.has('SERIAL')) anomCounts.SERIAL += 1;
+          if (seenCodes.has('FAILED')) anomCounts.FAILED += 1;
+        }
+        baseMatched.push({ row: r, wNum: getCvWeekNumber(r), issues });
       });
 
-      if (pillCount) pillCount.textContent = `${matchedRows.length}건`;
-      if (pillAnom) pillAnom.textContent = `${totalAnomalies}건`;
-      if (pillQty) pillQty.textContent = formatNumberDisplay(totalQty);
-      if (sumQtyEl) sumQtyEl.textContent = formatNumberDisplay(totalQty);
+      const setAnomCnt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      setAnomCnt('cv-anom-cnt-all', anomCounts.ALL);
+      setAnomCnt('cv-anom-cnt-any', anomCounts.ANY);
+      setAnomCnt('cv-anom-cnt-overdue', anomCounts.OVERDUE);
+      setAnomCnt('cv-anom-cnt-nopass', anomCounts.NO_PASS);
+      setAnomCnt('cv-anom-cnt-lot', anomCounts.LOT);
+      setAnomCnt('cv-anom-cnt-serial', anomCounts.SERIAL);
+      setAnomCnt('cv-anom-cnt-failed', anomCounts.FAILED);
+
+      // 2) 이상 유형 필터 적용
+      const af = cvState.anomalyFilter || 'ALL';
+      const matchedRows = baseMatched.filter(({ issues }) => {
+        if (af === 'ALL') return true;
+        if (af === 'ANY') return issues.length > 0;
+        return issues.some(x => x.code === af);
+      });
+
+      const totalQty = matchedRows.reduce((s, e) => s + parseSafeInt(e.row.qty), 0);
+      const totalAnomalies = matchedRows.filter(e => e.issues.length > 0).length;
+
+      const sbOkEl = document.getElementById('cv-sb-ok-cnt');
+      const sbWarnEl = document.getElementById('cv-sb-warn-cnt');
+      const sbFootEl = document.getElementById('cv-sb-footer-cnt');
+      if (sbOkEl) sbOkEl.textContent = formatNumberDisplay(anomCounts.ALL - anomCounts.ANY);
+      if (sbWarnEl) sbWarnEl.textContent = formatNumberDisplay(anomCounts.ANY);
+      if (sbFootEl) sbFootEl.textContent = formatNumberDisplay(anomCounts.ANY);
 
       if (!matchedRows.length) {
-        tbody.innerHTML = `<tr><td colspan="22" style="padding:36px; text-align:center; color:#94a3b8;">선택한 품목에 해당하는 검정 등록 내역이 없습니다.</td></tr>`;
+        if (pillCount) pillCount.textContent = '0건';
+        if (pillAnom) pillAnom.textContent = '0건';
+        if (pillQty) pillQty.textContent = '0';
+        if (sumQtyEl) sumQtyEl.textContent = '0';
+        tbody.innerHTML = `<tr><td colspan="23" style="padding:36px; text-align:center; color:#94a3b8;">조건에 해당하는 검정 등록 내역이 없습니다.</td></tr>`;
+        const sbList = document.getElementById('cv-sidebar-list');
+        if (sbList) sbList.innerHTML = '<div class="cv-sidebar-empty">표시할 항목이 없습니다.</div>';
         if (chkAllEl) chkAllEl.checked = false;
         syncCvBulkBar();
         return;
       }
-
-      // 주차별 그룹핑
-      const weekMap = new Map();
-      matchedRows.forEach(entry => {
-        const key = entry.wNum > 0 ? entry.wNum : 0;
-        if (!weekMap.has(key)) weekMap.set(key, []);
-        weekMap.get(key).push(entry);
-      });
-
-      const sortedWeeks = Array.from(weekMap.keys()).sort((a, b) => {
-        if (a === 0) return 1;
-        if (b === 0) return -1;
-        return cvState.sortOrder === 'asc' ? (a - b) : (b - a);
-      });
 
       const masterNameMap = new Map();
       (state.certMasterItems || []).forEach(it => {
@@ -10982,96 +11266,354 @@
 
       let rowSeq = 0;
       const htmlParts = [];
+      const sidebarParts = [];
 
-      sortedWeeks.forEach(wNum => {
-        const entries = weekMap.get(wNum);
-        const wQty = entries.reduce((s, e) => s + parseSafeInt(e.row.qty), 0);
-        const wAnom = entries.filter(e => e.issues.length > 0).length;
-        const sampleWeekDate = entries.find(e => e.row.weekDate)?.row.weekDate || '';
-        const shortDt = getCvWeekShortDate(cvState.year, wNum);
-        const wTitle = wNum > 0
-          ? `[W${String(wNum).padStart(2, '0')}] ${sampleWeekDate || (shortDt ? cvState.year + '-' + shortDt.replace('/', '-') : '')}`
-          : '주차 미지정';
+      const renderRowHtml = ({ row, issues, sugSerial }) => {
+        rowSeq += 1;
+        const qtyNum = parseSafeInt(row.qty);
+        const status = row.status || '등록완료';
+        let statusBadge = '';
+        let rowClass = '';
+        if (status === '검정신청' || status === '품검요청') {
+          const reqCnt = parseSafeInt(row.requestCount);
+          const reqLabel = reqCnt > 1 ? `검정신청 (${reqCnt})` : '검정신청';
+          statusBadge = `<span class="cert-status-badge status-applied">${reqLabel}</span>`;
+          rowClass = 'row-status-applied';
+        } else if (status === '부적합') {
+          statusBadge = `<span class="cert-status-badge status-failed">부적합</span>`;
+          rowClass = 'row-status-failed';
+        } else if (status === '일정완료') {
+          statusBadge = `<span class="cert-status-badge status-completed"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>일정완료</span>`;
+          rowClass = 'row-status-completed';
+        } else {
+          statusBadge = `<span class="cert-status-badge status-registered">등록완료</span>`;
+        }
 
-        // 선택된 품목별 주차 소계
-        const itemSubSummary = items.map(it => {
-          const sumIt = entries
-            .filter(e => rowMatchesCvItem(e.row, it))
-            .reduce((s, e) => s + parseSafeInt(e.row.qty), 0);
-          return `<span class="cv-wk-item-pill${sumIt === 0 ? ' is-zero' : ''}">${escCv(it.label)}: <strong>${formatNumberDisplay(sumIt)}</strong></span>`;
-        }).join('');
+        const anomHtml = issues.length
+          ? `<div class="cv-anom-badges">${issues.map(iss => `<span class="cv-anom-badge is-${iss.code.toLowerCase()}" title="${escCv(iss.label)}">${escCv(iss.label)}</span>`).join('')}</div>`
+          : `<span class="cv-ok-badge">정상</span>`;
+        const hasCellIssue = (cellName) => issues.some(x => x.cell === cellName);
+        const checked = cvState.checkedIds.has(row.id) ? 'checked' : '';
+        const dispName = (row.code && masterNameMap.get(String(row.code).trim())) || row.name || '-';
 
         htmlParts.push(
-          `<tr class="cv-week-group-row">` +
-            `<td colspan="22">` +
-              `<div class="cv-week-group-inner">` +
-                `<span class="cv-week-group-title">${escCv(wTitle)}</span>` +
-                `<span class="cv-week-group-meta">${entries.length}건 · 합계 <strong>${formatNumberDisplay(wQty)}</strong>개` +
-                  (wAnom > 0 ? ` · <span class="cv-meta-warn">⚠ 이상 ${wAnom}건</span>` : '') +
-                `</span>` +
-                `<div class="cv-week-item-pills">${itemSubSummary}</div>` +
-              `</div>` +
-            `</td>` +
+          `<tr data-cv-row-id="${escCv(row.id)}" class="${rowClass}${issues.length ? ' cv-tr-anomaly' : ''}">` +
+            `<td class="col-cert-check" style="text-align: center;"><input type="checkbox" class="cv-row-check" data-cv-check-id="${escCv(row.id)}" ${checked}></td>` +
+            `<td class="col-cert-no" style="text-align: center; color: #64748b; font-weight: 600;">${rowSeq}</td>` +
+            `<td class="col-cert-status" style="text-align: center;">${statusBadge}</td>` +
+            `<td class="col-cv-anomaly" style="text-align: center;">${anomHtml}</td>` +
+            `<td class="col-cert-code text-center font-bold text-slate-700">${escCv(row.code || '-')}</td>` +
+            `<td class="col-cert-name font-bold text-primary">${escCv(dispName)}</td>` +
+            `<td class="col-cert-spec text-slate-600" title="${escCv(row.spec || '')}">${escCv(row.spec || '-')}</td>` +
+            `<td class="col-cert-format text-center">${escCv(row.formatNo || '-')}</td>` +
+            `<td class="col-cert-type text-center" style="text-align: center;">${escCv(row.type || '-')}</td>` +
+            `<td class="col-cert-date text-center">${escCv(row.writeDate || '-')}</td>` +
+            `<td class="col-cert-date text-center">${escCv(row.inspectDate || '-')}</td>` +
+            `<td class="col-cert-date text-center${hasCellIssue('week') ? ' cv-cell-warn' : ''}">${escCv(row.weekDate || '-')}</td>` +
+            `<td class="col-cert-qty num-cell text-right font-bold text-primary" style="text-align: right; padding-right: 8px;">${formatNumberDisplay(qtyNum)}</td>` +
+            `<td class="col-cert-lot text-center font-bold text-slate-800${hasCellIssue('lot') ? ' cv-cell-warn' : ''}">${escCv(row.lotNo || '-')}</td>` +
+            `<td class="col-cert-from num-cell text-right${hasCellIssue('serial') ? ' cv-cell-warn' : ''}" style="text-align: right; padding-right: 8px;">${row.from ? formatNumberDisplay(row.from) : '-'}</td>` +
+            `<td class="col-cert-to num-cell text-right${hasCellIssue('serial') ? ' cv-cell-warn' : ''}" style="text-align: right; padding-right: 8px;">${row.to ? formatNumberDisplay(row.to) : '-'}</td>` +
+            `<td class="col-cert-passno font-bold text-emerald-700${hasCellIssue('passNo') ? ' cv-cell-warn' : ''}">${escCv(row.passNo || '-')}</td>` +
+            `<td class="col-cert-site text-slate-700" title="${escCv(row.site || '')}">${escCv(row.site || '-')}</td>` +
+            `<td class="col-cert-color text-center">${escCv(row.color || '-')}</td>` +
+            `<td class="col-cert-dept col-cv-extra text-center" style="text-align: center;">${escCv(row.dept || '-')}</td>` +
+            `<td class="col-cert-sensor col-cv-extra text-center">${escCv(row.sensor || '-')}</td>` +
+            `<td class="col-cert-ctrl col-cv-extra text-center">${escCv(row.ctrl || '-')}</td>` +
+            `<td class="col-cert-gas col-cv-extra text-center">${escCv(row.gas || '-')}</td>` +
           `</tr>`
         );
+      };
 
-        entries.forEach(({ row, issues }) => {
-          rowSeq += 1;
-          const qtyNum = parseSafeInt(row.qty);
-          const status = row.status || '등록완료';
-          let statusBadge = '';
-          let rowClass = '';
-          if (status === '검정신청' || status === '품검요청') {
-            const reqCnt = parseSafeInt(row.requestCount);
-            const reqLabel = reqCnt > 1 ? `검정신청 (${reqCnt})` : '검정신청';
-            statusBadge = `<span class="cert-status-badge status-applied">${reqLabel}</span>`;
-            rowClass = 'row-status-applied';
-          } else if (status === '부적합') {
-            statusBadge = `<span class="cert-status-badge status-failed">부적합</span>`;
-            rowClass = 'row-status-failed';
-          } else if (status === '일정완료') {
-            statusBadge = `<span class="cert-status-badge status-completed"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>일정완료</span>`;
-            rowClass = 'row-status-completed';
+      if (cvState.viewMode === 'item') {
+        // 형식번호(없으면 품목코드) + 년도 기준 로트순 그룹핑
+        const itemMap = new Map();
+        const lineOrder = { '감지기반': 1, '유도등반': 2, '수신기반': 3 };
+        matchedRows.forEach(entry => {
+          const r = entry.row;
+          const { gk, isFmt, fmtLabel, yr } = getCvSeriesGroupKey(r);
+          const dispName = (r.code && masterNameMap.get(String(r.code).trim())) || r.name || '-';
+          const rCode = String(r.code || '').trim();
+          if (!itemMap.has(gk)) {
+            const ln = String(r.line || r.group || '기타').trim();
+            const subMap = new Map();
+            if (rCode || dispName) subMap.set(rCode || dispName, { code: rCode, name: dispName });
+            itemMap.set(gk, { gk, yr, isFmt, fmtLabel, code: rCode, codes: new Set(rCode ? [rCode] : []), dispName, names: new Set([dispName]), subMap, lineName: ln, entries: [] });
           } else {
-            statusBadge = `<span class="cert-status-badge status-registered">등록완료</span>`;
+            const gObj = itemMap.get(gk);
+            if (rCode) gObj.codes.add(rCode);
+            if (dispName) gObj.names.add(dispName);
+            if ((rCode || dispName) && !gObj.subMap.has(rCode || dispName)) {
+              gObj.subMap.set(rCode || dispName, { code: rCode, name: dispName });
+            }
+          }
+          itemMap.get(gk).entries.push(entry);
+        });
+        itemMap.forEach(gObj => {
+          if (gObj.isFmt && gObj.fmtLabel) {
+            const codeArr = Array.from(gObj.codes);
+            const nameArr = Array.from(gObj.names);
+            gObj.primaryCode = codeArr[0] || '';
+            gObj.code = gObj.fmtLabel;
+            gObj.dispName = nameArr.length > 1 ? `${nameArr[0]} 외 ${nameArr.length - 1}종` : nameArr[0];
+            gObj.subCodesTitle = codeArr.join(', ');
+          }
+        });
+
+        const sortedGroups = Array.from(itemMap.values()).sort((a, b) => {
+          if (a.isFmt !== b.isFmt) return a.isFmt ? -1 : 1; // 형식제품(형식번호 있음) 위, 비형식제품 아래
+          const aWarn = a.entries.some(e => e.issues.length > 0) || ((groupMetaMap.get(a.gk)?.missingLots || []).length > 0);
+          const bWarn = b.entries.some(e => e.issues.length > 0) || ((groupMetaMap.get(b.gk)?.missingLots || []).length > 0);
+          if (aWarn !== bWarn) return aWarn ? -1 : 1; // 이상 있는 폴더 우선 정렬
+          const la = lineOrder[a.lineName] || 9;
+          const lb = lineOrder[b.lineName] || 9;
+          if (la !== lb) return la - lb;
+          const nc = a.dispName.localeCompare(b.dispName, 'ko');
+          if (nc !== 0) return nc;
+          return String(b.yr).localeCompare(String(a.yr));
+        });
+
+        cvState._visibleFolderKeys = [];
+        let lastSbFmtSection = null;
+        let renderedCount = 0;
+        let renderedAnom = 0;
+        let renderedQty = 0;
+        const hasFolderSelection = cvState.selectedFolders.size > 0;
+
+        sortedGroups.forEach(grp => {
+          grp.entries.sort((a, b) => {
+            const la = parseCvLotMeta(a.row.lotNo);
+            const lb = parseCvLotMeta(b.row.lotNo);
+            const na = la.num ?? 999999;
+            const nb = lb.num ?? 999999;
+            if (na !== nb) return cvState.sortOrder === 'desc' ? (nb - na) : (na - nb);
+            return String(a.row.weekDate || '').localeCompare(String(b.row.weekDate || ''));
+          });
+
+          // 직전 로트 기준 제조번호 이어채우기 제안 계산 (로트 오름차순 기준)
+          const ascByLot = [...grp.entries].sort((a, b) => (parseCvLotMeta(a.row.lotNo).num ?? 999999) - (parseCvLotMeta(b.row.lotNo).num ?? 999999));
+          let prevEnd = 0;
+          ascByLot.forEach(e => {
+            const q = parseSafeInt(e.row.qty);
+            const f = parseSafeInt(String(e.row.from ?? '').replace(/,/g, ''));
+            const t = parseSafeInt(String(e.row.to ?? '').replace(/,/g, ''));
+            if (prevEnd > 0 && q > 0 && e.issues.some(x => x.code === 'SERIAL')) {
+              e.sugSerial = { from: prevEnd + 1, to: prevEnd + q };
+            }
+            if (t > 0) prevEnd = t;
+            else if (f > 0 && q > 0) prevEnd = f + q - 1;
+          });
+
+          const gQty = grp.entries.reduce((s, e) => s + parseSafeInt(e.row.qty), 0);
+          const gAnom = grp.entries.filter(e => e.issues.length > 0).length;
+          const gMeta = groupMetaMap.get(grp.gk) || { missingLots: [], lotPrefix: '', padLen: 3 };
+          const hasGrpWarn = gAnom > 0 || gMeta.missingLots.length > 0;
+
+          // 로트 1~N 미니 상태바
+          const chipEntries = [];
+          const byNum = new Map();
+          grp.entries.forEach(e => {
+            const lm = parseCvLotMeta(e.row.lotNo);
+            if (lm.num !== null) {
+              if (!byNum.has(lm.num)) byNum.set(lm.num, []);
+              byNum.get(lm.num).push(e);
+            } else {
+              chipEntries.push({ type: 'row', entry: e, label: e.row.lotNo || '미입력' });
+            }
+          });
+          const allNums = new Set([...byNum.keys(), ...gMeta.missingLots]);
+          Array.from(allNums).sort((a, b) => cvState.sortOrder === 'desc' ? (b - a) : (a - b)).forEach(num => {
+            if (byNum.has(num)) {
+              byNum.get(num).forEach(e => chipEntries.push({ type: 'row', entry: e, label: e.row.lotNo || String(num) }));
+            } else if (af === 'ALL' || af === 'ANY' || af === 'LOT') {
+              const missTxt = `${gMeta.lotPrefix}${String(num).padStart(gMeta.padLen || 3, '0')}`;
+              chipEntries.push({ type: 'missing', label: missTxt });
+            }
+          });
+
+          const sbQuery = String(cvState.sidebarSearch || '').trim().toLowerCase();
+          const sbFolderMatches = (!cvState.anomalyFoldersOnly || hasGrpWarn)
+            && (!sbQuery
+              || String(grp.code || '').toLowerCase().includes(sbQuery)
+              || String(grp.dispName || '').toLowerCase().includes(sbQuery)
+              || chipEntries.some(ch => String(ch.label || '').toLowerCase().includes(sbQuery)));
+
+          const missCntTag = gMeta.missingLots.length > 0
+            ? ` · <span class="cv-meta-warn">로트누락 ${gMeta.missingLots.length}건</span>`
+            : '';
+
+          if (sbFolderMatches) {
+            if (lastSbFmtSection !== grp.isFmt) {
+              lastSbFmtSection = grp.isFmt;
+              sidebarParts.push(
+                `<div class="cv-sb-section-divider ${grp.isFmt ? 'is-fmt' : 'is-nonfmt'}">` +
+                  `<span>${grp.isFmt ? '형식제품' : '비형식제품'}</span>` +
+                `</div>`
+              );
+            }
+            cvState._visibleFolderKeys.push(grp.gk);
+            const autoOpen = sortedGroups.length <= 5 || !!sbQuery;
+            const isOpen = cvState.foldedFolders.has(grp.gk)
+              ? false
+              : (autoOpen || cvState.expandedFolders.has(grp.gk));
+            const okInGrp = grp.entries.length - gAnom;
+            const isFolderSelected = cvState.selectedFolders.has(grp.gk);
+            const leafIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ls-svg-icon" style="flex-shrink:0;opacity:0.75;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+            const folderIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;color:#64748b;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
+
+            const childrenHtml = isOpen ? chipEntries.map(ch => {
+              if (ch.type === 'missing') {
+                return `<button type="button" class="ls-tree-leaf is-missing" data-cv-register-missing-lot="${escCv(ch.label)}" data-cv-code="${escCv(grp.primaryCode || grp.code)}" data-cv-name="${escCv(grp.dispName)}" data-cv-line="${escCv(grp.lineName)}" title="클릭 시 누락된 로트(${escCv(ch.label)}) 바로 등록">` +
+                  `${leafIconSvg}` +
+                  `<span class="cv-tree-lot-txt">LOT ${escCv(ch.label)}</span>` +
+                  `<span class="cv-tree-right-badge is-err">로트누락 +</span>` +
+                `</button>`;
+              }
+              const r = ch.entry.row;
+              const iss = ch.entry.issues;
+              if (sbQuery && !String(grp.code || '').toLowerCase().includes(sbQuery) && !String(grp.dispName || '').toLowerCase().includes(sbQuery) && !String(ch.label || '').toLowerCase().includes(sbQuery)) {
+                return '';
+              }
+              const qtyText = `${formatNumberDisplay(parseSafeInt(r.qty))}EA`;
+              if (iss.length > 0) {
+                const firstIss = iss[0];
+                const warnCls = (firstIss.code === 'OVERDUE' || firstIss.code === 'SERIAL') ? 'is-missing' : 'is-warn';
+                return `<button type="button" class="ls-tree-leaf ${warnCls}" data-cv-jump-row="${escCv(r.id)}" title="${escCv(iss.map(x => x.label).join(', '))}">` +
+                  `${leafIconSvg}` +
+                  `<span class="cv-tree-lot-txt">LOT ${escCv(ch.label)}</span>` +
+                  `<span class="cv-tree-right-badge is-${firstIss.code.toLowerCase()}">${escCv(firstIss.label)}</span>` +
+                `</button>`;
+              }
+              return `<button type="button" class="ls-tree-leaf" data-cv-jump-row="${escCv(r.id)}" title="${escCv(ch.label + ' · ' + qtyText)}">` +
+                `${leafIconSvg}` +
+                `<span class="cv-tree-lot-txt">LOT ${escCv(ch.label)}</span>` +
+                `<span class="cv-tree-right-qty">${qtyText}</span>` +
+              `</button>`;
+            }).join('') : '';
+
+            const subList = Array.from(grp.subMap ? grp.subMap.values() : [])
+              .sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
+            const tipPayload = JSON.stringify({
+              title: `[${grp.isFmt ? '형식제품' : '비형식제품'}] ${grp.code || '-'}`,
+              items: subList
+            });
+
+            sidebarParts.push(
+              `<div class="ls-tree-group">` +
+                `<div class="ls-tree-folder ${isFolderSelected ? 'is-folder-selected' : ''}" data-cv-toggle-folder="${escCv(grp.gk)}" data-cv-folder-tip="${escCv(tipPayload)}">` +
+                  `<input type="checkbox" class="cv-folder-chk" data-cv-sel-folder="${escCv(grp.gk)}" ${isFolderSelected ? 'checked' : ''} title="체크한 품목만 우측 표에 표시">` +
+                  `<span class="ls-tree-caret">${isOpen ? '▾' : '▸'}</span>` +
+                  `${folderIconSvg}` +
+                  `<span class="ls-tree-label"><strong>${escCv(grp.code || '-')}</strong><small>${escCv(grp.dispName)}</small></span>` +
+                  `<span class="ls-tree-cnt">${okInGrp}/${grp.entries.length}</span>` +
+                `</div>` +
+                (isOpen ? `<div class="ls-tree-children">${childrenHtml}</div>` : '') +
+              `</div>`
+            );
           }
 
-          const anomBadge = issues.length
-            ? `<span class="cv-row-warn-tag" title="${escCv(issues.join(', '))}">⚠ ${escCv(issues[0])}${issues.length > 1 ? ' +' + (issues.length - 1) : ''}</span>`
-            : '';
-          const checked = cvState.checkedIds.has(row.id) ? 'checked' : '';
-          const dispName = (row.code && masterNameMap.get(String(row.code).trim())) || row.name || '-';
+          if (hasFolderSelection && !cvState.selectedFolders.has(grp.gk)) {
+            return;
+          }
+          renderedCount += grp.entries.length;
+          renderedAnom += gAnom;
+          renderedQty += gQty;
+
+          const fmtBadgeHtml = `<span class="cv-fmt-badge ${grp.isFmt ? 'is-fmt' : 'is-nonfmt'}">${grp.isFmt ? '형식제품' : '비형식제품'}</span>`;
 
           htmlParts.push(
-            `<tr data-cv-row-id="${escCv(row.id)}" class="${rowClass}${issues.length ? ' cv-tr-anomaly' : ''}">` +
-              `<td class="col-cert-check" style="text-align: center;"><input type="checkbox" class="cv-row-check" data-cv-check-id="${escCv(row.id)}" ${checked}></td>` +
-              `<td class="col-cert-no" style="text-align: center; color: #64748b; font-weight: 600;">${rowSeq}</td>` +
-              `<td class="col-cert-status" style="text-align: center;">${statusBadge}${anomBadge}</td>` +
-              `<td class="col-cert-code text-center font-bold text-slate-700">${escCv(row.code || '-')}</td>` +
-              `<td class="col-cert-name font-bold text-primary">${escCv(dispName)}</td>` +
-              `<td class="col-cert-spec text-slate-600" title="${escCv(row.spec || '')}">${escCv(row.spec || '-')}</td>` +
-              `<td class="col-cert-format text-center">${escCv(row.formatNo || '-')}</td>` +
-              `<td class="col-cert-type text-center" style="text-align: center;">${escCv(row.type || '-')}</td>` +
-              `<td class="col-cert-date text-center">${escCv(row.writeDate || '-')}</td>` +
-              `<td class="col-cert-date text-center">${escCv(row.inspectDate || '-')}</td>` +
-              `<td class="col-cert-date text-center">${escCv(row.weekDate || '-')}</td>` +
-              `<td class="col-cert-qty num-cell text-right font-bold text-primary" style="text-align: right; padding-right: 8px;">${formatNumberDisplay(qtyNum)}</td>` +
-              `<td class="col-cert-lot text-center font-bold text-slate-800">${escCv(row.lotNo || '-')}</td>` +
-              `<td class="col-cert-from num-cell text-right" style="text-align: right; padding-right: 8px;">${row.from ? formatNumberDisplay(row.from) : '-'}</td>` +
-              `<td class="col-cert-to num-cell text-right" style="text-align: right; padding-right: 8px;">${row.to ? formatNumberDisplay(row.to) : '-'}</td>` +
-              `<td class="col-cert-passno font-bold text-emerald-700">${escCv(row.passNo || '-')}</td>` +
-              `<td class="col-cert-site text-slate-700" title="${escCv(row.site || '')}">${escCv(row.site || '-')}</td>` +
-              `<td class="col-cert-color text-center">${escCv(row.color || '-')}</td>` +
-              `<td class="col-cert-dept text-center" style="text-align: center;">${escCv(row.dept || '-')}</td>` +
-              `<td class="col-cert-sensor text-center">${escCv(row.sensor || '-')}</td>` +
-              `<td class="col-cert-ctrl text-center">${escCv(row.ctrl || '-')}</td>` +
-              `<td class="col-cert-gas text-center">${escCv(row.gas || '-')}</td>` +
+            `<tr class="cv-week-group-row cv-item-group-row" data-cv-group-key="${escCv(grp.gk)}">` +
+              `<td colspan="23">` +
+                `<div class="cv-week-group-inner">` +
+                  `${fmtBadgeHtml}` +
+                  `<span class="cv-week-group-title">${escCv(grp.dispName)}</span>` +
+                  `<span class="cv-item-code-pill" title="${escCv(grp.subCodesTitle || '')}">${escCv(grp.code || '-')}</span>` +
+                  `<span class="cv-week-group-meta">${escCv(grp.yr)}년 · ${grp.entries.length}로트 · 합계 <strong>${formatNumberDisplay(gQty)}</strong>개` +
+                    (gAnom > 0 ? ` · <span class="cv-meta-warn">⚠ 이상 ${gAnom}건</span>` : '') +
+                    missCntTag +
+                  `</span>` +
+                `</div>` +
+              `</td>` +
             `</tr>`
           );
+
+          grp.entries.forEach(renderRowHtml);
         });
-      });
+
+        if (pillCount) pillCount.textContent = `${renderedCount}건`;
+        if (pillAnom) pillAnom.textContent = `${renderedAnom}건`;
+        if (pillQty) pillQty.textContent = formatNumberDisplay(renderedQty);
+        if (sumQtyEl) sumQtyEl.textContent = formatNumberDisplay(renderedQty);
+      } else {
+        if (pillCount) pillCount.textContent = `${matchedRows.length}건`;
+        if (pillAnom) pillAnom.textContent = `${totalAnomalies}건`;
+        if (pillQty) pillQty.textContent = formatNumberDisplay(totalQty);
+        if (sumQtyEl) sumQtyEl.textContent = formatNumberDisplay(totalQty);
+        // 주차별 그룹핑
+        const weekMap = new Map();
+        matchedRows.forEach(entry => {
+          const key = entry.wNum > 0 ? entry.wNum : 0;
+          if (!weekMap.has(key)) weekMap.set(key, []);
+          weekMap.get(key).push(entry);
+        });
+
+        const sortedWeeks = Array.from(weekMap.keys()).sort((a, b) => {
+          if (a === 0) return 1;
+          if (b === 0) return -1;
+          return cvState.sortOrder === 'asc' ? (a - b) : (b - a);
+        });
+
+        sortedWeeks.forEach(wNum => {
+          const entries = weekMap.get(wNum);
+          const wQty = entries.reduce((s, e) => s + parseSafeInt(e.row.qty), 0);
+          const wAnom = entries.filter(e => e.issues.length > 0).length;
+          const sampleWeekDate = entries.find(e => e.row.weekDate)?.row.weekDate || '';
+          const shortDt = getCvWeekShortDate(cvState.year, wNum);
+          const wTitle = wNum > 0
+            ? `[W${String(wNum).padStart(2, '0')}] ${sampleWeekDate || (shortDt ? cvState.year + '-' + shortDt.replace('/', '-') : '')}`
+            : '주차 미지정';
+
+          const itemSubSummary = items.map(it => {
+            const sumIt = entries
+              .filter(e => rowMatchesCvItem(e.row, it))
+              .reduce((s, e) => s + parseSafeInt(e.row.qty), 0);
+            return `<span class="cv-wk-item-pill${sumIt === 0 ? ' is-zero' : ''}">${escCv(it.label)}: <strong>${formatNumberDisplay(sumIt)}</strong></span>`;
+          }).join('');
+
+          const wkKey = `W_${wNum}`;
+          sidebarParts.push(
+            `<div class="ls-tree-group">` +
+              `<button type="button" class="ls-tree-folder" data-cv-jump-group="${escCv(wkKey)}">` +
+                `<span class="ls-tree-caret">▸</span>` +
+                `<span class="ls-tree-label"><strong>${escCv(wTitle)}</strong><small>${formatNumberDisplay(wQty)}개</small></span>` +
+                `<span class="ls-tree-cnt">${entries.length}건${wAnom > 0 ? ` · <span class="cv-meta-warn">⚠${wAnom}</span>` : ''}</span>` +
+              `</button>` +
+            `</div>`
+          );
+
+          htmlParts.push(
+            `<tr class="cv-week-group-row" data-cv-group-key="${escCv(wkKey)}">` +
+              `<td colspan="23">` +
+                `<div class="cv-week-group-inner">` +
+                  `<span class="cv-week-group-title">${escCv(wTitle)}</span>` +
+                  `<span class="cv-week-group-meta">${entries.length}건 · 합계 <strong>${formatNumberDisplay(wQty)}</strong>개` +
+                    (wAnom > 0 ? ` · <span class="cv-meta-warn">⚠ 이상 ${wAnom}건</span>` : '') +
+                  `</span>` +
+                  (itemSubSummary ? `<div class="cv-week-item-pills">${itemSubSummary}</div>` : '') +
+                `</div>` +
+              `</td>` +
+            `</tr>`
+          );
+
+          entries.forEach(renderRowHtml);
+        });
+      }
 
       tbody.innerHTML = htmlParts.join('');
+      const sbListEl = document.getElementById('cv-sidebar-list');
+      if (sbListEl) {
+        sbListEl.innerHTML = sidebarParts.join('') || '<div class="cv-sidebar-empty">표시할 항목이 없습니다.</div>';
+      }
       if (chkAllEl) {
         const allBoxes = tbody.querySelectorAll('.cv-row-check');
         chkAllEl.checked = allBoxes.length > 0 && Array.from(allBoxes).every(b => b.checked);
@@ -11110,29 +11652,34 @@
 
     const cvInp = document.getElementById('cv-item-add-input');
     const cvSug = document.getElementById('cv-item-suggest');
-    cvInp?.addEventListener('input', () => {
+    const renderCvSuggestList = () => {
       if (!cvSug) return;
-      const val = cvInp.value.split(',').pop().trim().toLowerCase();
-      if (!val) { cvSug.style.display = 'none'; return; }
-      const matches = getCvCatalogItems().filter(c =>
-        c.label.toLowerCase().includes(val) || c.code.toLowerCase().includes(val)
-      ).slice(0, 12);
-      if (!matches.length) {
-        cvSug.innerHTML = `<div class="cv-suggest-kw" data-kw="${escCv(val)}">"${escCv(val)}" 키워드로 추가 (유사 품목 전체)</div>`;
-      } else {
-        cvSug.innerHTML =
-          `<div class="cv-suggest-kw" data-kw="${escCv(val)}">🔍 "${escCv(val)}" 포함 품목 묶음으로 추가</div>` +
-          matches.map(m => (
-            `<div class="cv-suggest-item" data-code="${escCv(m.code)}" data-label="${escCv(m.label)}">` +
-              `<span class="cv-sug-code">${escCv(m.code)}</span>` +
-              `<span class="cv-sug-name">${escCv(m.label)}</span>` +
-            `</div>`
-          )).join('');
-      }
+      const val = (cvInp?.value || '').split(',').pop().trim().toLowerCase();
+      const allCatalog = getCvCatalogItems();
+      const matches = (val
+        ? allCatalog.filter(c => c.label.toLowerCase().includes(val) || c.code.toLowerCase().includes(val))
+        : allCatalog
+      ).slice(0, 40);
+      const selectedKeys = new Set((cvState.selectedItems || []).map(x => x.key));
+      const kwHtml = val
+        ? `<div class="cv-suggest-kw" data-kw="${escCv(val)}">🔍 "${escCv(val)}" 포함 품목 묶음으로 추가</div>`
+        : '';
+      const rowsHtml = matches.map(m => {
+        const isChk = selectedKeys.has(m.code);
+        return `<label class="cv-suggest-item${isChk ? ' is-checked' : ''}" data-code="${escCv(m.code)}" data-label="${escCv(m.label)}">` +
+          `<input type="checkbox" class="cv-sug-chk" ${isChk ? 'checked' : ''}>` +
+          `<span class="cv-sug-code">${escCv(m.code)}</span>` +
+          `<span class="cv-sug-name">${escCv(m.label)}</span>` +
+        `</label>`;
+      }).join('');
+      cvSug.innerHTML = kwHtml + (rowsHtml || '<div style="padding:10px;text-align:center;color:#94a3b8;font-size:12px;">일치하는 품목이 없습니다.</div>');
       cvSug.style.display = 'block';
-    });
+    };
+    cvInp?.addEventListener('focus', renderCvSuggestList);
+    cvInp?.addEventListener('input', renderCvSuggestList);
 
     cvSug?.addEventListener('click', (e) => {
+      e.stopPropagation();
       const kwEl = e.target.closest('.cv-suggest-kw');
       if (kwEl) {
         addItemsFromInput(kwEl.getAttribute('data-kw'));
@@ -11140,15 +11687,19 @@
       }
       const itEl = e.target.closest('.cv-suggest-item');
       if (itEl) {
+        e.preventDefault();
         const code = itEl.getAttribute('data-code');
         const label = itEl.getAttribute('data-label');
-        if (code && !cvState.selectedItems.some(x => x.key === code)) {
+        if (!code) return;
+        const existIdx = cvState.selectedItems.findIndex(x => x.key === code);
+        if (existIdx >= 0) {
+          cvState.selectedItems.splice(existIdx, 1);
+        } else {
           cvState.selectedItems.push({ key: code, code, label, matchType: 'code' });
-          saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
-          renderCertVerifyGrid();
         }
-        if (cvInp) cvInp.value = '';
-        cvSug.style.display = 'none';
+        saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
+        renderCertVerifyGrid();
+        renderCvSuggestList();
       }
     });
 
@@ -11164,6 +11715,7 @@
     });
     document.getElementById('cv-btn-add-item')?.addEventListener('click', () => addItemsFromInput(cvInp?.value));
     document.getElementById('cv-btn-clear-items')?.addEventListener('click', () => {
+      cvState.activePresetId = '';
       cvState.selectedItems = [];
       cvState.checkedIds.clear();
       saveCvJson(CV_SELECTED_KEY, []);
@@ -11181,44 +11733,177 @@
       }
     });
 
-    document.getElementById('cv-btn-save-preset')?.addEventListener('click', () => {
-      if (!cvState.selectedItems.length) {
-        alert('먼저 프리셋으로 저장할 품목을 1개 이상 선택해 주세요.');
-        return;
+    document.getElementById('cv-preset-select')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      cvState.activePresetId = pid;
+      cvState.checkedIds.clear();
+      if (!pid) {
+        cvState.selectedItems = [];
+      } else {
+        const found = cvState.presets.find(p => p.id === pid);
+        cvState.selectedItems = found ? (found.items || []).map(x => ({ ...x })) : [];
       }
-      const defName = cvState.selectedItems.map(x => x.label).slice(0, 3).join('·');
-      const name = prompt('저장할 프리셋 이름을 입력하세요:', defName);
-      if (!name || !name.trim()) return;
-      cvState.presets.push({
-        id: 'cvp_' + Date.now(),
-        name: name.trim(),
-        items: cvState.selectedItems.map(x => ({ ...x }))
-      });
-      saveCvJson(CV_PRESETS_KEY, cvState.presets);
-      renderCvPresets();
-      showToast(`프리셋 [${name.trim()}] 저장 완료`);
+      saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
+      renderCertVerifyGrid();
     });
 
-    document.getElementById('cv-preset-list')?.addEventListener('click', (e) => {
-      const delBtn = e.target.closest('[data-preset-del]');
-      if (delBtn) {
-        const pid = delBtn.getAttribute('data-preset-del');
-        cvState.presets = cvState.presets.filter(p => p.id !== pid);
-        saveCvJson(CV_PRESETS_KEY, cvState.presets);
-        renderCvPresets();
+    // 프리셋 설정 모달 로직
+    const cvPresetModal = document.getElementById('cv-preset-modal');
+    const pmDraft = { editId: null, name: '', items: [] };
+    const renderPmSavedList = () => {
+      const listEl = document.getElementById('cv-pm-saved-list');
+      if (!listEl) return;
+      if (!cvState.presets.length) {
+        listEl.innerHTML = '<span class="cv-preset-empty">저장된 프리셋 없음</span>';
         return;
       }
-      const applyBtn = e.target.closest('.cv-preset-apply');
-      if (applyBtn) {
-        const pid = applyBtn.getAttribute('data-preset-id');
-        const found = cvState.presets.find(p => p.id === pid);
-        if (found) {
-          cvState.selectedItems = (found.items || []).map(x => ({ ...x }));
-          cvState.checkedIds.clear();
-          saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
-          renderCertVerifyGrid();
-        }
+      listEl.innerHTML = cvState.presets.map(p => (
+        `<span class="cv-preset-chip${pmDraft.editId === p.id ? ' is-editing' : ''}">` +
+          `<button type="button" class="cv-preset-apply" data-pm-edit="${escCv(p.id)}">${escCv(p.name)} (${(p.items || []).length})</button>` +
+          `<button type="button" class="cv-preset-del" data-pm-del="${escCv(p.id)}" title="삭제">×</button>` +
+        `</span>`
+      )).join('');
+    };
+    const renderPmSearchResults = () => {
+      const resEl = document.getElementById('cv-pm-search-results');
+      const searchEl = document.getElementById('cv-pm-search');
+      if (!resEl) return;
+      const q = (searchEl?.value || '').trim().toLowerCase();
+      const allCatalog = getCvCatalogItems();
+      const matches = (q
+        ? allCatalog.filter(c => c.label.toLowerCase().includes(q) || c.code.toLowerCase().includes(q))
+        : allCatalog
+      ).slice(0, 40);
+      const addedKeys = new Set(pmDraft.items.map(x => x.key));
+      resEl.innerHTML = matches.map(m => {
+        const isAdded = addedKeys.has(m.code);
+        return `<button type="button" class="cv-pm-res-row${isAdded ? ' is-added' : ''}" data-pm-toggle-code="${escCv(m.code)}" data-pm-label="${escCv(m.label)}">` +
+          `<span class="cv-sug-code">${escCv(m.code)}</span>` +
+          `<span class="cv-sug-name">${escCv(m.label)}</span>` +
+          `<span class="cv-pm-res-act">${isAdded ? '✓ 담김' : '+ 담기'}</span>` +
+        `</button>`;
+      }).join('') || '<div style="padding:12px;text-align:center;color:#94a3b8;font-size:12px;">일치하는 품목이 없습니다.</div>';
+    };
+    const renderPmCardItems = () => {
+      const wrap = document.getElementById('cv-pm-card-items');
+      const cntEl = document.getElementById('cv-pm-card-cnt');
+      if (cntEl) cntEl.textContent = String(pmDraft.items.length);
+      if (!wrap) return;
+      if (!pmDraft.items.length) {
+        wrap.innerHTML = '<div class="cv-preset-empty" style="padding:12px;">위 검색창에서 품목을 클릭해 카드에 담아주세요.</div>';
+        return;
       }
+      wrap.innerHTML = pmDraft.items.map((it, idx) => (
+        `<span class="cv-item-chip">` +
+          `<span class="cv-item-chip-type">${it.matchType === 'code' ? escCv(it.code) : '키워드'}</span>` +
+          `<strong>${escCv(it.label)}</strong>` +
+          `<button type="button" class="cv-item-chip-del" data-pm-rem-idx="${idx}" title="제거">×</button>` +
+        `</span>`
+      )).join('');
+    };
+    const resetPmDraft = (presetObj = null) => {
+      pmDraft.editId = presetObj ? presetObj.id : null;
+      pmDraft.name = presetObj ? presetObj.name : '';
+      pmDraft.items = presetObj ? (presetObj.items || []).map(x => ({ ...x })) : [];
+      const nameInp = document.getElementById('cv-pm-name');
+      const searchInp = document.getElementById('cv-pm-search');
+      if (nameInp) nameInp.value = pmDraft.name;
+      if (searchInp) searchInp.value = '';
+      renderPmSavedList();
+      renderPmSearchResults();
+      renderPmCardItems();
+    };
+    const closeCvPresetModal = () => {
+      if (cvPresetModal) cvPresetModal.style.display = 'none';
+    };
+    document.getElementById('cv-btn-open-preset-modal')?.addEventListener('click', () => {
+      if (!cvPresetModal) return;
+      resetPmDraft(null);
+      cvPresetModal.style.display = 'flex';
+      document.getElementById('cv-pm-name')?.focus();
+    });
+    document.getElementById('cv-pm-close')?.addEventListener('click', closeCvPresetModal);
+    document.getElementById('cv-pm-cancel')?.addEventListener('click', closeCvPresetModal);
+    document.getElementById('cv-pm-new-btn')?.addEventListener('click', () => resetPmDraft(null));
+    document.getElementById('cv-pm-clear-card')?.addEventListener('click', () => {
+      pmDraft.items = [];
+      renderPmSearchResults();
+      renderPmCardItems();
+    });
+    document.getElementById('cv-pm-search')?.addEventListener('input', renderPmSearchResults);
+    document.getElementById('cv-pm-search-results')?.addEventListener('click', (e) => {
+      const rowBtn = e.target.closest('[data-pm-toggle-code]');
+      if (!rowBtn) return;
+      const code = rowBtn.getAttribute('data-pm-toggle-code');
+      const label = rowBtn.getAttribute('data-pm-label') || code;
+      const idx = pmDraft.items.findIndex(x => x.key === code);
+      if (idx >= 0) pmDraft.items.splice(idx, 1);
+      else pmDraft.items.push({ key: code, code, label, matchType: 'code' });
+      renderPmSearchResults();
+      renderPmCardItems();
+    });
+    document.getElementById('cv-pm-card-items')?.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-pm-rem-idx]');
+      if (!delBtn) return;
+      const idx = Number(delBtn.getAttribute('data-pm-rem-idx'));
+      if (Number.isFinite(idx) && idx >= 0) {
+        pmDraft.items.splice(idx, 1);
+        renderPmSearchResults();
+        renderPmCardItems();
+      }
+    });
+    document.getElementById('cv-pm-saved-list')?.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-pm-del]');
+      if (delBtn) {
+        const pid = delBtn.getAttribute('data-pm-del');
+        cvState.presets = cvState.presets.filter(p => p.id !== pid);
+        if (cvState.activePresetId === pid) {
+          cvState.activePresetId = '';
+          cvState.selectedItems = [];
+          saveCvJson(CV_SELECTED_KEY, []);
+        }
+        saveCvJson(CV_PRESETS_KEY, cvState.presets);
+        if (pmDraft.editId === pid) resetPmDraft(null);
+        else renderPmSavedList();
+        renderCertVerifyGrid();
+        return;
+      }
+      const editBtn = e.target.closest('[data-pm-edit]');
+      if (editBtn) {
+        const pid = editBtn.getAttribute('data-pm-edit');
+        const found = cvState.presets.find(p => p.id === pid);
+        if (found) resetPmDraft(found);
+      }
+    });
+    document.getElementById('cv-pm-save')?.addEventListener('click', () => {
+      const nameVal = String(document.getElementById('cv-pm-name')?.value || '').trim();
+      if (!nameVal) {
+        alert('프리셋 이름을 입력해 주세요.');
+        document.getElementById('cv-pm-name')?.focus();
+        return;
+      }
+      if (!pmDraft.items.length) {
+        alert('카드에 품목을 1개 이상 담아 주세요.');
+        return;
+      }
+      if (pmDraft.editId) {
+        const target = cvState.presets.find(p => p.id === pmDraft.editId);
+        if (target) {
+          target.name = nameVal;
+          target.items = pmDraft.items.map(x => ({ ...x }));
+          if (cvState.activePresetId === target.id) {
+            cvState.selectedItems = target.items.map(x => ({ ...x }));
+            saveCvJson(CV_SELECTED_KEY, cvState.selectedItems);
+          }
+        }
+      } else {
+        const newId = 'cvp_' + Date.now();
+        cvState.presets.push({ id: newId, name: nameVal, items: pmDraft.items.map(x => ({ ...x })) });
+      }
+      saveCvJson(CV_PRESETS_KEY, cvState.presets);
+      renderCertVerifyGrid();
+      closeCvPresetModal();
+      showToast(`프리셋 [${nameVal}]이 저장되었습니다.`);
     });
 
     document.getElementById('cv-filter-year')?.addEventListener('change', (e) => {
@@ -11236,22 +11921,222 @@
       cvState.checkedIds.clear();
       renderCertVerifyGrid();
     });
+    document.getElementById('cv-view-mode-group')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.plan-seg-btn[data-cv-view]');
+      if (!btn) return;
+      cvState.viewMode = btn.dataset.cvView === 'week' ? 'week' : 'item';
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-anomaly-filter-bar')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('.cv-anom-chip[data-cv-anom]');
+      if (!chip) return;
+      cvState.anomalyFilter = chip.dataset.cvAnom || 'ALL';
+      cvState.anomalyOnly = cvState.anomalyFilter !== 'ALL';
+      renderCertVerifyGrid();
+    });
     document.getElementById('cv-sort-order')?.addEventListener('change', (e) => {
-      cvState.sortOrder = e.target.value === 'asc' ? 'asc' : 'desc';
+      cvState.sortOrder = e.target.value === 'desc' ? 'desc' : 'asc';
       renderCertVerifyGrid();
     });
-    document.getElementById('cv-btn-anomaly-only')?.addEventListener('click', (e) => {
-      cvState.anomalyOnly = !cvState.anomalyOnly;
-      e.currentTarget.classList.toggle('is-active', cvState.anomalyOnly);
+    document.getElementById('cv-btn-anomaly-only')?.addEventListener('click', () => {
+      cvState.anomalyFilter = (cvState.anomalyFilter === 'ALL') ? 'ANY' : 'ALL';
+      cvState.anomalyOnly = cvState.anomalyFilter !== 'ALL';
       renderCertVerifyGrid();
     });
-    document.getElementById('cv-btn-edit-one')?.addEventListener('click', () => {
-      if (cvState.checkedIds.size !== 1) {
-        alert('수정할 내역을 1건 선택해 주세요.');
+    document.getElementById('cv-btn-toggle-extra-cols')?.addEventListener('click', () => {
+      cvState.showExtraCols = !cvState.showExtraCols;
+      saveCvJson('pms_cv_extra_cols_v1', cvState.showExtraCols);
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-sb-expand-all')?.addEventListener('click', () => {
+      cvState.foldedFolders.clear();
+      (cvState._visibleFolderKeys || []).forEach(gk => cvState.expandedFolders.add(gk));
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-sb-collapse-all')?.addEventListener('click', () => {
+      cvState.expandedFolders.clear();
+      (cvState._visibleFolderKeys || []).forEach(gk => cvState.foldedFolders.add(gk));
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-sb-clear-sel')?.addEventListener('click', () => {
+      cvState.selectedFolders.clear();
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-sb-anom-folders-btn')?.addEventListener('click', () => {
+      cvState.anomalyFoldersOnly = !cvState.anomalyFoldersOnly;
+      renderCertVerifyGrid();
+    });
+    document.getElementById('cv-btn-kfi-rematch')?.addEventListener('click', async () => {
+      if (typeof isGuestReadOnly === 'function' && isGuestReadOnly()) return;
+      const btn = document.getElementById('cv-btn-kfi-rematch');
+      await withButtonLoading(btn, '매칭 중...', async () => {
+        const res = typeof syncKfiPassNoToCertRows === 'function' ? syncKfiPassNoToCertRows() : { savedPassUpdated: 0 };
+        const cnt = res?.savedPassUpdated || 0;
+        if (cnt > 0) {
+          saveLocalCertData({ only: ['saved', 'draft', 'quality'] });
+          await saveCertDataToDb(true);
+          renderCertSavedTable();
+          renderCertVerifyGrid();
+          showToast(`KFI 합격표시번호 ${cnt}건을 자동 매칭했습니다.`);
+        } else {
+          showToast('추가로 매칭된 합격표시번호가 없습니다.');
+        }
+      });
+    });
+    let cvSbSearchTimer = null;
+    document.getElementById('cv-sidebar-search')?.addEventListener('input', (e) => {
+      cvState.sidebarSearch = e.target.value || '';
+      clearTimeout(cvSbSearchTimer);
+      cvSbSearchTimer = setTimeout(() => renderCertVerifyGrid(), 150);
+    });
+    document.getElementById('cv-sidebar-footer-btn')?.addEventListener('click', () => {
+      cvState.anomalyFilter = (cvState.anomalyFilter === 'ANY') ? 'ALL' : 'ANY';
+      cvState.anomalyOnly = cvState.anomalyFilter !== 'ALL';
+      renderCertVerifyGrid();
+    });
+    const sbListBindEl = document.getElementById('cv-sidebar-list');
+    if (sbListBindEl) {
+      let cvTipEl = document.getElementById('cv-folder-tooltip');
+      if (!cvTipEl) {
+        cvTipEl = document.createElement('div');
+        cvTipEl.id = 'cv-folder-tooltip';
+        cvTipEl.className = 'cv-folder-tooltip';
+        document.body.appendChild(cvTipEl);
+      }
+      let activeTipFolder = null;
+      const hideCvFolderTip = () => {
+        activeTipFolder = null;
+        if (cvTipEl) cvTipEl.style.display = 'none';
+      };
+      sbListBindEl.addEventListener('mouseover', (e) => {
+        const folder = e.target.closest('.ls-tree-folder[data-cv-folder-tip]');
+        if (!folder) {
+          if (activeTipFolder) hideCvFolderTip();
+          return;
+        }
+        if (activeTipFolder === folder) return;
+        activeTipFolder = folder;
+        try {
+          const data = JSON.parse(folder.getAttribute('data-cv-folder-tip') || '{}');
+          const rowsHtml = (data.items || []).map(it =>
+            `<div class="cv-ft-row"><span class="cv-ft-code">${escCv(it.code || '-')}</span><span class="cv-ft-name">${escCv(it.name || '-')}</span></div>`
+          ).join('');
+          cvTipEl.innerHTML = `<div class="cv-ft-title">${escCv(data.title || '')} (${(data.items || []).length}종)</div>${rowsHtml}`;
+          cvTipEl.style.display = 'block';
+          const rect = folder.getBoundingClientRect();
+          const tipH = cvTipEl.offsetHeight || 120;
+          let top = rect.top;
+          if (top + tipH > window.innerHeight - 12) top = Math.max(12, window.innerHeight - tipH - 12);
+          cvTipEl.style.left = `${Math.round(rect.right + 8)}px`;
+          cvTipEl.style.top = `${Math.round(top)}px`;
+        } catch (err) {
+          hideCvFolderTip();
+        }
+      });
+      sbListBindEl.addEventListener('mouseleave', hideCvFolderTip);
+      sbListBindEl.addEventListener('scroll', hideCvFolderTip);
+    }
+    document.getElementById('cv-sidebar-list')?.addEventListener('click', (e) => {
+      const selChk = e.target.closest('.cv-folder-chk');
+      if (selChk) {
+        e.stopPropagation();
+        const gk = selChk.getAttribute('data-cv-sel-folder');
+        if (gk) {
+          if (selChk.checked) cvState.selectedFolders.add(gk);
+          else cvState.selectedFolders.delete(gk);
+          renderCertVerifyGrid();
+        }
         return;
       }
-      const id = Array.from(cvState.checkedIds)[0];
-      openCertSavedEditModalById(id);
+      const missLotBtn = e.target.closest('[data-cv-register-missing-lot]');
+      if (missLotBtn) {
+        if (typeof isGuestReadOnly === 'function' && isGuestReadOnly()) return;
+        const lotNo = missLotBtn.getAttribute('data-cv-register-missing-lot') || '';
+        const code = missLotBtn.getAttribute('data-cv-code') || '';
+        const name = missLotBtn.getAttribute('data-cv-name') || '';
+        const lineName = missLotBtn.getAttribute('data-cv-line') || '';
+        const mItem = (state.certMasterItems || []).find(it => String(it?.code || '').trim() === code) || {};
+        const sampleRow = (state.certSavedRows || []).find(r => String(r?.code || '').trim() === code) || {};
+        const newDraft = {
+          ...(typeof createNewDraftRow === 'function' ? createNewDraftRow() : { id: 'draft_' + Date.now() }),
+          code,
+          name: mItem.name || name || sampleRow.name || '',
+          spec: mItem.spec || sampleRow.spec || '',
+          formatNo: mItem.formatNo || sampleRow.formatNo || '',
+          type: mItem.inspectType || sampleRow.type || '품질',
+          group: mItem.group || lineName || sampleRow.group || '',
+          lotNo,
+          writeDate: typeof getTodayDateString === 'function' ? getTodayDateString() : new Date().toISOString().slice(0, 10)
+        };
+        if (!Array.isArray(state.certDraftRows)) state.certDraftRows = [];
+        state.certDraftRows.push(newDraft);
+        state.certMode = 'manual';
+        saveLocalCertData({ only: ['draft'] });
+        renderCertDraftTable();
+        if (typeof applyTabSubMode === 'function') applyTabSubMode('tab-certification', 'apply');
+        showToast(`누락 로트 [${lotNo}] 초안이 생성되었습니다. 수량·일자를 입력 후 등록하세요.`);
+        return;
+      }
+      const folderBtn = e.target.closest('[data-cv-toggle-folder]');
+      if (folderBtn) {
+        const gk = folderBtn.getAttribute('data-cv-toggle-folder');
+        if (gk) {
+          const isOpen = !!folderBtn.nextElementSibling?.classList.contains('ls-tree-children');
+          if (isOpen) {
+            cvState.expandedFolders.delete(gk);
+            cvState.foldedFolders.add(gk);
+          } else {
+            cvState.foldedFolders.delete(gk);
+            cvState.expandedFolders.add(gk);
+          }
+          renderCertVerifyGrid();
+        }
+        return;
+      }
+      const jumpRow = e.target.closest('[data-cv-jump-row]');
+      if (jumpRow) {
+        document.querySelectorAll('#cv-sidebar-list .ls-tree-leaf.active').forEach(el => el.classList.remove('active'));
+        jumpRow.classList.add('active');
+        const targetId = jumpRow.getAttribute('data-cv-jump-row');
+        const tr = targetId ? document.querySelector(`#cv-matrix-tbody tr[data-cv-row-id="${CSS.escape(targetId)}"]`) : null;
+        if (tr) {
+          tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          tr.classList.remove('cv-row-flash');
+          void tr.offsetWidth;
+          tr.classList.add('cv-row-flash');
+        }
+        return;
+      }
+      const jumpGrp = e.target.closest('[data-cv-jump-group]');
+      if (jumpGrp) {
+        const gk = jumpGrp.getAttribute('data-cv-jump-group');
+        const tr = gk ? document.querySelector(`#cv-matrix-tbody tr[data-cv-group-key="${CSS.escape(gk)}"]`) : null;
+        if (tr) {
+          tr.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    });
+    const navigateToCertStatusForRows = (rowIds) => {
+      const ids = Array.isArray(rowIds) ? rowIds.filter(Boolean) : (rowIds ? [rowIds] : []);
+      if (ids.length > 0) {
+        state.certFilterIds = new Set(ids);
+        state.certSavedPage = 1;
+      } else {
+        state.certFilterIds = null;
+      }
+      if (typeof applyTabSubMode === 'function') {
+        applyTabSubMode('tab-certification', 'status');
+      }
+      if (typeof renderCertSavedTable === 'function') {
+        renderCertSavedTable();
+      }
+      const savedCard = document.getElementById('cert-saved-table')?.closest('.table-section-card');
+      if (savedCard) savedCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    document.getElementById('cv-btn-go-cert-status')?.addEventListener('click', () => {
+      const ids = Array.from(cvState.checkedIds || []);
+      navigateToCertStatusForRows(ids);
     });
     document.getElementById('cv-check-all')?.addEventListener('change', (e) => {
       const checked = e.target.checked;
@@ -11266,14 +12151,25 @@
       syncCvBulkBar();
     });
 
-    document.getElementById('cv-matrix-tbody')?.addEventListener('click', (e) => {
+    document.getElementById('cv-matrix-tbody')?.addEventListener('click', async (e) => {
+      const jumpBtn = e.target.closest('[data-cv-jump-row]');
+      if (jumpBtn) {
+        const targetId = jumpBtn.getAttribute('data-cv-jump-row');
+        const tr = targetId ? document.querySelector(`#cv-matrix-tbody tr[data-cv-row-id="${CSS.escape(targetId)}"]`) : null;
+        if (tr) {
+          tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          tr.classList.remove('cv-row-flash');
+          void tr.offsetWidth;
+          tr.classList.add('cv-row-flash');
+        }
+        return;
+      }
       const chk = e.target.closest('.cv-row-check');
       if (chk) {
         const id = chk.getAttribute('data-cv-check-id');
         if (id) {
           if (chk.checked) cvState.checkedIds.add(id);
           else cvState.checkedIds.delete(id);
-          syncCvBulkBar();
         }
       }
     });
@@ -11282,50 +12178,8 @@
       const tr = e.target.closest('tr[data-cv-row-id]');
       if (tr) {
         const id = tr.getAttribute('data-cv-row-id');
-        if (id) openCertSavedEditModalById(id);
+        if (id) navigateToCertStatusForRows([id]);
       }
-    });
-
-    document.getElementById('cv-btn-bulk-clear')?.addEventListener('click', () => {
-      cvState.checkedIds.clear();
-      renderCertVerifyGrid();
-    });
-
-    document.getElementById('cv-btn-bulk-apply')?.addEventListener('click', async () => {
-      if (typeof isGuestReadOnly === 'function' && isGuestReadOnly()) return;
-      if (!cvState.checkedIds.size) return;
-      const nextStatus = document.getElementById('cv-bulk-status')?.value || '';
-      const nextType = document.getElementById('cv-bulk-type')?.value || '';
-      const nextInspectDate = document.getElementById('cv-bulk-inspect-date')?.value || '';
-      const nextWeekDate = document.getElementById('cv-bulk-week-date')?.value || '';
-      if (!nextStatus && !nextType && !nextInspectDate && !nextWeekDate) {
-        alert('변경할 항목(상태, 구분, 수검일, 생산주차)을 1개 이상 선택해 주세요.');
-        return;
-      }
-      const btn = document.getElementById('cv-btn-bulk-apply');
-      await withButtonLoading(btn, '적용 중...', async () => {
-        let changed = 0;
-        (state.certSavedRows || []).forEach(r => {
-          if (!cvState.checkedIds.has(r.id)) return;
-          if (nextStatus) r.status = nextStatus;
-          if (nextType) r.type = nextType;
-          if (nextInspectDate) r.inspectDate = nextInspectDate;
-          if (nextWeekDate) r.weekDate = nextWeekDate;
-          changed += 1;
-        });
-        if (changed > 0) {
-          saveLocalCertData();
-          await saveCertDataToDb(true);
-          renderCertSavedTable();
-          cvState.checkedIds.clear();
-          document.getElementById('cv-bulk-status').value = '';
-          document.getElementById('cv-bulk-type').value = '';
-          document.getElementById('cv-bulk-inspect-date').value = '';
-          document.getElementById('cv-bulk-week-date').value = '';
-          renderCertVerifyGrid();
-          showToast(`${changed}건 일괄 수정 및 저장 완료`);
-        }
-      });
     });
 
     // 3-D3. [등록취소] 버튼 (등록완료 상태만 취소 가능; 품검요청·검정신청·일정완료 불가)
@@ -11489,6 +12343,8 @@
           }
           renderQualityTable();
           renderCertSavedTable();
+          if (typeof renderAttendanceModule === 'function' && state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule') renderAttendanceModule();
+          if (typeof updateNavBadges === 'function') updateNavBadges();
 
           showToast(`선택한 ${checkedBoxes.length}건이 [합격] 처리되어 검정현황의 일정이 완료되었습니다`);
           if (checkAllQuality) checkAllQuality.checked = false;
@@ -11540,6 +12396,8 @@
 
         renderQualityTable();
         renderCertSavedTable();
+        if (typeof renderAttendanceModule === 'function' && state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule') renderAttendanceModule();
+        if (typeof updateNavBadges === 'function') updateNavBadges();
         showToast(`선택한 ${restoredCount}건의 합격이 취소되어 품검 대기 목록으로 복원되었습니다.`);
         if (checkAllQuality) checkAllQuality.checked = false;
       });
@@ -11583,6 +12441,8 @@
 
         renderQualityTable();
         renderCertSavedTable();
+        if (typeof renderAttendanceModule === 'function' && state.currentTab === 'tab-attendance' && state.calendarMode === 'schedule') renderAttendanceModule();
+        if (typeof updateNavBadges === 'function') updateNavBadges();
 
         showToast(`선택한 ${checkedBoxes.length}건이 [부적합] 처리되었습니다. 검정현황에서 다시 품검요청할 수 있습니다.`);
         if (checkAllQuality) checkAllQuality.checked = false;
@@ -11693,6 +12553,993 @@
     if (btnExportCsv) {
       btnExportCsv.addEventListener('click', () => exportCertSavedToCsv());
     }
+
+    // 5-B. 스티커 출력 모달 (제조명판 / QR BOX)
+    (() => {
+      const CS_PRESETS_KEY = 'pms_cert_sticker_presets_v1';
+      const CS_ITEM_MAP_KEY = 'pms_cert_sticker_item_map_v1';
+
+      const DEFAULT_CS_PRESETS = [
+        {
+          id: 'np_acbw06',
+          mode: 'nameplate',
+          name: '발신기 6단자 (35×20mm · QR)',
+          shape: 'rect',
+          widthMm: 35,
+          heightMm: 20,
+          printBorder: false,
+          np: { ymOn: true, ymX: 11.5, ymY: 13.0, ymFs: 5.5, snOn: true, snX: 11.5, snY: 15.3, snFs: 5.5, qrOn: true, qrX: 25.5, qrY: 2.5, qrSz: 7.0, qrTpl: '{code}/{lot}/{serial}/{ym}', pad: 0 }
+        },
+        {
+          id: 'np_awvs',
+          mode: 'nameplate',
+          name: '무선 발신기 AWVS (39×18mm)',
+          shape: 'rect',
+          widthMm: 39,
+          heightMm: 18,
+          printBorder: false,
+          np: { ymOn: true, ymX: 15.5, ymY: 11.8, ymFs: 5.5, snOn: true, snX: 10.5, snY: 13.8, snFs: 5.5, qrOn: false, qrX: 28, qrY: 3, qrSz: 7, qrTpl: '{code}/{lot}/{serial}/{ym}', pad: 0 }
+        },
+        {
+          id: 'np_b5w',
+          mode: 'nameplate',
+          name: '무선 혼&스트로브 B5W (38×18mm)',
+          shape: 'rect',
+          widthMm: 38,
+          heightMm: 18,
+          printBorder: false,
+          np: { ymOn: true, ymX: 15.0, ymY: 11.8, ymFs: 5.5, snOn: true, snX: 10.0, snY: 13.8, snFs: 5.5, qrOn: false, qrX: 28, qrY: 3, qrSz: 7, qrTpl: '{code}/{lot}/{serial}/{ym}', pad: 0 }
+        },
+        {
+          id: 'np_eiw25',
+          mode: 'nameplate',
+          name: '비상콘센트 EIW-25 (60×23mm · QR)',
+          shape: 'rect',
+          widthMm: 60,
+          heightMm: 23,
+          printBorder: false,
+          np: { ymOn: true, ymX: 11.5, ymY: 16.5, ymFs: 6.0, snOn: true, snX: 11.5, snY: 19.0, snFs: 6.0, qrOn: true, qrX: 21.0, qrY: 8.0, qrSz: 7.0, qrTpl: '{code}/{lot}/{serial}/{ym}', pad: 0 }
+        },
+        {
+          id: 'np_b2slx45',
+          mode: 'nameplate',
+          name: '시각경보기 B2SLx-45 (48×17mm · QR)',
+          shape: 'rect',
+          widthMm: 48,
+          heightMm: 17,
+          printBorder: false,
+          np: { ymOn: true, ymX: 31.5, ymY: 9.0, ymFs: 5.5, snOn: true, snX: 31.5, snY: 11.5, snFs: 5.5, qrOn: true, qrX: 40.0, qrY: 3.5, qrSz: 6.5, qrTpl: '{code}/{lot}/{serial}/{ym}', pad: 0 }
+        },
+        {
+          id: 'qb_default',
+          mode: 'qrbox',
+          name: 'QR BOX 기본 (80×50mm)',
+          shape: 'roundrect',
+          widthMm: 80,
+          heightMm: 50,
+          printBorder: true,
+          qb: { qrOn: true, qrX: 5, qrY: 10, qrSz: 28, nameOn: true, nameX: 36, nameY: 10, nameFs: 10, codeOn: true, codeX: 36, codeY: 20, codeFs: 9, lotOn: true, lotX: 36, lotY: 28, lotFs: 9, qtyOn: true, qtyX: 36, qtyY: 36, qtyFs: 9.5 }
+        }
+      ];
+
+      const loadCsJson = (k, fb) => {
+        try {
+          const raw = localStorage.getItem(k);
+          return raw ? JSON.parse(raw) : fb;
+        } catch {
+          return fb;
+        }
+      };
+      const saveCsJson = (k, v) => {
+        try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
+      };
+
+      let csPresets = loadCsJson(CS_PRESETS_KEY, null);
+      if (!Array.isArray(csPresets) || !csPresets.length) {
+        csPresets = JSON.parse(JSON.stringify(DEFAULT_CS_PRESETS));
+        saveCsJson(CS_PRESETS_KEY, csPresets);
+      }
+      let csItemMap = loadCsJson(CS_ITEM_MAP_KEY, {});
+
+      let csMode = 'nameplate';
+      let csActivePresetId = '';
+      let csTargetRow = null;
+      let csQueue = [];
+      let csQueueIdx = 0;
+      let csPrintedIds = new Set();
+      let csQueueConfigMap = {};
+      let csSelectedField = '';
+      let csLastPxPerMm = 1;
+      let csNpSampleMode = false;
+      let csLastSampleCnt = 2;
+
+      const CS_FIELD_INPUT_MAP = {
+        'np-ym': { x: 'cs-np-ym-x', y: 'cs-np-ym-y' },
+        'np-sn': { x: 'cs-np-sn-x', y: 'cs-np-sn-y' },
+        'np-qr': { x: 'cs-np-qr-x', y: 'cs-np-qr-y' },
+        'qb-qr': { x: 'cs-qb-qr-x', y: 'cs-qb-qr-y' },
+        'qb-name': { x: 'cs-qb-name-x', y: 'cs-qb-name-y' },
+        'qb-code': { x: 'cs-qb-code-x', y: 'cs-qb-code-y' },
+        'qb-lot': { x: 'cs-qb-lot-x', y: 'cs-qb-lot-y' },
+        'qb-qty': { x: 'cs-qb-qty-x', y: 'cs-qb-qty-y' }
+      };
+
+      const modal = document.getElementById('cert-sticker-modal');
+      const $ = (id) => document.getElementById(id);
+
+      const getNpPrintRange = () => {
+        const fromN = Math.max(0, parseInt($('cs-np-from')?.value || '1', 10) || 1);
+        const toN = Math.max(fromN, parseInt($('cs-np-to')?.value || String(fromN), 10) || fromN);
+        const totalCnt = toN - fromN + 1;
+        const isDesc = ($('cs-serial-order')?.value || 'asc') === 'desc';
+        if (csNpSampleMode) {
+          const sampleCnt = Math.max(1, parseInt($('cs-np-sample-cnt')?.value || '2', 10) || 2);
+          if (isDesc) {
+            const startN = Math.max(fromN, toN - sampleCnt + 1);
+            return { fromN: startN, toN, totalCnt, printCnt: toN - startN + 1, isDesc };
+          }
+          const endN = Math.min(toN, fromN + sampleCnt - 1);
+          return { fromN, toN: endN, totalCnt, printCnt: endN - fromN + 1, isDesc };
+        }
+        return { fromN, toN, totalCnt, printCnt: totalCnt, isDesc };
+      };
+
+      const syncNpRangeButtons = () => {
+        const btnAll = $('cs-np-mode-all');
+        const btnSample = $('cs-np-mode-sample');
+        if (btnAll) {
+          btnAll.classList.toggle('btn-primary', !csNpSampleMode);
+          btnAll.classList.toggle('btn-outline', csNpSampleMode);
+          btnAll.classList.toggle('is-active', !csNpSampleMode);
+        }
+        if (btnSample) {
+          btnSample.classList.toggle('btn-primary', csNpSampleMode);
+          btnSample.classList.toggle('btn-outline', !csNpSampleMode);
+          btnSample.classList.toggle('is-active', csNpSampleMode);
+        }
+      };
+
+      const getYmFromRow = (row) => {
+        const d = String(row?.weekDate || row?.inspectDate || row?.writeDate || '').trim();
+        const m = d.match(/^(\d{4})-(\d{2})/);
+        if (m) return `${m[1]}.${m[2]}`;
+        const now = new Date();
+        return `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}`;
+      };
+
+      const padSerial = (n, padLen) => {
+        const s = String(n);
+        return padLen > 0 ? s.padStart(padLen, '0') : s;
+      };
+
+      const syncPresetDropdown = () => {
+        const sel = $('cs-preset-select');
+        if (!sel) return;
+        const list = csPresets.filter(p => p.mode === csMode);
+        sel.innerHTML = list.map(p => `<option value="${escapeHtmlPlan(p.id)}">${escapeHtmlPlan(p.name)}</option>`).join('');
+        if (!list.some(p => p.id === csActivePresetId)) {
+          csActivePresetId = list[0]?.id || '';
+        }
+        sel.value = csActivePresetId;
+      };
+
+      const readFormToPreset = (basePreset) => {
+        const p = JSON.parse(JSON.stringify(basePreset || {}));
+        p.mode = csMode;
+        p.name = ($('cs-preset-name')?.value || '').trim() || '이름 없는 양식';
+        p.shape = $('cs-shape')?.value || 'rect';
+        p.serialOrder = $('cs-serial-order')?.value === 'desc' ? 'desc' : 'asc';
+        p.widthMm = Math.max(5, Number($('cs-width-mm')?.value) || 35);
+        p.heightMm = Math.max(5, Number($('cs-height-mm')?.value) || 20);
+        p.cols = Number($('cs-cols')?.value) === 2 ? 2 : 1;
+        p.colGapMm = Math.max(0, Number($('cs-col-gap-mm')?.value) ?? 2);
+        p.printBorder = !!$('cs-print-border')?.checked;
+        if (csMode === 'nameplate') {
+          p.np = {
+            ymOn: !!$('cs-np-ym-on')?.checked,
+            ymX: Number($('cs-np-ym-x')?.value) || 0,
+            ymY: Number($('cs-np-ym-y')?.value) || 0,
+            ymFs: Math.max(3, Number($('cs-np-ym-fs')?.value) || 6),
+            snOn: !!$('cs-np-sn-on')?.checked,
+            snX: Number($('cs-np-sn-x')?.value) || 0,
+            snY: Number($('cs-np-sn-y')?.value) || 0,
+            snFs: Math.max(3, Number($('cs-np-sn-fs')?.value) || 6),
+            qrOn: !!$('cs-np-qr-on')?.checked,
+            qrX: Number($('cs-np-qr-x')?.value) || 0,
+            qrY: Number($('cs-np-qr-y')?.value) || 0,
+            qrSz: Math.max(3, Number($('cs-np-qr-sz')?.value) || 7),
+            qrTpl: ($('cs-np-qr-tpl')?.value || '').trim() || '{code}/{lot}/{serial}/{ym}',
+            pad: Number($('cs-np-pad')?.value) || 0
+          };
+        } else {
+          p.qb = {
+            qrOn: !!$('cs-qb-qr-on')?.checked,
+            qrX: Number($('cs-qb-qr-x')?.value) || 0,
+            qrY: Number($('cs-qb-qr-y')?.value) || 0,
+            qrSz: Math.max(5, Number($('cs-qb-qr-sz')?.value) || 28),
+            nameOn: !!$('cs-qb-name-on')?.checked,
+            nameX: Number($('cs-qb-name-x')?.value) || 0,
+            nameY: Number($('cs-qb-name-y')?.value) || 0,
+            nameFs: Math.max(4, Number($('cs-qb-name-fs')?.value) || 10),
+            codeOn: !!$('cs-qb-code-on')?.checked,
+            codeX: Number($('cs-qb-code-x')?.value) || 0,
+            codeY: Number($('cs-qb-code-y')?.value) || 0,
+            codeFs: Math.max(4, Number($('cs-qb-code-fs')?.value) || 9),
+            lotOn: !!$('cs-qb-lot-on')?.checked,
+            lotX: Number($('cs-qb-lot-x')?.value) || 0,
+            lotY: Number($('cs-qb-lot-y')?.value) || 0,
+            lotFs: Math.max(4, Number($('cs-qb-lot-fs')?.value) || 9),
+            qtyOn: !!$('cs-qb-qty-on')?.checked,
+            qtyX: Number($('cs-qb-qty-x')?.value) || 0,
+            qtyY: Number($('cs-qb-qty-y')?.value) || 0,
+            qtyFs: Math.max(4, Number($('cs-qb-qty-fs')?.value) || 9.5)
+          };
+        }
+        return p;
+      };
+
+      const applyPresetToForm = (p) => {
+        if (!p) return;
+        $('cs-preset-name').value = p.name || '';
+        $('cs-shape').value = p.shape || 'rect';
+        if ($('cs-serial-order')) $('cs-serial-order').value = p.serialOrder === 'desc' ? 'desc' : 'asc';
+        $('cs-width-mm').value = p.widthMm ?? 35;
+        $('cs-height-mm').value = p.heightMm ?? 20;
+        if ($('cs-cols')) $('cs-cols').value = String(p.cols === 2 ? 2 : 1);
+        if ($('cs-col-gap-mm')) $('cs-col-gap-mm').value = p.colGapMm ?? 2;
+        $('cs-print-border').checked = !!p.printBorder;
+        if (csMode === 'nameplate') {
+          const np = p.np || {};
+          $('cs-np-ym-on').checked = np.ymOn !== false;
+          $('cs-np-ym-x').value = np.ymX ?? 11.5;
+          $('cs-np-ym-y').value = np.ymY ?? 13.0;
+          $('cs-np-ym-fs').value = np.ymFs ?? 5.5;
+          $('cs-np-sn-on').checked = np.snOn !== false;
+          $('cs-np-sn-x').value = np.snX ?? 11.5;
+          $('cs-np-sn-y').value = np.snY ?? 15.3;
+          $('cs-np-sn-fs').value = np.snFs ?? 5.5;
+          $('cs-np-qr-on').checked = !!np.qrOn;
+          $('cs-np-qr-x').value = np.qrX ?? 25.5;
+          $('cs-np-qr-y').value = np.qrY ?? 2.5;
+          $('cs-np-qr-sz').value = np.qrSz ?? 7;
+          $('cs-np-qr-tpl').value = np.qrTpl || '{code}/{lot}/{serial}/{ym}';
+          $('cs-np-pad').value = String(np.pad || 0);
+        } else {
+          const qb = p.qb || {};
+          $('cs-qb-qr-on').checked = qb.qrOn !== false;
+          $('cs-qb-qr-x').value = qb.qrX ?? 5;
+          $('cs-qb-qr-y').value = qb.qrY ?? 10;
+          $('cs-qb-qr-sz').value = qb.qrSz ?? 28;
+          $('cs-qb-name-on').checked = qb.nameOn !== false;
+          $('cs-qb-name-x').value = qb.nameX ?? 36;
+          $('cs-qb-name-y').value = qb.nameY ?? 10;
+          $('cs-qb-name-fs').value = qb.nameFs ?? 10;
+          $('cs-qb-code-on').checked = qb.codeOn !== false;
+          $('cs-qb-code-x').value = qb.codeX ?? 36;
+          $('cs-qb-code-y').value = qb.codeY ?? 20;
+          $('cs-qb-code-fs').value = qb.codeFs ?? 9;
+          $('cs-qb-lot-on').checked = qb.lotOn !== false;
+          $('cs-qb-lot-x').value = qb.lotX ?? 36;
+          $('cs-qb-lot-y').value = qb.lotY ?? 28;
+          $('cs-qb-lot-fs').value = qb.lotFs ?? 9;
+          $('cs-qb-qty-on').checked = qb.qtyOn !== false;
+          $('cs-qb-qty-x').value = qb.qtyX ?? 36;
+          $('cs-qb-qty-y').value = qb.qtyY ?? 36;
+          $('cs-qb-qty-fs').value = qb.qtyFs ?? 9.5;
+        }
+      };
+
+      const buildNameplateQrText = (tpl, serialStr) => {
+        const code = String(csTargetRow?.code || '').trim();
+        const lot = String(csTargetRow?.lotNo || '').trim();
+        const ym = ($('cs-np-ym')?.value || '').trim();
+        return String(tpl || '{code}/{lot}/{serial}/{ym}')
+          .replace(/\{code\}/g, code)
+          .replace(/\{lot\}/g, lot)
+          .replace(/\{serial\}/g, serialStr)
+          .replace(/\{ym\}/g, ym);
+      };
+
+      const syncQrBoxQrVal = () => {
+        const code = ($('cs-qb-code')?.value || '').trim();
+        const lot = ($('cs-qb-lot')?.value || '').trim();
+        const qty = ($('cs-qb-qty')?.value || '').trim();
+        const ym = ($('cs-qb-ym')?.value || '').trim();
+        if ($('cs-qb-qr-val')) {
+          $('cs-qb-qr-val').value = `${code} / ${lot} / ${qty} / ${ym}`;
+        }
+      };
+
+      const renderCsPreview = () => {
+        const p = readFormToPreset();
+        const stage = $('cs-preview-stage');
+        const label = $('cs-preview-label');
+        const meta = $('cs-preview-meta');
+        if (!stage || !label) return;
+
+        const maxW = Math.max(200, (stage.clientWidth || 360) - 36);
+        const maxH = Math.max(160, (stage.clientHeight || 360) - 36);
+        const isTwoCol = p.cols === 2;
+        const totalPreviewW = isTwoCol ? (p.widthMm * 2 + p.colGapMm) : p.widthMm;
+        const pxPerMm = Math.min(maxW / totalPreviewW, maxH / p.heightMm, 12);
+        csLastPxPerMm = pxPerMm;
+
+        const gapWrap = $('cs-col-gap-wrap');
+        if (gapWrap) gapWrap.style.opacity = isTwoCol ? '1' : '0.45';
+        if ($('cs-col-gap-mm')) $('cs-col-gap-mm').disabled = !isTwoCol;
+
+        const pvRow = $('cs-preview-row');
+        if (pvRow) pvRow.style.gap = isTwoCol ? `${(p.colGapMm * pxPerMm).toFixed(1)}px` : '0px';
+
+        const shapeCls = 'cs-preview-label' + (p.shape === 'roundrect' ? ' is-roundrect' : p.shape === 'circle' ? ' is-circle' : '');
+        label.className = shapeCls;
+        label.style.width = `${(p.widthMm * pxPerMm).toFixed(1)}px`;
+        label.style.height = `${(p.heightMm * pxPerMm).toFixed(1)}px`;
+
+        const labelR = $('cs-preview-label-r');
+        if (labelR) {
+          labelR.style.display = isTwoCol ? 'block' : 'none';
+          labelR.className = `${shapeCls} cs-preview-label-r`;
+          labelR.style.width = label.style.width;
+          labelR.style.height = label.style.height;
+        }
+
+        const ptToPx = (pt) => (pt * 0.352778 * pxPerMm).toFixed(1);
+        const selCls = (fk) => csSelectedField === fk ? ' is-selected' : '';
+
+        const buildPreviewItems = (sampleOffset, interactive) => {
+          const items = [];
+          const attr = (fk) => interactive ? ` data-cs-field="${fk}"` : '';
+          const clsExtra = (fk) => interactive ? selCls(fk) : '';
+          if (csMode === 'nameplate') {
+            const { fromN, toN, isDesc } = getNpPrintRange();
+            const ymVal = ($('cs-np-ym')?.value || '').trim();
+            const rawNum = isDesc ? Math.max(fromN, toN - sampleOffset) : Math.min(toN, fromN + sampleOffset);
+            const sampleSn = padSerial(rawNum, p.np.pad);
+            if (p.np.ymOn) {
+              items.push(`<span class="cs-pv-item${clsExtra('np-ym')}"${attr('np-ym')} style="left:${(p.np.ymX * pxPerMm).toFixed(1)}px; top:${(p.np.ymY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(p.np.ymFs)}px;">${escapeHtmlPlan(ymVal)}</span>`);
+            }
+            if (p.np.snOn) {
+              items.push(`<span class="cs-pv-item${clsExtra('np-sn')}"${attr('np-sn')} style="left:${(p.np.snX * pxPerMm).toFixed(1)}px; top:${(p.np.snY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(p.np.snFs)}px;">${escapeHtmlPlan(sampleSn)}</span>`);
+            }
+            if (p.np.qrOn) {
+              const qrData = createProductTagQrDataUrl(buildNameplateQrText(p.np.qrTpl, sampleSn));
+              if (qrData) {
+                const sPx = (p.np.qrSz * pxPerMm).toFixed(1);
+                items.push(`<img class="cs-pv-qr${clsExtra('np-qr')}"${attr('np-qr')} draggable="false" src="${qrData}" style="left:${(p.np.qrX * pxPerMm).toFixed(1)}px; top:${(p.np.qrY * pxPerMm).toFixed(1)}px; width:${sPx}px; height:${sPx}px;">`);
+              }
+            }
+          } else {
+            const qb = p.qb;
+            if (qb.qrOn) {
+              const qrData = createProductTagQrDataUrl(($('cs-qb-qr-val')?.value || '').trim());
+              if (qrData) {
+                const sPx = (qb.qrSz * pxPerMm).toFixed(1);
+                items.push(`<img class="cs-pv-qr${clsExtra('qb-qr')}"${attr('qb-qr')} draggable="false" src="${qrData}" style="left:${(qb.qrX * pxPerMm).toFixed(1)}px; top:${(qb.qrY * pxPerMm).toFixed(1)}px; width:${sPx}px; height:${sPx}px;">`);
+              }
+            }
+            if (qb.nameOn) {
+              items.push(`<span class="cs-pv-item${clsExtra('qb-name')}"${attr('qb-name')} style="left:${(qb.nameX * pxPerMm).toFixed(1)}px; top:${(qb.nameY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(qb.nameFs)}px; font-weight:700;">${escapeHtmlPlan($('cs-qb-name')?.value || '')}</span>`);
+            }
+            if (qb.codeOn) {
+              items.push(`<span class="cs-pv-item${clsExtra('qb-code')}"${attr('qb-code')} style="left:${(qb.codeX * pxPerMm).toFixed(1)}px; top:${(qb.codeY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(qb.codeFs)}px;">${escapeHtmlPlan($('cs-qb-code')?.value || '')}</span>`);
+            }
+            if (qb.lotOn) {
+              items.push(`<span class="cs-pv-item${clsExtra('qb-lot')}"${attr('qb-lot')} style="left:${(qb.lotX * pxPerMm).toFixed(1)}px; top:${(qb.lotY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(qb.lotFs)}px;">LOT: ${escapeHtmlPlan($('cs-qb-lot')?.value || '')}</span>`);
+            }
+            if (qb.qtyOn) {
+              items.push(`<span class="cs-pv-item${clsExtra('qb-qty')}"${attr('qb-qty')} style="left:${(qb.qtyX * pxPerMm).toFixed(1)}px; top:${(qb.qtyY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(qb.qtyFs)}px; font-weight:700;">수량: ${escapeHtmlPlan($('cs-qb-qty')?.value || '')}</span>`);
+            }
+          }
+          return items.join('');
+        };
+
+        if (csMode === 'nameplate') {
+          const { totalCnt, printCnt } = getNpPrintRange();
+          const cntInput = $('cs-np-sample-cnt');
+          if (cntInput && !csNpSampleMode) {
+            cntInput.value = String(totalCnt);
+          }
+          if (meta) {
+            meta.textContent = csNpSampleMode
+              ? `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · 샘플 ${printCnt.toLocaleString()}매 (전체 ${totalCnt.toLocaleString()}매)`
+              : `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · ${totalCnt.toLocaleString()}매`;
+          }
+        } else {
+          const copies = Math.max(1, parseInt($('cs-qb-copies')?.value || '1', 10) || 1);
+          if (meta) meta.textContent = `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · ${copies}매`;
+        }
+        label.innerHTML = buildPreviewItems(0, true);
+        if (labelR && isTwoCol) {
+          labelR.innerHTML = buildPreviewItems(1, false);
+        }
+      };
+
+      const saveCurrentQueueAssignment = () => {
+        if (!csTargetRow?.id) return;
+        csQueueConfigMap[csTargetRow.id] = { mode: csMode, presetId: csActivePresetId };
+        const code = String(csTargetRow.code || '').trim();
+        if (code && csActivePresetId) {
+          csItemMap[`${code}::${csMode}`] = csActivePresetId;
+          saveCsJson(CS_ITEM_MAP_KEY, csItemMap);
+        }
+      };
+
+      const setCsMode = (nextMode, explicitPresetId) => {
+        csMode = nextMode === 'qrbox' ? 'qrbox' : 'nameplate';
+        document.querySelectorAll('#cs-mode-seg .plan-seg-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.csMode === csMode);
+        });
+        $('cs-sec-nameplate').style.display = csMode === 'nameplate' ? '' : 'none';
+        $('cs-sec-qrbox').style.display = csMode === 'qrbox' ? '' : 'none';
+
+        const code = String(csTargetRow?.code || '').trim();
+        const mappedId = explicitPresetId || csItemMap[`${code}::${csMode}`];
+        if (mappedId && csPresets.some(p => p.id === mappedId && p.mode === csMode)) {
+          csActivePresetId = mappedId;
+        }
+        syncPresetDropdown();
+        const cur = csPresets.find(p => p.id === csActivePresetId);
+        applyPresetToForm(cur);
+        saveCurrentQueueAssignment();
+        renderCsQueueBar();
+        renderCsPreview();
+      };
+
+      const renderCsQueueBar = () => {
+        const bar = $('cs-queue-bar');
+        const list = $('cs-queue-list');
+        const lbl = $('cs-queue-label');
+        const btnAll = $('cs-btn-print-all');
+        const hasQueue = csQueue.length > 1;
+        if (bar) bar.style.display = hasQueue ? 'flex' : 'none';
+        if (btnAll) btnAll.style.display = hasQueue ? '' : 'none';
+        if (!hasQueue || !list) return;
+        const doneCnt = csQueue.filter(r => csPrintedIds.has(r.id)).length;
+        if (lbl) lbl.textContent = `출력 예약 (${doneCnt}/${csQueue.length}건 완료)`;
+        list.innerHTML = csQueue.map((r, idx) => {
+          const isAct = idx === csQueueIdx;
+          const isDone = csPrintedIds.has(r.id);
+          const lot = r.lotNo ? ` · ${r.lotNo}` : '';
+          const cfg = csQueueConfigMap[r.id];
+          const code = String(r.code || '').trim();
+          const m = cfg?.mode || csMode;
+          const pid = cfg?.presetId || csItemMap[`${code}::${m}`];
+          const pObj = csPresets.find(x => x.id === pid && x.mode === m);
+          const pTag = pObj ? ` [${pObj.name}]` : '';
+          return `<button type="button" class="cs-queue-chip${isAct ? ' is-active' : ''}${isDone ? ' is-done' : ''}" data-cs-qidx="${idx}" title="${escapeHtmlPlan(pObj?.name || '')}">${isDone ? '✓ ' : `${idx + 1}. `}${escapeHtmlPlan(r.code || '-')}${escapeHtmlPlan(lot)}</button>`;
+        }).join('');
+      };
+
+      const loadCsRowIntoEditor = (row) => {
+        if (!row) return;
+        csTargetRow = row;
+        const dispName = getDisplayNameByCode(row.code, row.name) || row.name || '';
+        $('cs-target-summary').textContent = `${row.code || '-'} · ${dispName} · LOT ${row.lotNo || '-'} · 제조번호 ${row.from || '-'}~${row.to || '-'} · 수량 ${formatNumberDisplay(parseSafeInt(row.qty))}`;
+        if ($('cs-sel-name')) {
+          $('cs-sel-name').textContent = dispName || '-';
+          $('cs-sel-name').title = dispName || '';
+        }
+        if ($('cs-sel-code')) $('cs-sel-code').textContent = row.code || '-';
+        if ($('cs-sel-lot')) $('cs-sel-lot').textContent = row.lotNo || '-';
+
+        const ym = getYmFromRow(row);
+        $('cs-np-ym').value = ym;
+        const fNum = Math.max(1, parseSafeInt(row.from) || 1);
+        const tNum = Math.max(fNum, parseSafeInt(row.to) || fNum);
+        $('cs-np-from').value = fNum;
+        $('cs-np-to').value = tNum;
+        csNpSampleMode = false;
+        syncNpRangeButtons();
+
+        $('cs-qb-name').value = dispName;
+        $('cs-qb-code').value = row.code || '';
+        $('cs-qb-lot').value = row.lotNo || '';
+        $('cs-qb-qty').value = String(parseSafeInt(row.qty) || 0);
+        $('cs-qb-ym').value = ym;
+        $('cs-qb-copies').value = 1;
+        syncQrBoxQrVal();
+
+        const savedCfg = csQueueConfigMap[row.id];
+        setCsMode(savedCfg?.mode || csMode, savedCfg?.presetId || '');
+      };
+
+      const openCertStickerModal = (rows) => {
+        const list = Array.isArray(rows) ? rows.filter(Boolean) : (rows ? [rows] : []);
+        if (!list.length || !modal) return;
+        csQueue = list;
+        csQueueIdx = 0;
+        csPrintedIds = new Set();
+        csQueueConfigMap = {};
+        modal.style.display = 'flex';
+        loadCsRowIntoEditor(csQueue[0]);
+      };
+
+      const closeCsModal = () => {
+        if (modal) modal.style.display = 'none';
+      };
+
+      document.getElementById('btn-cert-sticker-print')?.addEventListener('click', () => {
+        const checkedBoxes = Array.from(document.querySelectorAll('#cert-saved-tbody .check-cert-saved-row:checked'));
+        if (checkedBoxes.length === 0) {
+          alert('스티커를 출력할 내역을 1건 이상 선택해 주세요.');
+          return;
+        }
+        const rows = checkedBoxes
+          .map(chk => (state.certSavedRows || []).find(r => r && r.id === chk.dataset.id))
+          .filter(Boolean);
+        if (rows.length) openCertStickerModal(rows);
+      });
+
+      $('cs-queue-list')?.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-cs-qidx]');
+        if (!chip) return;
+        const idx = Number(chip.dataset.csQidx);
+        if (Number.isFinite(idx) && csQueue[idx]) {
+          csQueueIdx = idx;
+          loadCsRowIntoEditor(csQueue[idx]);
+        }
+      });
+
+      $('cs-np-pos-toggle')?.addEventListener('click', () => {
+        const box = $('cs-np-pos-detail');
+        const btn = $('cs-np-pos-toggle');
+        if (!box || !btn) return;
+        const open = box.style.display === 'none';
+        box.style.display = open ? '' : 'none';
+        btn.textContent = open ? '접기 (위치·QR 포맷) ▴' : '자세히 보기 (위치·QR 포맷 조정) ▾';
+      });
+
+      $('cs-qb-pos-toggle')?.addEventListener('click', () => {
+        const box = $('cs-qb-pos-detail');
+        const btn = $('cs-qb-pos-toggle');
+        if (!box || !btn) return;
+        const open = box.style.display === 'none';
+        box.style.display = open ? '' : 'none';
+        btn.textContent = open ? '접기 (위치 조정) ▴' : '자세히 보기 (위치 조정) ▾';
+      });
+
+      $('cs-btn-close-x')?.addEventListener('click', closeCsModal);
+      $('cs-btn-close')?.addEventListener('click', closeCsModal);
+      modal?.addEventListener('click', (e) => { if (e.target === modal) closeCsModal(); });
+
+      document.querySelectorAll('#cs-mode-seg .plan-seg-btn').forEach(btn => {
+        btn.addEventListener('click', () => setCsMode(btn.dataset.csMode));
+      });
+
+      $('cs-preset-select')?.addEventListener('change', (e) => {
+        csActivePresetId = e.target.value;
+        const cur = csPresets.find(p => p.id === csActivePresetId);
+        applyPresetToForm(cur);
+        saveCurrentQueueAssignment();
+        renderCsQueueBar();
+        renderCsPreview();
+      });
+
+      $('cs-btn-new-preset')?.addEventListener('click', () => {
+        const npNew = {
+          id: 'cs_' + Date.now(),
+          mode: csMode,
+          name: csMode === 'nameplate' ? '새 제조명판 양식' : '새 QR BOX 양식',
+          shape: 'rect',
+          widthMm: csMode === 'nameplate' ? 40 : 80,
+          heightMm: csMode === 'nameplate' ? 20 : 50,
+          printBorder: csMode === 'qrbox',
+          np: { ymOn: true, ymX: 10, ymY: 10, ymFs: 6, snOn: true, snX: 10, snY: 14, snFs: 6, qrOn: false, qrX: 28, qrY: 3, qrSz: 7, qrTpl: '{code}/{lot}/{serial}/{ym}', pad: 0 },
+          qb: { qrOn: true, qrX: 5, qrY: 10, qrSz: 28, nameOn: true, nameX: 36, nameY: 10, nameFs: 10, codeOn: true, codeX: 36, codeY: 20, codeFs: 9, lotOn: true, lotX: 36, lotY: 28, lotFs: 9, qtyOn: true, qtyX: 36, qtyY: 36, qtyFs: 9.5 }
+        };
+        csPresets.push(npNew);
+        csActivePresetId = npNew.id;
+        saveCsJson(CS_PRESETS_KEY, csPresets);
+        syncPresetDropdown();
+        applyPresetToForm(npNew);
+        renderCsPreview();
+      });
+
+      $('cs-btn-dup-preset')?.addEventListener('click', () => {
+        const cur = readFormToPreset(csPresets.find(p => p.id === csActivePresetId));
+        cur.id = 'cs_' + Date.now();
+        cur.name = `${cur.name} (복사)`;
+        csPresets.push(cur);
+        csActivePresetId = cur.id;
+        saveCsJson(CS_PRESETS_KEY, csPresets);
+        syncPresetDropdown();
+        applyPresetToForm(cur);
+        renderCsPreview();
+      });
+
+      $('cs-btn-save-preset')?.addEventListener('click', () => {
+        const idx = csPresets.findIndex(p => p.id === csActivePresetId);
+        const updated = readFormToPreset(idx >= 0 ? csPresets[idx] : { id: 'cs_' + Date.now() });
+        if (idx >= 0) csPresets[idx] = updated;
+        else csPresets.push(updated);
+        csActivePresetId = updated.id;
+        const code = String(csTargetRow?.code || '').trim();
+        if (code) {
+          csItemMap[`${code}::${csMode}`] = updated.id;
+          saveCsJson(CS_ITEM_MAP_KEY, csItemMap);
+        }
+        saveCsJson(CS_PRESETS_KEY, csPresets);
+        syncPresetDropdown();
+        saveCurrentQueueAssignment();
+        renderCsQueueBar();
+        showToast(`양식 [${updated.name}] 저장 완료`);
+      });
+
+      $('cs-btn-del-preset')?.addEventListener('click', () => {
+        const sameMode = csPresets.filter(p => p.mode === csMode);
+        if (sameMode.length <= 1) {
+          alert('최소 1개의 양식은 남아 있어야 합니다.');
+          return;
+        }
+        csPresets = csPresets.filter(p => p.id !== csActivePresetId);
+        saveCsJson(CS_PRESETS_KEY, csPresets);
+        syncPresetDropdown();
+        applyPresetToForm(csPresets.find(p => p.id === csActivePresetId));
+        renderCsPreview();
+      });
+
+      $('cs-np-mode-all')?.addEventListener('click', () => {
+        csNpSampleMode = false;
+        const { totalCnt } = getNpPrintRange();
+        if ($('cs-np-sample-cnt')) $('cs-np-sample-cnt').value = String(totalCnt);
+        syncNpRangeButtons();
+        renderCsPreview();
+      });
+
+      $('cs-np-mode-sample')?.addEventListener('click', () => {
+        csNpSampleMode = true;
+        const cntInput = $('cs-np-sample-cnt');
+        if (cntInput) {
+          cntInput.value = String(csLastSampleCnt || 2);
+          cntInput.focus();
+          cntInput.select();
+        }
+        syncNpRangeButtons();
+        renderCsPreview();
+      });
+
+      $('cs-np-sample-cnt')?.addEventListener('input', () => {
+        const val = Math.max(1, parseInt($('cs-np-sample-cnt')?.value || '1', 10) || 1);
+        const fromN = Math.max(0, parseInt($('cs-np-from')?.value || '1', 10) || 1);
+        const toN = Math.max(fromN, parseInt($('cs-np-to')?.value || String(fromN), 10) || fromN);
+        const totalCnt = toN - fromN + 1;
+        if (val >= totalCnt) {
+          csNpSampleMode = false;
+        } else {
+          csNpSampleMode = true;
+          csLastSampleCnt = val;
+        }
+        syncNpRangeButtons();
+        renderCsPreview();
+      });
+
+      ['cs-qb-code', 'cs-qb-lot', 'cs-qb-qty', 'cs-qb-ym'].forEach(id => {
+        $(id)?.addEventListener('input', () => {
+          syncQrBoxQrVal();
+          renderCsPreview();
+        });
+      });
+
+      modal?.addEventListener('input', (e) => {
+        if (e.target.closest('.cs-col-left')) renderCsPreview();
+      });
+      modal?.addEventListener('change', (e) => {
+        if (e.target.closest('.cs-col-left')) renderCsPreview();
+      });
+
+      // 미리보기 마우스 드래그 & 키보드 방향키 이동
+      let csDragState = null;
+      const pvLabelEl = $('cs-preview-label');
+      pvLabelEl?.addEventListener('mousedown', (e) => {
+        const itemEl = e.target.closest('[data-cs-field]');
+        if (!itemEl) {
+          if (csSelectedField) {
+            csSelectedField = '';
+            renderCsPreview();
+          }
+          return;
+        }
+        e.preventDefault();
+        const field = itemEl.getAttribute('data-cs-field');
+        const map = CS_FIELD_INPUT_MAP[field];
+        if (!map) return;
+        csSelectedField = field;
+        const xEl = $(map.x);
+        const yEl = $(map.y);
+        csDragState = {
+          field,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          origX: Number(xEl?.value) || 0,
+          origY: Number(yEl?.value) || 0
+        };
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+        renderCsPreview();
+      });
+
+      document.addEventListener('mousemove', (e) => {
+        if (!csDragState) return;
+        const map = CS_FIELD_INPUT_MAP[csDragState.field];
+        if (!map) return;
+        const pxPerMm = csLastPxPerMm || 1;
+        const dxMm = (e.clientX - csDragState.startClientX) / pxPerMm;
+        const dyMm = (e.clientY - csDragState.startClientY) / pxPerMm;
+        const nextX = Math.round((csDragState.origX + dxMm) * 10) / 10;
+        const nextY = Math.round((csDragState.origY + dyMm) * 10) / 10;
+        const xEl = $(map.x);
+        const yEl = $(map.y);
+        if (xEl) xEl.value = nextX;
+        if (yEl) yEl.value = nextY;
+        const targetEl = pvLabelEl?.querySelector(`[data-cs-field="${csDragState.field}"]`);
+        if (targetEl) {
+          targetEl.style.left = `${(nextX * pxPerMm).toFixed(1)}px`;
+          targetEl.style.top = `${(nextY * pxPerMm).toFixed(1)}px`;
+        }
+      });
+
+      document.addEventListener('mouseup', () => {
+        if (!csDragState) return;
+        csDragState = null;
+        renderCsPreview();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (!modal || modal.style.display === 'none' || !csSelectedField) return;
+        const tag = (document.activeElement?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+        const step = e.shiftKey ? 0.1 : 0.5;
+        let dx = 0;
+        let dy = 0;
+        if (e.key === 'ArrowLeft') dx = -step;
+        else if (e.key === 'ArrowRight') dx = step;
+        else if (e.key === 'ArrowUp') dy = -step;
+        else if (e.key === 'ArrowDown') dy = step;
+        else return;
+        e.preventDefault();
+        const map = CS_FIELD_INPUT_MAP[csSelectedField];
+        if (!map) return;
+        const xEl = $(map.x);
+        const yEl = $(map.y);
+        if (xEl && dx !== 0) xEl.value = Math.round(((Number(xEl.value) || 0) + dx) * 10) / 10;
+        if (yEl && dy !== 0) yEl.value = Math.round(((Number(yEl.value) || 0) + dy) * 10) / 10;
+        renderCsPreview();
+      });
+
+      $('cs-btn-export-csv')?.addEventListener('click', () => {
+        const p = readFormToPreset();
+        const rows = [];
+        if (csMode === 'nameplate') {
+          const { fromN, toN, isDesc } = getNpPrintRange();
+          const ymVal = ($('cs-np-ym')?.value || '').trim();
+          rows.push(['제조년월', '제조번호', '품목코드', '로트번호', 'QR값']);
+          const start = isDesc ? toN : fromN;
+          const end = isDesc ? fromN : toN;
+          const step = isDesc ? -1 : 1;
+          for (let n = start; isDesc ? (n >= end) : (n <= end); n += step) {
+            const sn = padSerial(n, p.np.pad);
+            rows.push([ymVal, sn, csTargetRow?.code || '', csTargetRow?.lotNo || '', buildNameplateQrText(p.np.qrTpl, sn)]);
+          }
+        } else {
+          rows.push(['품명', '품목코드', '로트번호', '수량', '제조년월', 'QR값']);
+          rows.push([
+            $('cs-qb-name')?.value || '',
+            $('cs-qb-code')?.value || '',
+            $('cs-qb-lot')?.value || '',
+            $('cs-qb-qty')?.value || '',
+            $('cs-qb-ym')?.value || '',
+            $('cs-qb-qr-val')?.value || ''
+          ]);
+        }
+        const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `label_${csTargetRow?.code || 'export'}_${csMode}.csv`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+
+      $('cs-btn-print')?.addEventListener('click', () => {
+        const p = readFormToPreset();
+        const code = String(csTargetRow?.code || '').trim();
+        if (code && csActivePresetId) {
+          csItemMap[`${code}::${csMode}`] = csActivePresetId;
+          saveCsJson(CS_ITEM_MAP_KEY, csItemMap);
+        }
+
+        const borderCss = p.printBorder ? 'border: 0.3mm solid #000;' : '';
+        const radiusCss = p.shape === 'roundrect' ? 'border-radius: 3mm;' : p.shape === 'circle' ? 'border-radius: 50%;' : '';
+        const isTwoCol = p.cols === 2;
+        const pageW = isTwoCol ? (p.widthMm * 2 + p.colGapMm) : p.widthMm;
+        const labelInnerList = [];
+
+        if (csMode === 'nameplate') {
+          const { fromN, toN, printCnt, isDesc } = getNpPrintRange();
+          if (printCnt > 1000 && !confirm(`총 ${printCnt.toLocaleString()}매를 출력합니다. 계속하시겠습니까?`)) return;
+          const ymVal = ($('cs-np-ym')?.value || '').trim();
+          const start = isDesc ? toN : fromN;
+          const end = isDesc ? fromN : toN;
+          const step = isDesc ? -1 : 1;
+          for (let n = start; isDesc ? (n >= end) : (n <= end); n += step) {
+            const sn = padSerial(n, p.np.pad);
+            const items = [];
+            if (p.np.ymOn) items.push(`<span class="lbl-txt" style="left:${p.np.ymX}mm; top:${p.np.ymY}mm; font-size:${p.np.ymFs}pt;">${escapeHtmlPlan(ymVal)}</span>`);
+            if (p.np.snOn) items.push(`<span class="lbl-txt" style="left:${p.np.snX}mm; top:${p.np.snY}mm; font-size:${p.np.snFs}pt;">${escapeHtmlPlan(sn)}</span>`);
+            if (p.np.qrOn) {
+              const qrData = createProductTagQrDataUrl(buildNameplateQrText(p.np.qrTpl, sn));
+              if (qrData) items.push(`<img class="lbl-qr" src="${qrData}" style="left:${p.np.qrX}mm; top:${p.np.qrY}mm; width:${p.np.qrSz}mm; height:${p.np.qrSz}mm;">`);
+            }
+            labelInnerList.push(items.join(''));
+          }
+        } else {
+          const copies = Math.max(1, parseInt($('cs-qb-copies')?.value || '1', 10) || 1);
+          const qb = p.qb;
+          const qrData = qb.qrOn ? createProductTagQrDataUrl(($('cs-qb-qr-val')?.value || '').trim()) : '';
+          const items = [];
+          if (qb.qrOn && qrData) items.push(`<img class="lbl-qr" src="${qrData}" style="left:${qb.qrX}mm; top:${qb.qrY}mm; width:${qb.qrSz}mm; height:${qb.qrSz}mm;">`);
+          if (qb.nameOn) items.push(`<span class="lbl-txt" style="left:${qb.nameX}mm; top:${qb.nameY}mm; font-size:${qb.nameFs}pt; font-weight:700;">${escapeHtmlPlan($('cs-qb-name')?.value || '')}</span>`);
+          if (qb.codeOn) items.push(`<span class="lbl-txt" style="left:${qb.codeX}mm; top:${qb.codeY}mm; font-size:${qb.codeFs}pt;">${escapeHtmlPlan($('cs-qb-code')?.value || '')}</span>`);
+          if (qb.lotOn) items.push(`<span class="lbl-txt" style="left:${qb.lotX}mm; top:${qb.lotY}mm; font-size:${qb.lotFs}pt;">LOT: ${escapeHtmlPlan($('cs-qb-lot')?.value || '')}</span>`);
+          if (qb.qtyOn) items.push(`<span class="lbl-txt" style="left:${qb.qtyX}mm; top:${qb.qtyY}mm; font-size:${qb.qtyFs}pt; font-weight:700;">수량: ${escapeHtmlPlan($('cs-qb-qty')?.value || '')}</span>`);
+          const oneInner = items.join('');
+          for (let i = 0; i < copies; i++) labelInnerList.push(oneInner);
+        }
+
+        const pages = [];
+        if (isTwoCol) {
+          const rightOffset = p.widthMm + p.colGapMm;
+          for (let i = 0; i < labelInnerList.length; i += 2) {
+            const leftCell = `<div class="lbl-cell" style="left:0mm; top:0mm; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i]}</div>`;
+            const rightCell = (i + 1 < labelInnerList.length)
+              ? `<div class="lbl-cell" style="left:${rightOffset}mm; top:0mm; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i + 1]}</div>`
+              : '';
+            pages.push(`<div class="lbl-page" style="width:${pageW}mm; height:${p.heightMm}mm;">${leftCell}${rightCell}</div>`);
+          }
+        } else {
+          for (let i = 0; i < labelInnerList.length; i++) {
+            pages.push(`<div class="lbl-page" style="width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i]}</div>`);
+          }
+        }
+
+        const win = window.open('', '_blank', 'width=520,height=420');
+        if (!win) {
+          alert('팝업 차단이 설정되어 있어 인쇄 창을 열 수 없습니다. 팝업을 허용해 주세요.');
+          return;
+        }
+        win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>스티커 출력</title><style>
+          @page { size: ${pageW}mm ${p.heightMm}mm; margin: 0; }
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          body { margin: 0; padding: 0; background: #fff; font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; }
+          .lbl-page { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
+          .lbl-page:last-child { page-break-after: auto; break-after: auto; }
+          .lbl-cell { position: absolute; overflow: hidden; }
+          .lbl-txt { position: absolute; white-space: nowrap; line-height: 1.1; color: #000; }
+          .lbl-qr { position: absolute; display: block; image-rendering: pixelated; }
+        </style></head><body>${pages.join('')}</body></html>`);
+        win.document.close();
+        win.focus();
+        setTimeout(() => { win.print(); }, 200);
+
+        if (csQueue.length > 1 && !csNpSampleMode && csTargetRow?.id) {
+          csPrintedIds.add(csTargetRow.id);
+          const nextIdx = csQueue.findIndex((r, i) => i > csQueueIdx && !csPrintedIds.has(r.id));
+          if (nextIdx >= 0) {
+            csQueueIdx = nextIdx;
+            loadCsRowIntoEditor(csQueue[nextIdx]);
+          } else {
+            renderCsQueueBar();
+          }
+        }
+      });
+
+      $('cs-btn-print-all')?.addEventListener('click', () => {
+        if (!csQueue.length) return;
+        const curFormPreset = readFormToPreset();
+        const pageRules = [];
+        const allPages = [];
+        let totalLabels = 0;
+
+        csQueue.forEach((row, rIdx) => {
+          const code = String(row.code || '').trim();
+          const cfg = csQueueConfigMap[row.id];
+          const rowMode = cfg?.mode || csMode;
+          const mappedId = cfg?.presetId || csItemMap[`${code}::${rowMode}`];
+          const p = (rIdx === csQueueIdx)
+            ? curFormPreset
+            : (csPresets.find(x => x.id === mappedId && x.mode === rowMode) || csPresets.find(x => x.mode === rowMode) || curFormPreset);
+          const isTwoCol = p.cols === 2;
+          const colGap = p.colGapMm ?? 2;
+          const pageW = isTwoCol ? (p.widthMm * 2 + colGap) : p.widthMm;
+          const pageName = `csp${rIdx}`;
+          pageRules.push(`@page ${pageName} { size: ${pageW}mm ${p.heightMm}mm; margin: 0; }`);
+
+          const borderCss = p.printBorder ? 'border: 0.3mm solid #000;' : '';
+          const radiusCss = p.shape === 'roundrect' ? 'border-radius: 3mm;' : p.shape === 'circle' ? 'border-radius: 50%;' : '';
+          const ymVal = getYmFromRow(row);
+          const labelInnerList = [];
+
+          if (rowMode === 'nameplate') {
+            const fNum = Math.max(1, parseSafeInt(row.from) || 1);
+            const tNum = Math.max(fNum, parseSafeInt(row.to) || fNum);
+            const isDesc = p.serialOrder === 'desc';
+            const start = isDesc ? tNum : fNum;
+            const end = isDesc ? fNum : tNum;
+            const step = isDesc ? -1 : 1;
+            for (let n = start; isDesc ? (n >= end) : (n <= end); n += step) {
+              const sn = padSerial(n, p.np.pad);
+              const items = [];
+              if (p.np.ymOn) items.push(`<span class="lbl-txt" style="left:${p.np.ymX}mm; top:${p.np.ymY}mm; font-size:${p.np.ymFs}pt;">${escapeHtmlPlan(ymVal)}</span>`);
+              if (p.np.snOn) items.push(`<span class="lbl-txt" style="left:${p.np.snX}mm; top:${p.np.snY}mm; font-size:${p.np.snFs}pt;">${escapeHtmlPlan(sn)}</span>`);
+              if (p.np.qrOn) {
+                const qrTxt = String(p.np.qrTpl || '{code}/{lot}/{serial}/{ym}')
+                  .replace(/\{code\}/g, code)
+                  .replace(/\{lot\}/g, String(row.lotNo || '').trim())
+                  .replace(/\{serial\}/g, sn)
+                  .replace(/\{ym\}/g, ymVal);
+                const qrData = createProductTagQrDataUrl(qrTxt);
+                if (qrData) items.push(`<img class="lbl-qr" src="${qrData}" style="left:${p.np.qrX}mm; top:${p.np.qrY}mm; width:${p.np.qrSz}mm; height:${p.np.qrSz}mm;">`);
+              }
+              labelInnerList.push(items.join(''));
+            }
+          } else {
+            const qb = p.qb;
+            const dispName = getDisplayNameByCode(row.code, row.name) || row.name || '';
+            const qtyStr = String(parseSafeInt(row.qty) || 0);
+            const qrTxt = `${code} / ${String(row.lotNo || '').trim()} / ${qtyStr} / ${ymVal}`;
+            const qrData = qb.qrOn ? createProductTagQrDataUrl(qrTxt) : '';
+            const items = [];
+            if (qb.qrOn && qrData) items.push(`<img class="lbl-qr" src="${qrData}" style="left:${qb.qrX}mm; top:${qb.qrY}mm; width:${qb.qrSz}mm; height:${qb.qrSz}mm;">`);
+            if (qb.nameOn) items.push(`<span class="lbl-txt" style="left:${qb.nameX}mm; top:${qb.nameY}mm; font-size:${qb.nameFs}pt; font-weight:700;">${escapeHtmlPlan(dispName)}</span>`);
+            if (qb.codeOn) items.push(`<span class="lbl-txt" style="left:${qb.codeX}mm; top:${qb.codeY}mm; font-size:${qb.codeFs}pt;">${escapeHtmlPlan(code)}</span>`);
+            if (qb.lotOn) items.push(`<span class="lbl-txt" style="left:${qb.lotX}mm; top:${qb.lotY}mm; font-size:${qb.lotFs}pt;">LOT: ${escapeHtmlPlan(row.lotNo || '')}</span>`);
+            if (qb.qtyOn) items.push(`<span class="lbl-txt" style="left:${qb.qtyX}mm; top:${qb.qtyY}mm; font-size:${qb.qtyFs}pt; font-weight:700;">수량: ${escapeHtmlPlan(qtyStr)}</span>`);
+            labelInnerList.push(items.join(''));
+          }
+
+          totalLabels += labelInnerList.length;
+          if (isTwoCol) {
+            const rightOffset = p.widthMm + colGap;
+            for (let i = 0; i < labelInnerList.length; i += 2) {
+              const leftCell = `<div class="lbl-cell" style="left:0mm; top:0mm; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i]}</div>`;
+              const rightCell = (i + 1 < labelInnerList.length)
+                ? `<div class="lbl-cell" style="left:${rightOffset}mm; top:0mm; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i + 1]}</div>`
+                : '';
+              allPages.push(`<div class="lbl-page" style="page:${pageName}; width:${pageW}mm; height:${p.heightMm}mm;">${leftCell}${rightCell}</div>`);
+            }
+          } else {
+            for (let i = 0; i < labelInnerList.length; i++) {
+              allPages.push(`<div class="lbl-page" style="page:${pageName}; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i]}</div>`);
+            }
+          }
+        });
+
+        if (totalLabels > 1000 && !confirm(`예약된 ${csQueue.length}건(총 ${totalLabels.toLocaleString()}매)을 일괄 출력합니다. 계속하시겠습니까?`)) return;
+
+        const win = window.open('', '_blank', 'width=520,height=420');
+        if (!win) {
+          alert('팝업 차단이 설정되어 있어 인쇄 창을 열 수 없습니다. 팝업을 허용해 주세요.');
+          return;
+        }
+        win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>스티커 일괄 출력</title><style>
+          ${pageRules.join('\n')}
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          body { margin: 0; padding: 0; background: #fff; font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; }
+          .lbl-page { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
+          .lbl-page:last-child { page-break-after: auto; break-after: auto; }
+          .lbl-cell { position: absolute; overflow: hidden; }
+          .lbl-txt { position: absolute; white-space: nowrap; line-height: 1.1; color: #000; }
+          .lbl-qr { position: absolute; display: block; image-rendering: pixelated; }
+        </style></head><body>${allPages.join('')}</body></html>`);
+        win.document.close();
+        win.focus();
+        setTimeout(() => { win.print(); }, 250);
+        csQueue.forEach(r => csPrintedIds.add(r.id));
+        renderCsQueueBar();
+      });
+    })();
 
     // 6. 작성 그리드 셀 입력 (input 이벤트)
     document.addEventListener('input', (e) => {
@@ -17899,11 +19746,13 @@
       renderPlanModule();
     });
 
+    let planSearchTimer = null;
     document.getElementById('plan-search-input')?.addEventListener('input', (e) => {
       state.planSearchText = e.target.value;
       planGridState.anchor = null;
       planGridState.focus = null;
-      renderPlanModule();
+      clearTimeout(planSearchTimer);
+      planSearchTimer = setTimeout(() => renderPlanModule(), 160);
     });
 
     // 월 / 주차 / 전체 세그먼트
@@ -19567,6 +21416,7 @@
         startDate: getMondayOfWeek(weekDate || getTodayDateString()),
         dayCount: 10,
         pulledRowIds: [],
+        extraDates: [],
         baseWeekDate: null
       };
     }
@@ -19585,6 +21435,7 @@
         startDate: doc.startDate || meta.effectiveStartDate || getMondayOfWeek(weekDate),
         dayCount: Number(doc.dayCount) || 10,
         pulledRowIds: linePulled,
+        extraDates: [],
         baseWeekDate: null
       };
     }
@@ -19592,6 +21443,7 @@
     if (!cfg.startDate) cfg.startDate = doc.startDate || getMondayOfWeek(weekDate);
     if (!cfg.dayCount) cfg.dayCount = Number(doc.dayCount) || 10;
     if (!Array.isArray(cfg.pulledRowIds)) cfg.pulledRowIds = [];
+    if (!Array.isArray(cfg.extraDates)) cfg.extraDates = [];
     if (cfg.baseWeekDate === undefined) cfg.baseWeekDate = null;
     return cfg;
   }
@@ -19813,14 +21665,28 @@
     return locked;
   }
 
-  function isInspRowPerfCompleted(cRow, itemState) {
+  function getInspPerfCompletionGroups(cRow, itemCfg, excl) {
+    const activeGroups = getEffectiveProcGroups(itemCfg, excl);
+    if (activeGroups.length === 0) return [];
+    const isQuality = String(cRow?.type || '').trim() === '품질';
+    const lotQty = parseSafeInt(cRow?.qty);
+    const hasSeparatePackGroup = activeGroups.some(grp => grp.length === 1 && grp[0] === 'pack');
+    const hasInspectGroup = activeGroups.some(grp => grp.includes('inspect'));
+    if (isQuality && lotQty === 1 && hasSeparatePackGroup && hasInspectGroup) {
+      const withoutStandalonePack = activeGroups.filter(grp => !(grp.length === 1 && grp[0] === 'pack'));
+      if (withoutStandalonePack.length > 0) return withoutStandalonePack;
+    }
+    return activeGroups;
+  }
+
+  function isInspRowPerfCompleted(cRow, itemState, procKey = null) {
     if (!cRow) return false;
     const rawStatus = String(cRow.status || '').trim();
-    if (rawStatus === '일정완료' || rawStatus === '품검요청') return true;
+    if (procKey !== 'pack' && (rawStatus === '일정완료' || rawStatus === '품검요청')) return true;
     const lotQty = parseSafeInt(cRow.qty);
-    if (lotQty <= 0) return false;
+    if (lotQty <= 0) return rawStatus === '일정완료' || rawStatus === '품검요청';
     const st = itemState || getInspItemState(cRow);
-    if (!st || !st.dailyPlans) return false;
+    if (!st || !st.dailyPlans) return rawStatus === '일정완료' || rawStatus === '품검요청';
     const lineName = String(cRow.group || '').trim();
     const itemCfg = typeof getInspItemLinkConfig === 'function'
       ? getInspItemLinkConfig(cRow.code, lineName)
@@ -19834,9 +21700,13 @@
       sumP += parseSafeInt(pObj.pack);
     });
     const sums = { assembly: sumA, inspect: sumI, pack: sumP };
-    const activeGroups = getEffectiveProcGroups(itemCfg, excl);
-    if (activeGroups.length === 0) return false;
-    const activeTotals = activeGroups.map(grp => Math.max(...grp.map(p => sums[p] || 0)));
+    if (procKey === 'pack' && !excl.pack && sumP < lotQty) {
+      return false;
+    }
+    if (rawStatus === '일정완료' || rawStatus === '품검요청') return true;
+    const perfGroups = getInspPerfCompletionGroups(cRow, itemCfg, excl);
+    if (perfGroups.length === 0) return false;
+    const activeTotals = perfGroups.map(grp => Math.max(...grp.map(p => sums[p] || 0)));
     return Math.min(...activeTotals) >= lotQty;
   }
 
@@ -19905,7 +21775,13 @@
     state._inspV2BasePulled[weekDate] = new Set(Array.isArray(doc.pulledRowIds) ? doc.pulledRowIds : []);
   }
 
+  let _inspLegacyDailyCache = { key: '', map: null };
+
   function aggregateRawLegacyDailyV2Actuals() {
+    const cacheKey = `${state._inspV2EditGen || 0}|${state.productionDate || ''}|${localStorage.length}`;
+    if (_inspLegacyDailyCache.key === cacheKey && _inspLegacyDailyCache.map) {
+      return _inspLegacyDailyCache.map;
+    }
     const map = {};
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -19928,6 +21804,7 @@
         });
       } catch (e) { /* ignore */ }
     }
+    _inspLegacyDailyCache = { key: cacheKey, map };
     return map;
   }
 
@@ -19995,7 +21872,13 @@
     return st;
   }
 
+  let _inspPulledByCache = { key: '', map: null };
+
   function getInspAllPulledByMap() {
+    const cacheKey = typeof getInspAggCacheKey === 'function' ? getInspAggCacheKey() : String(state._inspV2EditGen || 0);
+    if (_inspPulledByCache.key === cacheKey && _inspPulledByCache.map) {
+      return _inspPulledByCache.map;
+    }
     // certRowId -> [{ screenWeekDate, shortLabel }]
     const map = new Map();
     const seenDocWeeks = new Set();
@@ -20030,6 +21913,7 @@
         collectFromDoc(wk, JSON.parse(localStorage.getItem(k)));
       } catch (e) { /* ignore */ }
     }
+    _inspPulledByCache = { key: cacheKey, map };
     return map;
   }
 
@@ -20235,6 +22119,7 @@
   }
 
   function saveLocalInspectionV2(targetWeekOnly) {
+    state._inspV2EditGen = (state._inspV2EditGen || 0) + 1;
     const weeksToSave = new Set();
     if (state.inspectionTargetDate && state.inspV2Data) weeksToSave.add(state.inspectionTargetDate);
     if (!targetWeekOnly && state.inspV2DirtyWeeks) {
@@ -20255,7 +22140,8 @@
         updatedAt: Date.now()
       }));
     });
-    if (typeof updateNavTabBadges === 'function') updateNavTabBadges();
+    if (typeof scheduleNavTabBadgesUpdate === 'function') scheduleNavTabBadgesUpdate();
+    else if (typeof updateNavTabBadges === 'function') updateNavTabBadges();
   }
 
   async function loadInspectionV2FromDb(weekDate) {
@@ -20299,6 +22185,7 @@
               ...normalized,
               updatedAt: Date.now()
             }));
+            state._inspV2EditGen = (state._inspV2EditGen || 0) + 1;
           }
         } catch (innerErr) {
           console.warn(`일정계획 v2 (${wk}) 로드 실패:`, innerErr);
@@ -20451,6 +22338,37 @@
   let _inspV2SaveQueued = false;
   let _inspV2SaveQueuedSilent = true;
 
+  function syncCertQtyChangeToInspGoals(cRow, oldQty, nextQty) {
+    if (!cRow || !cRow.id || nextQty <= 0) return false;
+    const itemState = ensureInspItemState(cRow);
+    const dGoals = itemState.dailyGoals || {};
+    const goalKeys = Object.keys(dGoals).filter(ds => /^\d{4}-\d{2}-\d{2}$/.test(ds) && parseSafeInt(dGoals[ds]) > 0).sort();
+    if (goalKeys.length === 0) return false;
+    const totalGoal = goalKeys.reduce((s, ds) => s + parseSafeInt(dGoals[ds]), 0);
+    let changed = false;
+    if (goalKeys.length === 1 && (totalGoal === oldQty || totalGoal > nextQty)) {
+      dGoals[goalKeys[0]] = nextQty;
+      changed = true;
+    } else if (totalGoal > nextQty) {
+      let excess = totalGoal - nextQty;
+      for (let i = goalKeys.length - 1; i >= 0 && excess > 0; i--) {
+        const ds = goalKeys[i];
+        const cur = parseSafeInt(dGoals[ds]);
+        const cut = Math.min(cur, excess);
+        const next = cur - cut;
+        if (next > 0) dGoals[ds] = next;
+        else delete dGoals[ds];
+        excess -= cut;
+        changed = true;
+      }
+    }
+    if (changed) {
+      saveLocalInspectionV2();
+      if (typeof scheduleInspV2AutoSave === 'function') scheduleInspV2AutoSave(150);
+    }
+    return changed;
+  }
+
   function pullCalendarGoalToActualDate(itemState, dateStr, actualVal, targetQty, activeTargetProc) {
     if (!itemState || !dateStr || actualVal <= 0) return false;
     if (!itemState.dailyGoals) itemState.dailyGoals = {};
@@ -20547,6 +22465,9 @@
     }
 
     const executeSave = async (curSilent) => {
+      if (typeof window._flushInspPostUpdate === 'function') {
+        window._flushInspPostUpdate();
+      }
       const weekDate = state.inspectionTargetDate || '';
       const weeksToSave = new Set();
       if (weekDate && state.inspV2Data) weeksToSave.add(weekDate);
@@ -20813,12 +22734,14 @@
 
   function saveLocalDailyV2() {
     if (!state.productionDate || !state.dailyV2Data) return;
+    state._inspV2EditGen = (state._inspV2EditGen || 0) + 1;
     localStorage.setItem(STORAGE_KEYS.DAILY_V2_PREFIX + state.productionDate, JSON.stringify({
       ...state.dailyV2Data,
       date: state.productionDate,
       updatedAt: Date.now()
     }));
-    if (typeof updateNavTabBadges === 'function') updateNavTabBadges();
+    if (typeof scheduleNavTabBadgesUpdate === 'function') scheduleNavTabBadgesUpdate();
+    else if (typeof updateNavTabBadges === 'function') updateNavTabBadges();
     if (typeof renderProdMissingDropdown === 'function') renderProdMissingDropdown();
   }
 
@@ -21162,6 +23085,7 @@
           if (wk === state.inspectionTargetDate) {
             state.inspV2Data = normalized;
           }
+          state._inspV2EditGen = (state._inspV2EditGen || 0) + 1;
           syncInspV2Snapshot(wk, normalized);
           try {
             localStorage.setItem(STORAGE_KEYS.INSP_V2_PREFIX + wk, JSON.stringify({ ...normalized, updatedAt: Date.now() }));
@@ -21306,6 +23230,7 @@
             if (snap.metadata && snap.metadata.hasPendingWrites) return;
             const d = snap.data() || {};
             state.stConfig = normalizeStConfig(d);
+            state._stConfigGen = (state._stConfigGen || 0) + 1;
             try { localStorage.setItem(STORAGE_KEYS.ST_CONFIG, JSON.stringify(state.stConfig)); } catch (e) { /* ignore */ }
           }, (err) => {
             console.warn('ST 설정 실시간 동기화 오류:', err);
@@ -21352,8 +23277,27 @@
     }
   }
 
-  // 생산실적(pms_insp_v2_*) 기준으로 certRowId별 일자별 공정 완료 수량 집계
+  // 생산실적(pms_insp_v2_*) 기준으로 certRowId별 일자별 공정 완료 수량 집계 (메모리 캐시 적용)
+  let _inspDailyActualsCache = { key: '', dailyMap: null, completedMap: null };
+
+  function getInspAggCacheKey() {
+    const cacheCount = state.inspV2Cache ? Object.keys(state.inspV2Cache).length : 0;
+    return [
+      state._inspV2EditGen || 0,
+      state.inspectionTargetDate || '',
+      state.productionDate || '',
+      (state.certSavedRows || []).length,
+      (state.dailyV2Data && Array.isArray(state.dailyV2Data.entries)) ? state.dailyV2Data.entries.length : 0,
+      cacheCount,
+      localStorage.length
+    ].join('|');
+  }
+
   function aggregateDailyActualsByCertRow() {
+    const cacheKey = getInspAggCacheKey();
+    if (_inspDailyActualsCache.key === cacheKey && _inspDailyActualsCache.dailyMap) {
+      return _inspDailyActualsCache.dailyMap;
+    }
     const map = {}; // certRowId -> { dateStr -> { assembly, inspect } }
     const legacyMap = aggregateRawLegacyDailyV2Actuals();
     const seenIds = new Set();
@@ -21410,10 +23354,15 @@
         map[certRowId][ds] = { assembly: a, inspect: i, pack: p };
       });
     });
+    _inspDailyActualsCache = { key: cacheKey, dailyMap: map, completedMap: null };
     return map;
   }
 
   function aggregateCompletedByCertRow() {
+    const cacheKey = getInspAggCacheKey();
+    if (_inspDailyActualsCache.key === cacheKey && _inspDailyActualsCache.completedMap) {
+      return _inspDailyActualsCache.completedMap;
+    }
     const dailyMap = aggregateDailyActualsByCertRow();
     const map = {}; // certRowId -> { assembly, inspect, pack }
     Object.entries(dailyMap).forEach(([certRowId, datesObj]) => {
@@ -21427,6 +23376,9 @@
       });
       map[certRowId] = { assembly: a, inspect: i, pack: p };
     });
+    if (_inspDailyActualsCache.key === cacheKey) {
+      _inspDailyActualsCache.completedMap = map;
+    }
     return map;
   }
 
@@ -21444,11 +23396,11 @@
       pack: itemCfg.fromStConfig ? !!itemCfg.excludedProcs?.pack : (rawExcl.pack !== undefined ? !!rawExcl.pack : !!itemCfg.excludedProcs?.pack)
     };
     const comp = compObj || { assembly: 0, inspect: 0, pack: 0 };
-    const grpDefs = Array.isArray(itemCfg.groups) && itemCfg.groups.length > 0
-      ? itemCfg.groups
-      : [['assembly'], ['inspect', 'pack']];
+    const perfGroups = typeof getInspPerfCompletionGroups === 'function'
+      ? getInspPerfCompletionGroups(cRow, itemCfg, excl)
+      : (Array.isArray(itemCfg.groups) && itemCfg.groups.length > 0 ? itemCfg.groups : [['assembly'], ['inspect', 'pack']]);
     const activeVals = [];
-    grpDefs.forEach(grp => {
+    perfGroups.forEach(grp => {
       const activeInGrp = grp.filter(p => !excl[p]);
       if (activeInGrp.length > 0) {
         activeVals.push(Math.max(...activeInGrp.map(p => comp[p] || 0)));
@@ -21535,12 +23487,14 @@
       yearSelect.innerHTML = '<option value="ALL">전체 연도</option>';
       years.forEach(y => yearSelect.add(new Option(`${y}년`, y)));
       yearSelect.value = years.includes(prevY) ? prevY : 'ALL';
+      syncCustomSelect(yearSelect);
     }
 
     const fYear = state.sidebarYearFilter || 'ALL';
     const fMonth = state.sidebarMonthFilter || 'ALL';
     if (monthSelect) {
       monthSelect.value = fMonth;
+      syncCustomSelect(monthSelect);
     }
     const filtered = allWeeks.filter(w => {
       if (fYear !== 'ALL' && !w.dispDate.startsWith(fYear)) return false;
@@ -21557,11 +23511,26 @@
     }
 
     const completedMap = aggregateCompletedByCertRow();
+    const hasAnyActiveProcBalance = (cRow) => {
+      const targetQty = parseSafeInt(cRow?.qty);
+      if (targetQty <= 0) return false;
+      const lineName = String(cRow?.group || '').trim();
+      const itemState = getInspItemState(cRow);
+      const itemCfg = typeof getInspItemLinkConfig === 'function'
+        ? getInspItemLinkConfig(cRow?.code, lineName)
+        : { excludedProcs: {}, groups: [] };
+      const excl = getEffectiveExcludedProcs(cRow, itemState, itemCfg);
+      const activeGroups = getEffectiveProcGroups(itemCfg, excl);
+      if (activeGroups.length === 0) return false;
+      const comp = completedMap[cRow.id] || { assembly: 0, inspect: 0, pack: 0 };
+      const minCompleted = Math.min(...activeGroups.map(grp => Math.max(...grp.map(p => comp[p] || 0))));
+      return minCompleted < targetQty;
+    };
     filtered.forEach(w => {
       const isActive = w.weekDate === state.inspectionTargetDate;
       const doc = getInspV2DocForWeek(w.weekDate);
       const lineCfg = getInspLineConfig(doc, w.weekDate, activeLine);
-      const incompleteCount = w.rows.filter(cr => getInspRowCompletedAndBalance(cr, completedMap[cr.id]).balanceQty > 0).length;
+      const incompleteCount = w.rows.filter(hasAnyActiveProcBalance).length;
       const effectiveStart = lineCfg.startDate || getMondayOfWeek(w.weekDate);
       const dateObj = new Date(w.dispDate + 'T00:00:00');
       const dayName = isNaN(dateObj.getTime()) ? '' : (DAYS_OF_WEEK[dateObj.getDay()] || '');
@@ -21644,13 +23613,21 @@
   }
 
   const INSP_ITEM_LINK_CFG_KEY = 'pms_insp_item_link_cfg_v1';
+  let _inspItemLinkCfgMemCache = null;
+  let _inspStCodeLookupCache = { ref: null, len: -1, gen: -1, map: new Map() };
+  let _inspMasterCodeLookupCache = { ref: null, len: -1, gen: -1, map: new Map() };
 
   function loadInspItemLinkCfgMap() {
+    if (_inspItemLinkCfgMemCache) return _inspItemLinkCfgMemCache;
     try {
       const raw = localStorage.getItem(INSP_ITEM_LINK_CFG_KEY);
-      if (raw) return JSON.parse(raw) || {};
+      if (raw) {
+        _inspItemLinkCfgMemCache = JSON.parse(raw) || {};
+        return _inspItemLinkCfgMemCache;
+      }
     } catch (e) { /* ignore */ }
-    return {};
+    _inspItemLinkCfgMemCache = {};
+    return _inspItemLinkCfgMemCache;
   }
 
   function sanitizeInspLinkGroups(groups) {
@@ -21676,8 +23653,20 @@
   function getInspItemLinkConfig(code, lineName) {
     const cleanCode = String(code || '').trim();
     if (cleanCode) {
-      // 1순위: ST 기준 설정의 공정 사용/미사용 및 연결 구조 연동
-      const stItem = (state.stConfig?.items || []).find(it => Array.isArray(it.codes) && it.codes.includes(cleanCode));
+      // 1순위: ST 기준 설정의 공정 사용/미사용 및 연결 구조 연동 (O(1) Map 캐시)
+      const stItems = state.stConfig?.items || [];
+      const stGen = state._stConfigGen || 0;
+      if (_inspStCodeLookupCache.ref !== stItems || _inspStCodeLookupCache.len !== stItems.length || _inspStCodeLookupCache.gen !== stGen) {
+        const m = new Map();
+        stItems.forEach(it => {
+          (it.codes || []).forEach(c => {
+            const k = String(c || '').trim();
+            if (k && !m.has(k)) m.set(k, it);
+          });
+        });
+        _inspStCodeLookupCache = { ref: stItems, len: stItems.length, gen: stGen, map: m };
+      }
+      const stItem = _inspStCodeLookupCache.map.get(cleanCode);
       if (stItem) {
         const procs = inferStProcs(stItem);
         const links = inferStLinks(stItem);
@@ -21693,7 +23682,17 @@
           fromStConfig: true
         };
       }
-      const mItem = (state.certMasterItems || []).find(it => String(it.code || '').trim() === cleanCode);
+      const masterItems = state.certMasterItems || [];
+      const mGen = state._certMasterGen || 0;
+      if (_inspMasterCodeLookupCache.ref !== masterItems || _inspMasterCodeLookupCache.len !== masterItems.length || _inspMasterCodeLookupCache.gen !== mGen) {
+        const mm = new Map();
+        masterItems.forEach(it => {
+          const k = String(it?.code || '').trim();
+          if (k && !mm.has(k)) mm.set(k, it);
+        });
+        _inspMasterCodeLookupCache = { ref: masterItems, len: masterItems.length, gen: mGen, map: mm };
+      }
+      const mItem = _inspMasterCodeLookupCache.map.get(cleanCode);
       if (mItem && (Array.isArray(mItem.inspLinkGroups) || mItem.inspExcludedProcs)) {
         return {
           groups: sanitizeInspLinkGroups(mItem.inspLinkGroups),
@@ -21722,6 +23721,7 @@
 
     const localMap = loadInspItemLinkCfgMap();
     localMap[cleanCode] = { groups: cleanGroups, excludedProcs: cleanExcl };
+    _inspItemLinkCfgMemCache = localMap;
     try {
       localStorage.setItem(INSP_ITEM_LINK_CFG_KEY, JSON.stringify(localMap));
     } catch (e) { /* ignore */ }
@@ -21730,6 +23730,7 @@
     if (mItem) {
       mItem.inspLinkGroups = cleanGroups;
       mItem.inspExcludedProcs = cleanExcl;
+      state._certMasterGen = (state._certMasterGen || 0) + 1;
       saveLocalCertData();
       if (!silentDb && typeof saveCertDataToDb === 'function') saveCertDataToDb(true);
     }
@@ -21919,8 +23920,8 @@
     }
     const dowLabels = ['일', '월', '화', '수', '목', '금', '토'];
     const dateCols = [];
-    for (let d = 0; d < dayCount; d++) {
-      const ds = addDaysStr(baseDate, d);
+    const baseDateSet = new Set();
+    const pushDateCol = (ds, isExtraDate = false) => {
       const dt = new Date(ds + 'T00:00:00');
       const dow = dt.getDay();
       const mm = dt.getMonth() + 1;
@@ -21929,8 +23930,18 @@
       const compHol = (state.attendanceHolidays && state.attendanceHolidays[ds]) || '';
       const isWeekend = dow === 0 || dow === 6;
       const isOffDay = isWeekend || !!krHol || !!compHol;
-      dateCols.push({ dateStr: ds, label: `${mm}/${dd} (${dowLabels[dow]})`, isWeekend, isOffDay, offReason: krHol || compHol, dow });
+      dateCols.push({ dateStr: ds, label: `${mm}/${dd} (${dowLabels[dow]})`, isWeekend, isOffDay, offReason: krHol || compHol, dow, isExtraDate });
+    };
+    for (let d = 0; d < dayCount; d++) {
+      const ds = addDaysStr(baseDate, d);
+      baseDateSet.add(ds);
+      pushDateCol(ds, false);
     }
+    const extraDatesList = (Array.isArray(lineCfg.extraDates) ? lineCfg.extraDates : [])
+      .filter(ds => /^\d{4}-\d{2}-\d{2}$/.test(ds) && ds >= baseDate && !baseDateSet.has(ds))
+      .filter((ds, i, arr) => arr.indexOf(ds) === i)
+      .sort();
+    extraDatesList.forEach(ds => pushDateCol(ds, true));
 
     const visibleDateSet = getInspVisibleDatesSet(dateCols);
     const pulledByMap = getInspAllPulledByMap();
@@ -21960,8 +23971,8 @@
       card.className = 'table-section-card';
 
       let sumTarget = 0, sumDefect = 0, sumCompleted = 0, sumBalance = 0, inProgressCount = 0;
-      const dailyQtySums = new Array(dayCount).fill(0);
-      const dailyStSeconds = new Array(dayCount).fill(0);
+      const dailyQtySums = new Array(dateCols.length).fill(0);
+      const dailyStSeconds = new Array(dateCols.length).fill(0);
 
       const lineDispTitle = lineName === '유도등_PBL류' ? 'PBL류' : lineName;
       let tbodyHtml = '';
@@ -21969,7 +23980,7 @@
         const emptyText = allLineRows.length === 0
           ? `해당 기준주차(${baseWeekShort ? `${baseWeekShort} · ` : ''}${baseWeekDate || '-'})에 등록된 [${lineDispTitle}] 검정 내역이 없습니다.`
           : `선택한 상태 조건에 해당하는 [${lineDispTitle}] 품목이 없습니다.`;
-        tbodyHtml = `<tr><td colspan="${9 + dayCount}" style="text-align:center; padding: 20px; color:#94a3b8;">${emptyText}</td></tr>`;
+        tbodyHtml = `<tr><td colspan="${9 + dateCols.length}" style="text-align:center; padding: 20px; color:#94a3b8;">${emptyText}</td></tr>`;
       } else {
         const procLabelMap = { assembly: '조립', inspect: '검사', pack: '포장' };
         const procClsMap = { assembly: 'is-assembly', inspect: 'is-inspect', pack: 'is-pack' };
@@ -22113,14 +24124,13 @@
                   if (pIdx === 0) dailyQtySums[dIdx] += val;
                   dailyStSeconds[dIdx] += (val * rowStSec);
                 }
+                const showGoalPlaceholder = !isInProg && !isResolvedInProg && remainQty > 0 && goalOnDay > 0;
                 const goalTitle = isInProg
                   ? `title="미완료 (우클릭으로 해제 · 실적 입력 시 자동 완료)"`
                   : (isResolvedInProg
                     ? `title="미완료 이력 (이후 일자에서 완료됨 · 우클릭으로 삭제 가능)"`
-                    : (goalOnDay > 0 ? `title="예정 수량: ${goalOnDay.toLocaleString()} (더블클릭 시 입력)"` : ''));
-                const placeholderAttr = (isInProg || isResolvedInProg)
-                  ? ''
-                  : (goalOnDay > 0 ? `placeholder="${goalOnDay}"` : '');
+                    : (showGoalPlaceholder ? `title="예정 수량: ${goalOnDay.toLocaleString()} (더블클릭 시 입력)"` : ''));
+                const placeholderAttr = showGoalPlaceholder ? `placeholder="${goalOnDay}"` : '';
                 const ipCellCls = isInProg ? 'is-in-progress' : (isResolvedInProg ? 'is-in-progress-resolved' : '');
                 dateCellsHtml += `<td class="insp-v2-date-cell ${ipCellCls}" ${goalTitle}><input type="number" min="0" class="insp-inline-num insp-v2-date-input" data-row-id="${cRow.id}" data-date="${dc.dateStr}" data-proc="${pd.key}" data-line="${lineName}" data-target="${targetQty}" data-goal="${goalOnDay}" data-outside-sum="${outsideProcSum}" ${placeholderAttr} value="${val > 0 ? val : ''}"></td>`;
               }
@@ -22156,8 +24166,8 @@
             `;
             const remarkVal = String(itemState.remark ?? '');
             const mergedCols = pIdx === 0 ? `
-              <td rowspan="${rowSpanCount}" class="insp-merged-cell text-center" style="color:var(--text-muted); font-weight:600;">${idx + 1}</td>
-              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-name-cell font-bold text-slate-800" data-row-id="${escapeHtmlPlan(cRow.id)}" title="${escapeHtmlPlan(dispName)} (우클릭: 주차 이동)">
+              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-sticky-col insp-sticky-c1 text-center" style="color:var(--text-muted); font-weight:600;">${idx + 1}</td>
+              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-sticky-col insp-sticky-c2 insp-name-cell font-bold text-slate-800" data-row-id="${escapeHtmlPlan(cRow.id)}" title="${escapeHtmlPlan(dispName)} (우클릭: 주차 이동)">
                 <div class="insp-name-row">
                   <div style="min-width:0; flex:1;"><div>${escapeHtmlPlan(dispName)}</div>${siteSubHtml}${weekTransferBadgeHtml}</div>
                   <div class="insp-name-btns">
@@ -22166,12 +24176,12 @@
                   </div>
                 </div>
               </td>
-              <td rowspan="${rowSpanCount}" class="insp-merged-cell text-center" style="font-variant-numeric:tabular-nums;">${cRow.lotNo || '-'}</td>
-              <td rowspan="${rowSpanCount}" class="insp-merged-cell num-cell text-center font-bold" style="color:var(--text-main);">${targetQty.toLocaleString()}</td>
-              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-defect-cell text-center">
+              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-sticky-col insp-sticky-c3 text-center" style="font-variant-numeric:tabular-nums;">${cRow.lotNo || '-'}</td>
+              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-sticky-col insp-sticky-c4 num-cell text-center font-bold" style="color:var(--text-main);">${targetQty.toLocaleString()}</td>
+              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-sticky-col insp-sticky-c5 insp-defect-cell text-center">
                 <input type="text" inputmode="numeric" class="insp-inline-num insp-defect-qty-input" data-row-id="${cRow.id}" data-line="${escapeHtmlPlan(lineName)}" value="${defectQty > 0 ? defectQty : ''}" title="불량수량 입력 (공정검사 보고서 검사수량 = 로트수량 + 불량수량)">
               </td>
-              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-remark-cell">
+              <td rowspan="${rowSpanCount}" class="insp-merged-cell insp-sticky-col insp-sticky-c6 insp-remark-cell">
                 <input type="text" class="insp-inline-text insp-remark-input" data-row-id="${cRow.id}" value="${escapeHtmlPlan(remarkVal)}" title="비고 입력">
               </td>
             ` : '';
@@ -22179,9 +24189,9 @@
             tbodyHtml += `
               <tr class="${rowCls}">
                 ${mergedCols}
-                <td class="text-center" style="white-space:nowrap;">${badgeHtml}${procLinkIcon}</td>
-                <td class="num-cell text-center insp-qty-blue font-bold" data-comp-cell="${cRow.id}__${pd.key}">${!isExcl ? compProcQty.toLocaleString() : '-'}</td>
-                <td class="num-cell text-center insp-remain-red" data-remain="${cRow.id}__${pd.key}">${remainHtml}</td>
+                <td class="insp-sticky-col insp-sticky-c7 text-center" style="white-space:nowrap;">${badgeHtml}${procLinkIcon}</td>
+                <td class="insp-sticky-col insp-sticky-c8 num-cell text-center insp-qty-blue font-bold" data-comp-cell="${cRow.id}__${pd.key}">${!isExcl ? compProcQty.toLocaleString() : '-'}</td>
+                <td class="insp-sticky-col insp-sticky-c9 num-cell text-center insp-remain-red" data-remain="${cRow.id}__${pd.key}">${remainHtml}</td>
                 ${dateCellsHtml}
               </tr>
             `;
@@ -22191,12 +24201,16 @@
 
       const dateThs = dateCols.map(dc => {
         const cls = (dc.dow === 0 || dc.offReason) ? 'text-danger' : (dc.dow === 6 ? 'insp-sat-th' : '');
+        const extraCls = dc.isExtraDate ? ' insp-extra-date-th' : '';
+        const extraDelBtn = dc.isExtraDate
+          ? `<button type="button" class="insp-extra-date-del-btn" data-extra-date="${dc.dateStr}" title="추가된 특정일 제거">×</button>`
+          : '';
         if (dc.isWeekend) {
           const tip = dc.offReason ? `${dc.label} (${dc.offReason})` : dc.label;
-          return `<th class="insp-date-th is-weekend-col ${cls}" style="text-align:center;" title="${escapeHtmlPlan(tip)}">${dowLabels[dc.dow]}</th>`;
+          return `<th class="insp-date-th is-weekend-col ${cls}${extraCls}" style="text-align:center;" title="${escapeHtmlPlan(tip)}">${dowLabels[dc.dow]}${extraDelBtn}</th>`;
         }
         const subTag = dc.offReason ? `<div style="font-size:9px; font-weight:700; color:#dc2626; line-height:1.1;">${dc.offReason}</div>` : '';
-        return `<th class="insp-date-th ${cls}" style="width: 78px; min-width: 78px; text-align:center;" title="${dc.offReason || ''}">${dc.label}${subTag}</th>`;
+        return `<th class="insp-date-th ${cls}${extraCls}" style="width: 78px; min-width: 78px; text-align:center;" title="${dc.offReason || ''}">${dc.label}${extraDelBtn}${subTag}</th>`;
       }).join('');
 
       const tfootDateTds = dateCols.map((dc, dIdx) => {
@@ -22257,28 +24271,28 @@
           <table class="grid-table inspection-table">
             <thead>
               <tr class="header-row-primary">
-                <th style="width: 36px;">No</th>
-                <th style="width: 250px;">품명</th>
-                <th style="width: 76px;">로트번호</th>
-                <th style="width: 64px;">로트수량</th>
-                <th style="width: 60px; text-align:center;">불량수량</th>
-                <th style="width: 120px;">비고</th>
-                <th style="width: 102px; text-align:center;" title="클릭 시 해당 공정 제외/포함">공정</th>
-                <th style="width: 68px;">실적완료</th>
-                <th style="width: 64px;">잔량</th>
+                <th class="insp-sticky-col insp-sticky-c1" style="width: 36px;">No</th>
+                <th class="insp-sticky-col insp-sticky-c2" style="width: 250px;">품명</th>
+                <th class="insp-sticky-col insp-sticky-c3" style="width: 76px;">로트번호</th>
+                <th class="insp-sticky-col insp-sticky-c4" style="width: 64px;">로트수량</th>
+                <th class="insp-sticky-col insp-sticky-c5" style="width: 60px; text-align:center;">불량수량</th>
+                <th class="insp-sticky-col insp-sticky-c6" style="width: 120px;">비고</th>
+                <th class="insp-sticky-col insp-sticky-c7" style="width: 102px; text-align:center;" title="클릭 시 해당 공정 제외/포함">공정</th>
+                <th class="insp-sticky-col insp-sticky-c8" style="width: 68px;">실적완료</th>
+                <th class="insp-sticky-col insp-sticky-c9" style="width: 64px;">잔량</th>
                 ${dateThs}
               </tr>
             </thead>
             <tbody>${tbodyHtml}</tbody>
             <tfoot>
               <tr class="summary-row">
-                <td colspan="3" class="summary-label text-center">합계 / 예상공수</td>
-                <td class="num-cell text-center font-bold">${sumTarget.toLocaleString()}</td>
-                <td class="num-cell text-center font-bold" style="color:#dc2626;" data-tfoot-defect-sum="${lineName}">${sumDefect.toLocaleString()}</td>
-                <td></td>
-                <td></td>
-                <td class="num-cell text-center insp-qty-blue font-bold" data-tfoot-comp-sum="${lineName}">${sumCompleted.toLocaleString()}</td>
-                <td class="num-cell text-center insp-remain-red" data-tfoot-remain-sum="${lineName}">${sumBalance.toLocaleString()}</td>
+                <td colspan="3" class="summary-label text-center insp-sticky-col insp-sticky-c1-3">합계 / 예상공수</td>
+                <td class="num-cell text-center font-bold insp-sticky-col insp-sticky-c4">${sumTarget.toLocaleString()}</td>
+                <td class="num-cell text-center font-bold insp-sticky-col insp-sticky-c5" style="color:#dc2626;" data-tfoot-defect-sum="${lineName}">${sumDefect.toLocaleString()}</td>
+                <td class="insp-sticky-col insp-sticky-c6"></td>
+                <td class="insp-sticky-col insp-sticky-c7"></td>
+                <td class="num-cell text-center insp-qty-blue font-bold insp-sticky-col insp-sticky-c8" data-tfoot-comp-sum="${lineName}">${sumCompleted.toLocaleString()}</td>
+                <td class="num-cell text-center insp-remain-red insp-sticky-col insp-sticky-c9" data-tfoot-remain-sum="${lineName}">${sumBalance.toLocaleString()}</td>
                 ${tfootDateTds}
               </tr>
             </tfoot>
@@ -22874,6 +24888,77 @@
       saveLocalInspectionV2();
       markAsDirty(true);
       renderInspectionV2();
+      container.querySelectorAll('.table-container').forEach(tc => { tc.scrollLeft = tc.scrollWidth; });
+    });
+
+    const specificDayPop = document.getElementById('insp-specific-day-popover');
+    const specificDayInp = document.getElementById('insp-specific-day-input');
+    const closeSpecificDayPop = () => {
+      if (specificDayPop) specificDayPop.style.display = 'none';
+    };
+    document.getElementById('btn-insp-add-specific-day')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!specificDayPop || !specificDayInp) return;
+      const activeLine = getActiveInspLine();
+      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      const baseDate = lineCfg.startDate || getMondayOfWeek(state.inspectionTargetDate);
+      const todayStr = getTodayDateString();
+      specificDayInp.min = baseDate;
+      specificDayInp.value = todayStr >= baseDate ? todayStr : addDaysStr(baseDate, lineCfg.dayCount || 10);
+      specificDayPop.style.display = specificDayPop.style.display === 'none' ? 'flex' : 'none';
+    });
+    document.getElementById('btn-insp-specific-day-cancel')?.addEventListener('click', closeSpecificDayPop);
+    document.getElementById('btn-insp-specific-day-confirm')?.addEventListener('click', () => {
+      if (!specificDayInp) return;
+      const picked = String(specificDayInp.value || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(picked)) {
+        showToast('날짜를 선택해 주세요.');
+        return;
+      }
+      const activeLine = getActiveInspLine();
+      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      const baseDate = lineCfg.startDate || getMondayOfWeek(state.inspectionTargetDate);
+      if (picked < baseDate) {
+        showToast(`시작일(${baseDate}) 이전 날짜는 추가할 수 없습니다.`);
+        specificDayInp.value = baseDate;
+        return;
+      }
+      const dayCount = lineCfg.dayCount || 10;
+      const endDate = addDaysStr(baseDate, dayCount - 1);
+      if (!Array.isArray(lineCfg.extraDates)) lineCfg.extraDates = [];
+      if ((picked >= baseDate && picked <= endDate) || lineCfg.extraDates.includes(picked)) {
+        showToast('이미 표에 표시되어 있는 날짜입니다.');
+        closeSpecificDayPop();
+        return;
+      }
+      lineCfg.extraDates.push(picked);
+      lineCfg.extraDates.sort();
+      closeSpecificDayPop();
+      saveLocalInspectionV2();
+      markAsDirty(true);
+      renderInspectionV2();
+      container.querySelectorAll('.table-container').forEach(tc => { tc.scrollLeft = tc.scrollWidth; });
+    });
+    document.addEventListener('click', (e) => {
+      if (!specificDayPop || specificDayPop.style.display === 'none') return;
+      if (!specificDayPop.contains(e.target) && e.target.id !== 'btn-insp-add-specific-day') {
+        closeSpecificDayPop();
+      }
+    });
+    container.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('.insp-extra-date-del-btn');
+      if (!delBtn) return;
+      e.stopPropagation();
+      const ds = delBtn.dataset.extraDate;
+      if (!ds) return;
+      const activeLine = getActiveInspLine();
+      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      if (Array.isArray(lineCfg.extraDates)) {
+        lineCfg.extraDates = lineCfg.extraDates.filter(d => d !== ds);
+        saveLocalInspectionV2();
+        markAsDirty(true);
+        renderInspectionV2();
+      }
     });
 
     document.getElementById('btn-insp-sub-day')?.addEventListener('click', () => {
@@ -23113,7 +25198,7 @@
           if (e.target.classList.contains('insp-v2-date-input')) {
             const rId = e.target.dataset.rowId;
             const cRowFocus = (state.certSavedRows || []).find(r => r.id === rId);
-            e.target._perfLockedOnFocus = cRowFocus ? isInspRowPerfCompleted(cRowFocus) : false;
+            e.target._perfLockedOnFocus = cRowFocus ? isInspRowPerfCompleted(cRowFocus, null, e.target.dataset.proc || null) : false;
           }
           e.target.select();
           e.target._justFocused = true;
@@ -23187,7 +25272,7 @@
 
       const isPerfLocked = inp._perfLockedOnFocus !== undefined
         ? inp._perfLockedOnFocus
-        : isInspRowPerfCompleted(cRow, itemState);
+        : isInspRowPerfCompleted(cRow, itemState, proc);
       if (isPerfLocked && val !== prevVal) {
         inp.value = prevVal > 0 ? prevVal : '';
         const nowTs = Date.now();
@@ -23219,6 +25304,10 @@
           }
           showToast(`로트수량(${targetQty.toLocaleString()})을 초과할 수 없습니다. (입력 가능: ${remainCap.toLocaleString()}${outsideNote})`);
         } else {
+          inp.value = prevVal > 0 ? prevVal : '';
+          if (td) {
+            setTimeout(() => td.classList.remove('is-limit-error'), 1500);
+          }
           const nowTs = Date.now();
           if (!inp._lastLimitToastTs || nowTs - inp._lastLimitToastTs > 1500) {
             inp._lastLimitToastTs = nowTs;
@@ -23231,10 +25320,11 @@
       if (td) td.classList.remove('is-limit-error');
       const refreshRowCompAndRemain = (rId, pKey, tQty) => {
         let visSum = 0;
-        container.querySelectorAll(`.insp-v2-date-input[data-row-id="${rId}"][data-proc="${pKey}"]`).forEach(x => {
+        const procInputs = container.querySelectorAll(`.insp-v2-date-input[data-row-id="${rId}"][data-proc="${pKey}"]`);
+        procInputs.forEach(x => {
           visSum += parseSafeInt(x.value);
         });
-        const firstInp = container.querySelector(`.insp-v2-date-input[data-row-id="${rId}"][data-proc="${pKey}"]`);
+        const firstInp = procInputs[0];
         const outS = firstInp ? parseSafeInt(firstInp.dataset.outsideSum) : 0;
         const totalComp = visSum + outS;
         const rem = Math.max(0, tQty - totalComp);
@@ -23242,6 +25332,18 @@
         if (compTd) compTd.textContent = totalComp.toLocaleString();
         const remTd = container.querySelector(`td[data-remain="${rId}__${pKey}"]`);
         if (remTd) remTd.innerHTML = `<span class="insp-remain-red">${rem.toLocaleString()}</span>`;
+        procInputs.forEach(x => {
+          const cellTd = x.closest('td.insp-v2-date-cell');
+          const g = parseSafeInt(x.dataset.goal);
+          const isIpCell = cellTd && (cellTd.classList.contains('is-in-progress') || cellTd.classList.contains('is-in-progress-resolved'));
+          if (rem <= 0 || isIpCell || g <= 0) {
+            x.removeAttribute('placeholder');
+            if (cellTd && !isIpCell) cellTd.removeAttribute('title');
+          } else {
+            x.setAttribute('placeholder', String(g));
+            if (cellTd) cellTd.setAttribute('title', `예정 수량: ${g.toLocaleString()} (더블클릭 시 입력)`);
+          }
+        });
       };
 
       const getNextInspWorkingDateStr = (ds) => {
@@ -23287,12 +25389,16 @@
             const d = el.dataset.date;
             const g = parseSafeInt(dGoals[d]);
             el.dataset.goal = String(g);
-            if (g > 0) el.setAttribute('placeholder', String(g));
-            else el.removeAttribute('placeholder');
+            const remTdEl = container.querySelector(`td[data-remain="${rowId}__${el.dataset.proc}"]`);
+            const procRem = remTdEl ? parseSafeInt(remTdEl.textContent) : 1;
             const cellTd = el.closest('td.insp-v2-date-cell');
-            if (cellTd) {
-              if (g > 0) cellTd.setAttribute('title', `예정 수량: ${g.toLocaleString()} (더블클릭 시 입력)`);
-              else cellTd.removeAttribute('title');
+            const isIpCell = cellTd && (cellTd.classList.contains('is-in-progress') || cellTd.classList.contains('is-in-progress-resolved'));
+            if (g > 0 && procRem > 0 && !isIpCell) {
+              el.setAttribute('placeholder', String(g));
+              if (cellTd) cellTd.setAttribute('title', `예정 수량: ${g.toLocaleString()} (더블클릭 시 입력)`);
+            } else {
+              el.removeAttribute('placeholder');
+              if (cellTd && !isIpCell) cellTd.removeAttribute('title');
             }
           });
         }
@@ -23386,80 +25492,119 @@
         syncCalendarGoalToInspectDate(proc, val);
       }
 
-      saveLocalInspectionV2();
-      const curStartForLock = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, getActiveInspLine())?.startDate
-        || document.getElementById('inspection-date')?.value
-        || '';
-      if (curStartForLock && dateStr === curStartForLock && typeof syncInspStartDateLockUI === 'function') {
-        syncInspStartDateLockUI(state.inspectionTargetDate, getActiveInspLine(), curStartForLock);
-      }
-      if (typeof syncDailyV2ActualsForDate === 'function') {
-        syncDailyV2ActualsForDate(dateStr);
-        clearedOtherDates.forEach(d => syncDailyV2ActualsForDate(d));
-      }
-      if (isCommit && cRow && cRow.id) {
-        tryAutoCompleteNonQualityCertRow(cRow);
-      }
-      markAsDirty(true);
-      scheduleInspV2AutoSave(isCommit ? 150 : 600);
-
-      // 해당 일자 tfoot 예상공수(ST) 및 카드·하단 완료/잔량/달성률 합계 갱신
-      const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
-      const stCodeMap = new Map();
-      (state.stConfig?.items || []).forEach(st => (st.codes || []).forEach(c => stCodeMap.set(String(c).trim(), st)));
-      const certRowsForLine = getInspLineDisplayRows(state.inspectionTargetDate, lineName).rows;
-      let dSec = 0;
-      let lineSumTarget = 0;
-      let lineSumCompleted = 0;
-      let lineSumBalance = 0;
-      certRowsForLine.forEach(cr => {
-        const itSt = getInspItemState(cr);
-        const itCfg = getInspItemLinkConfig(cr.code, lineName);
-        const excl = getEffectiveExcludedProcs(cr, itSt, itCfg);
-        const tQty = parseSafeInt(cr.qty);
-        const totByProc = getInspItemPlanSums(cr, null).totalByProc;
-        const activeGroups = getEffectiveProcGroups(itCfg, excl);
-        const compQty = activeGroups.length > 0
-          ? Math.min(...activeGroups.map(grp => Math.max(...grp.map(p => totByProc[p] || 0))))
-          : 0;
-        lineSumTarget += tQty;
-        lineSumCompleted += compQty;
-        lineSumBalance += Math.max(0, tQty - compQty);
-
-        const pOnDay = itSt && itSt.dailyPlans && itSt.dailyPlans[dateStr];
-        if (!pOnDay) return;
-        const stIt = stCodeMap.get(String(cr.code || '').trim());
-        const mIt = masterMap.get(cr.code) || {};
-        if (stIt) {
-          const sp = inferStProcs(stIt);
-          if (sp.assembly) dSec += parseSafeInt(pOnDay.assembly) * ((sp.prep ? Number(stIt.stPrep) || 0 : 0) + (Number(stIt.stAssembly) || 0));
-          if (sp.inspect) dSec += parseSafeInt(pOnDay.inspect) * (Number(stIt.stInspect) || 0);
-          if (sp.pack) dSec += parseSafeInt(pOnDay.pack) * (Number(stIt.stPack) || 0);
-        } else {
-          if (!excl.assembly) dSec += parseSafeInt(pOnDay.assembly) * ((parseFloat(mIt.stPrep) || 0) + (parseFloat(mIt.stAssembly) || 0));
-          if (!excl.inspect) dSec += parseSafeInt(pOnDay.inspect) * (parseFloat(mIt.stInspect) || 0);
-          if (!excl.pack) dSec += parseSafeInt(pOnDay.pack) * (parseFloat(mIt.stPack) || 0);
+      let _inspPostUpdateTimer = null;
+      let _inspPendingPostTask = null;
+      const runInspPostUpdate = (task) => {
+        if (!task) return;
+        const { dateStr: tDate, lineName: tLine, clearedOtherDates: tCleared, cRow: tRow, isCommit: tCommit } = task;
+        saveLocalInspectionV2();
+        const curStartForLock = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, getActiveInspLine())?.startDate
+          || document.getElementById('inspection-date')?.value
+          || '';
+        if (curStartForLock && tDate === curStartForLock && typeof syncInspStartDateLockUI === 'function') {
+          syncInspStartDateLockUI(state.inspectionTargetDate, getActiveInspLine(), curStartForLock);
         }
-      });
-      const tfootTd = container.querySelector(`td[data-tfoot-date="${lineName}__${dateStr}"]`);
-      if (tfootTd) {
-        const h = dSec / 3600;
-        tfootTd.innerHTML = h > 0 ? `<span class="insp-st-hours">${h.toFixed(1)}h</span>` : '';
-      }
-      const lineRateStr = lineSumTarget > 0 ? ((lineSumCompleted / lineSumTarget) * 100).toFixed(1) : '0.0';
-      const tfootCompTd = container.querySelector(`td[data-tfoot-comp-sum="${lineName}"]`);
-      if (tfootCompTd) tfootCompTd.textContent = lineSumCompleted.toLocaleString();
-      const tfootRemTd = container.querySelector(`td[data-tfoot-remain-sum="${lineName}"]`);
-      if (tfootRemTd) tfootRemTd.textContent = lineSumBalance.toLocaleString();
-      const hdrCompEl = container.querySelector(`[data-header-comp-sum="${lineName}"]`);
-      if (hdrCompEl) hdrCompEl.textContent = lineSumCompleted.toLocaleString();
-      const hdrRemEl = container.querySelector(`[data-header-remain-sum="${lineName}"]`);
-      if (hdrRemEl) hdrRemEl.textContent = lineSumBalance.toLocaleString();
-      const hdrRateEl = container.querySelector(`[data-header-rate="${lineName}"]`);
-      if (hdrRateEl) hdrRateEl.textContent = `${lineRateStr}%`;
+        if (typeof syncDailyV2ActualsForDate === 'function') {
+          syncDailyV2ActualsForDate(tDate);
+          tCleared.forEach(d => syncDailyV2ActualsForDate(d));
+        }
+        if (tCommit && tRow && tRow.id) {
+          tryAutoCompleteNonQualityCertRow(tRow);
+          if ((tRow.type || '').trim() === '품질' && typeof renderQualityTable === 'function') {
+            renderQualityTable();
+          }
+        }
+        markAsDirty(true);
+        scheduleInspV2AutoSave(tCommit ? 150 : 600);
 
-      if (typeof updateNavBadges === 'function') updateNavBadges();
-      renderSidebarSchedulesV2();
+        const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
+        const stCodeMap = new Map();
+        (state.stConfig?.items || []).forEach(st => (st.codes || []).forEach(c => stCodeMap.set(String(c).trim(), st)));
+        const certRowsForLine = getInspLineDisplayRows(state.inspectionTargetDate, tLine).rows;
+        let dSec = 0;
+        let lineSumTarget = 0;
+        let lineSumCompleted = 0;
+        let lineSumBalance = 0;
+        certRowsForLine.forEach(cr => {
+          const itSt = getInspItemState(cr);
+          const itCfg = getInspItemLinkConfig(cr.code, tLine);
+          const excl = getEffectiveExcludedProcs(cr, itSt, itCfg);
+          const tQty = parseSafeInt(cr.qty);
+          const totByProc = getInspItemPlanSums(cr, null).totalByProc;
+          const activeGroups = getEffectiveProcGroups(itCfg, excl);
+          const compQty = activeGroups.length > 0
+            ? Math.min(...activeGroups.map(grp => Math.max(...grp.map(p => totByProc[p] || 0))))
+            : 0;
+          lineSumTarget += tQty;
+          lineSumCompleted += compQty;
+          lineSumBalance += Math.max(0, tQty - compQty);
+
+          const pOnDay = itSt && itSt.dailyPlans && itSt.dailyPlans[tDate];
+          if (!pOnDay) return;
+          const stIt = stCodeMap.get(String(cr.code || '').trim());
+          const mIt = masterMap.get(cr.code) || {};
+          if (stIt) {
+            const sp = inferStProcs(stIt);
+            if (sp.assembly) dSec += parseSafeInt(pOnDay.assembly) * ((sp.prep ? Number(stIt.stPrep) || 0 : 0) + (Number(stIt.stAssembly) || 0));
+            if (sp.inspect) dSec += parseSafeInt(pOnDay.inspect) * (Number(stIt.stInspect) || 0);
+            if (sp.pack) dSec += parseSafeInt(pOnDay.pack) * (Number(stIt.stPack) || 0);
+          } else {
+            if (!excl.assembly) dSec += parseSafeInt(pOnDay.assembly) * ((parseFloat(mIt.stPrep) || 0) + (parseFloat(mIt.stAssembly) || 0));
+            if (!excl.inspect) dSec += parseSafeInt(pOnDay.inspect) * (parseFloat(mIt.stInspect) || 0);
+            if (!excl.pack) dSec += parseSafeInt(pOnDay.pack) * (parseFloat(mIt.stPack) || 0);
+          }
+        });
+        const tfootTd = container.querySelector(`td[data-tfoot-date="${tLine}__${tDate}"]`);
+        if (tfootTd) {
+          const h = dSec / 3600;
+          tfootTd.innerHTML = h > 0 ? `<span class="insp-st-hours">${h.toFixed(1)}h</span>` : '';
+        }
+        const lineRateStr = lineSumTarget > 0 ? ((lineSumCompleted / lineSumTarget) * 100).toFixed(1) : '0.0';
+        const tfootCompTd = container.querySelector(`td[data-tfoot-comp-sum="${tLine}"]`);
+        if (tfootCompTd) tfootCompTd.textContent = lineSumCompleted.toLocaleString();
+        const tfootRemTd = container.querySelector(`td[data-tfoot-remain-sum="${tLine}"]`);
+        if (tfootRemTd) tfootRemTd.textContent = lineSumBalance.toLocaleString();
+        const hdrCompEl = container.querySelector(`[data-header-comp-sum="${tLine}"]`);
+        if (hdrCompEl) hdrCompEl.textContent = lineSumCompleted.toLocaleString();
+        const hdrRemEl = container.querySelector(`[data-header-remain-sum="${tLine}"]`);
+        if (hdrRemEl) hdrRemEl.textContent = lineSumBalance.toLocaleString();
+        const hdrRateEl = container.querySelector(`[data-header-rate="${tLine}"]`);
+        if (hdrRateEl) hdrRateEl.textContent = `${lineRateStr}%`;
+
+        if (typeof scheduleNavTabBadgesUpdate === 'function') scheduleNavTabBadgesUpdate();
+        else if (typeof updateNavBadges === 'function') updateNavBadges();
+        renderSidebarSchedulesV2();
+      };
+      window._flushInspPostUpdate = () => {
+        if (_inspPostUpdateTimer) {
+          clearTimeout(_inspPostUpdateTimer);
+          _inspPostUpdateTimer = null;
+        }
+        if (_inspPendingPostTask) {
+          const t = _inspPendingPostTask;
+          _inspPendingPostTask = null;
+          runInspPostUpdate(t);
+        }
+      };
+
+      const taskObj = { dateStr, lineName, clearedOtherDates, cRow, isCommit };
+      if (isCommit) {
+        if (_inspPostUpdateTimer) {
+          clearTimeout(_inspPostUpdateTimer);
+          _inspPostUpdateTimer = null;
+        }
+        _inspPendingPostTask = null;
+        runInspPostUpdate(taskObj);
+      } else {
+        _inspPendingPostTask = taskObj;
+        if (_inspPostUpdateTimer) clearTimeout(_inspPostUpdateTimer);
+        _inspPostUpdateTimer = setTimeout(() => {
+          _inspPostUpdateTimer = null;
+          const t = _inspPendingPostTask;
+          _inspPendingPostTask = null;
+          runInspPostUpdate(t);
+        }, 220);
+      }
     };
 
     container.addEventListener('input', (e) => {
@@ -23484,7 +25629,7 @@
       if (!inp) return;
 
       const cRowDbl = (state.certSavedRows || []).find(r => r.id === inp.dataset.rowId);
-      if (cRowDbl && isInspRowPerfCompleted(cRowDbl)) {
+      if (cRowDbl && isInspRowPerfCompleted(cRowDbl, null, inp.dataset.proc || null)) {
         showToast('실적완료로 확정된 품목은 수량을 변경할 수 없습니다.');
         return;
       }
@@ -27035,9 +29180,13 @@
     document.getElementById('form-add-cert-item')?.addEventListener('submit', () => {
       closeCertAddModal();
     });
+    let certMasterSearchTimer = null;
     document.getElementById('cert-master-search')?.addEventListener('input', () => {
-      state.certMasterPage = 1;
-      if (typeof renderCertMasterTable === 'function') renderCertMasterTable();
+      clearTimeout(certMasterSearchTimer);
+      certMasterSearchTimer = setTimeout(() => {
+        state.certMasterPage = 1;
+        if (typeof renderCertMasterTable === 'function') renderCertMasterTable();
+      }, 180);
     });
     document.getElementById('cert-master-row-limit')?.addEventListener('change', () => {
       state.certMasterPage = 1;
@@ -27874,9 +30023,11 @@
         renderStConfigModal();
       });
     });
+    let stCfgSearchTimer = null;
     document.getElementById('st-cfg-search')?.addEventListener('input', (e) => {
       stModalState.search = e.target.value;
-      renderStConfigModal();
+      clearTimeout(stCfgSearchTimer);
+      stCfgSearchTimer = setTimeout(() => renderStConfigModal(), 160);
     });
     document.getElementById('btn-st-select-all-chips')?.addEventListener('click', () => {
       (stModalState.visibleUnassignedOrder || []).forEach(c => stModalState.selectedCodes.add(c));
@@ -29114,7 +31265,18 @@
       });
   }
 
+  let _calSchedDataCache = { key: '', dateMap: null };
+
   function collectScheduleCalendarData() {
+    const cacheKey = [
+      typeof getInspAggCacheKey === 'function' ? getInspAggCacheKey() : (state._inspV2EditGen || 0),
+      state._certMasterGen || 0,
+      state._stConfigGen || 0,
+      (state.certMasterItems || []).length
+    ].join('|');
+    if (_calSchedDataCache.key === cacheKey && _calSchedDataCache.dateMap) {
+      return _calSchedDataCache.dateMap;
+    }
     const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
     const dailyActualMap = typeof aggregateDailyActualsByCertRow === 'function' ? aggregateDailyActualsByCertRow() : {};
     const dateMap = new Map();
@@ -29141,11 +31303,34 @@
       const dailyGoals = itemState.dailyGoals || {};
       const dailyPlans = itemState.dailyPlans || {};
 
-      // 생산실적과 동일하게 활성 그룹 기준 누적 완료 수량 집계 (pack 전용/연동 그룹 포함)
+      // 검정현황에서 로트수량이 줄어든 경우 배정 목표(dailyGoals) 합계가 로트수량을 넘지 않도록 보정
+      const effectiveGoals = { ...dailyGoals };
+      if (lotQty > 0) {
+        const goalKeys = Object.keys(effectiveGoals).filter(ds => /^\d{4}-\d{2}-\d{2}$/.test(ds) && parseSafeInt(effectiveGoals[ds]) > 0).sort();
+        const totalGoal = goalKeys.reduce((s, ds) => s + parseSafeInt(effectiveGoals[ds]), 0);
+        if (totalGoal > lotQty) {
+          let excess = totalGoal - lotQty;
+          for (let i = goalKeys.length - 1; i >= 0 && excess > 0; i--) {
+            const ds = goalKeys[i];
+            const cur = parseSafeInt(effectiveGoals[ds]);
+            const cut = Math.min(cur, excess);
+            const next = cur - cut;
+            if (next > 0) effectiveGoals[ds] = next;
+            else delete effectiveGoals[ds];
+            excess -= cut;
+          }
+        }
+      }
+
+      // 생산실적·품질검사와 동일하게 전 주차/레거시 통합 집계(dailyActualMap) 포함하여 누적 완료 수량 산출
+      const actualDates = dailyActualMap[cRow.id] || {};
+      const allActualDateKeys = new Set([...Object.keys(dailyPlans), ...Object.keys(actualDates)]);
       let sumAssembly = 0;
       let sumInspect = 0;
       let sumPack = 0;
-      Object.values(dailyPlans).forEach(pObj => {
+      allActualDateKeys.forEach(ds => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return;
+        const pObj = dailyPlans[ds] || actualDates[ds];
         sumAssembly += parseSafeInt(pObj?.assembly);
         sumInspect += parseSafeInt(pObj?.inspect);
         sumPack += parseSafeInt(pObj?.pack);
@@ -29154,17 +31339,21 @@
       const activeGroups = typeof getEffectiveProcGroups === 'function'
         ? getEffectiveProcGroups(itemCfg, excl)
         : [['assembly'], ['inspect', 'pack']];
-      const activeTotals = activeGroups.map(grp => Math.max(...grp.map(p => sumsObj[p] || 0)));
+      const perfGroups = typeof getInspPerfCompletionGroups === 'function'
+        ? getInspPerfCompletionGroups(cRow, itemCfg, excl)
+        : activeGroups;
+      const activeTotals = perfGroups.map(grp => Math.max(...grp.map(p => sumsObj[p] || 0)));
       const lotTotalActual = activeTotals.length > 0 ? Math.min(...activeTotals) : Math.max(sumInspect, sumPack, sumAssembly);
       const lotRemainQty = Math.max(0, lotQty - lotTotalActual);
+      const isQualityItem = String(cRow.type || '').trim() === '품질';
       const effectiveStatus = (status !== '일정완료' && ((lotQty > 0 && lotTotalActual >= lotQty) || String(cRow.status || '').trim() === '품검요청'))
-        ? '실적완료'
+        ? (isQualityItem ? '실적완료' : '일정완료')
         : status;
 
-      const allDates = new Set([...Object.keys(dailyGoals), ...Object.keys(dailyPlans)]);
+      const allDates = new Set([...Object.keys(effectiveGoals), ...Object.keys(dailyPlans), ...Object.keys(actualDates)]);
       allDates.forEach(ds => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return;
-        const planQty = parseSafeInt(dailyGoals[ds]);
+        const planQty = parseSafeInt(effectiveGoals[ds]);
         // 배정한(목표 > 0) 날짜에만 달력 칩 표시
         if (planQty <= 0) return;
 
@@ -29209,6 +31398,7 @@
       });
     });
 
+    _calSchedDataCache = { key: cacheKey, dateMap };
     return dateMap;
   }
 
@@ -30045,7 +32235,8 @@
                   ${workingDetailBadgeHtml}
                   ${siteHtml}
                   <div class="cal-detail-item-sub">${it.lineName} · 로트 ${it.lotNo || '-'} (${it.lotQty.toLocaleString()} · 로트잔여 ${it.lotRemainQty.toLocaleString()})</div>
-                  <div class="cal-detail-item-sub">제조번호 ${escapeHtmlPlan(serialStr)} · 합격표시번호 ${escapeHtmlPlan(passStr)}</div>
+                  <div class="cal-detail-item-sub">제조번호 ${escapeHtmlPlan(serialStr)}</div>
+                  <div class="cal-detail-item-sub">합격표시번호 ${escapeHtmlPlan(passStr)}</div>
                   <div class="cal-detail-item-sub">${it.isEarlyActual ? `선행실적 <strong style="color:#b45309;">${it.actualQty.toLocaleString()}</strong>` : `목표 <strong>${it.planQty.toLocaleString()}</strong> / 실적 ${it.actualQty.toLocaleString()} / 일잔여 <strong style="color:${it.remainQty > 0 ? '#dc2626' : '#059669'};">${it.remainQty.toLocaleString()}</strong> (${pct}%)`}</div>
                 </div>
                 <div class="cal-detail-item-actions">
@@ -30063,7 +32254,12 @@
       }
     }
 
-    renderCalSchedUnallocPool();
+    if ((state.calSchedSidebarPane || 'unalloc') === 'unalloc') {
+      renderCalSchedUnallocPool();
+      state._calPoolNeedsRender = false;
+    } else {
+      state._calPoolNeedsRender = true;
+    }
     syncCalSchedSidebarPaneUI();
 
     const listEl = document.getElementById('cal-sched-weekly-groups');
@@ -32191,6 +34387,10 @@
         const btn = e.target.closest('.plan-seg-btn[data-cal-pane]');
         if (!btn) return;
         state.calSchedSidebarPane = btn.dataset.calPane === 'detail' ? 'detail' : 'unalloc';
+        if (state.calSchedSidebarPane === 'unalloc' && state._calPoolNeedsRender) {
+          renderCalSchedUnallocPool();
+          state._calPoolNeedsRender = false;
+        }
         syncCalSchedSidebarPaneUI();
       });
 
@@ -32198,7 +34398,11 @@
       let draggingCalPool = null; // { rowId, fromDate }
       const poolWrap = document.getElementById('cal-sched-unalloc-pool');
       if (poolWrap) {
-        document.getElementById('cal-pool-search')?.addEventListener('input', () => renderCalSchedUnallocPool());
+        let calPoolSearchTimer = null;
+        document.getElementById('cal-pool-search')?.addEventListener('input', () => {
+          clearTimeout(calPoolSearchTimer);
+          calPoolSearchTimer = setTimeout(() => renderCalSchedUnallocPool(), 160);
+        });
         document.getElementById('chk-cal-hide-allocated')?.addEventListener('change', () => renderCalSchedUnallocPool());
 
         poolWrap.addEventListener('dragstart', (e) => {
@@ -32232,10 +34436,15 @@
           if (wkHead) {
             const wk = wkHead.dataset.poolWeek;
             if (!state._calPoolFoldedWeeks) state._calPoolFoldedWeeks = new Set();
-            if (state._calPoolFoldedWeeks.has(wk)) state._calPoolFoldedWeeks.delete(wk);
-            else state._calPoolFoldedWeeks.add(wk);
-            renderCalSchedUnallocPool();
-            syncCalSchedSidebarPaneUI();
+            const isNowFolded = !state._calPoolFoldedWeeks.has(wk);
+            if (isNowFolded) state._calPoolFoldedWeeks.add(wk);
+            else state._calPoolFoldedWeeks.delete(wk);
+            const grpEl = wkHead.closest('.cal-pool-week-group');
+            if (grpEl) {
+              grpEl.classList.toggle('is-folded', isNowFolded);
+            } else {
+              renderCalSchedUnallocPool();
+            }
             return;
           }
           const chip = e.target.closest('.cal-pool-chip');
@@ -34667,6 +36876,17 @@
     const chkAll = document.getElementById('chk-rp-all');
     if (chkAll) {
       chkAll.checked = displayRows.length > 0 && displayRows.every(r => selSet.has(r.id));
+    }
+
+    const focusChip = document.getElementById('cert-focus-ids-chip');
+    const isFocusedByIds = state.certFilterIds instanceof Set && state.certFilterIds.size > 0;
+    if (focusChip) {
+      if (isFocusedByIds) {
+        focusChip.textContent = `선택 건만 보기 (${state.certFilterIds.size}건) ✕`;
+        focusChip.style.display = 'inline-flex';
+      } else {
+        focusChip.style.display = 'none';
+      }
     }
 
     if (displayRows.length === 0) {
