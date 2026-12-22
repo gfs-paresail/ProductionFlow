@@ -13044,6 +13044,171 @@
         setCsMode(savedCfg?.mode || csMode, savedCfg?.presetId || '');
       };
 
+      const TSC_BRIDGE_URL = 'http://127.0.0.1:19100';
+      const TSC_DPI = 600;
+      let csBridgeOnline = false;
+
+      const checkTscBridgeStatus = async () => {
+        const badge = $('cs-bridge-badge');
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 700);
+          const resp = await fetch(`${TSC_BRIDGE_URL}/status`, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!resp.ok) throw new Error('status');
+          const data = await resp.json();
+          csBridgeOnline = !!data?.ok;
+          if (badge) {
+            badge.textContent = csBridgeOnline ? `TSC 연결됨 (${data.targetPrinter || 'MX640P'})` : '브릿지 미실행 (브라우저 인쇄)';
+            badge.style.background = csBridgeOnline ? '#ecfdf5' : '#f1f5f9';
+            badge.style.color = csBridgeOnline ? '#047857' : '#64748b';
+            badge.style.borderColor = csBridgeOnline ? '#a7f3d0' : '#cbd5e1';
+          }
+          return csBridgeOnline;
+        } catch {
+          csBridgeOnline = false;
+          if (badge) {
+            badge.textContent = '브릿지 미실행 (브라우저 인쇄)';
+            badge.style.background = '#f1f5f9';
+            badge.style.color = '#64748b';
+            badge.style.borderColor = '#cbd5e1';
+          }
+          return false;
+        }
+      };
+
+      const loadCsImage = (src, cacheMap) => {
+        if (!src) return Promise.resolve(null);
+        if (cacheMap && cacheMap.has(src)) return Promise.resolve(cacheMap.get(src));
+        return new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => { if (cacheMap) cacheMap.set(src, img); resolve(img); };
+          img.onerror = () => resolve(null);
+          img.src = src;
+        });
+      };
+
+      const uint8ToBase64 = (bytes) => {
+        const chunks = [];
+        const step = 0x8000;
+        for (let i = 0; i < bytes.length; i += step) {
+          chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + step)));
+        }
+        return btoa(chunks.join(''));
+      };
+
+      const canvasToTsplBitmapBytes = (canvas) => {
+        const w = canvas.width;
+        const h = canvas.height;
+        const widthBytes = Math.ceil(w / 8);
+        const rgba = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+        const out = new Uint8Array(widthBytes * h);
+        out.fill(0xff); // 1 = white (no dot), 0 = black dot
+        for (let y = 0; y < h; y++) {
+          const rowOff = y * widthBytes;
+          const pxRow = y * w * 4;
+          for (let x = 0; x < w; x++) {
+            const idx = pxRow + x * 4;
+            const lum = (rgba[idx] * 299 + rgba[idx + 1] * 587 + rgba[idx + 2] * 114) / 1000;
+            if (lum < 140) {
+              out[rowOff + (x >> 3)] &= ~(0x80 >> (x & 7));
+            }
+          }
+        }
+        return { widthBytes, heightDots: h, bytes: out };
+      };
+
+      const buildTsplJobForPreset = async (p, specs, dpi = TSC_DPI) => {
+        const dotsPerMm = dpi / 25.4;
+        const isTwoCol = p.cols === 2;
+        const colGap = p.colGapMm ?? 2;
+        const pageW = isTwoCol ? (p.widthMm * 2 + colGap) : p.widthMm;
+        const cw = Math.max(16, Math.round(pageW * dotsPerMm));
+        const ch = Math.max(16, Math.round(p.heightMm * dotsPerMm));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        const imgCache = new Map();
+        const enc = new TextEncoder();
+
+        const drawCell = async (spec, offsetXMm) => {
+          if (!spec) return;
+          const ox = offsetXMm * dotsPerMm;
+          const cellW = p.widthMm * dotsPerMm;
+          const cellH = p.heightMm * dotsPerMm;
+          if (p.printBorder) {
+            ctx.save();
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = Math.max(2, Math.round(0.25 * dotsPerMm));
+            if (p.shape === 'circle') {
+              ctx.beginPath();
+              ctx.ellipse(ox + cellW / 2, cellH / 2, cellW / 2 - 2, cellH / 2 - 2, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            } else {
+              ctx.strokeRect(ox + 1, 1, cellW - 2, cellH - 2);
+            }
+            ctx.restore();
+          }
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = '#000000';
+          for (const t of (spec.texts || [])) {
+            const pxSize = Math.max(8, (t.fsPt || 6) * 0.352778 * dotsPerMm);
+            ctx.font = `${t.bold ? 'bold ' : ''}${pxSize.toFixed(1)}px "Malgun Gothic", sans-serif`;
+            ctx.fillText(String(t.text || ''), ox + (t.xMm || 0) * dotsPerMm, (t.yMm || 0) * dotsPerMm);
+          }
+          for (const q of (spec.qrs || [])) {
+            const img = await loadCsImage(q.dataUrl, imgCache);
+            if (img) {
+              ctx.save();
+              ctx.imageSmoothingEnabled = false;
+              const sz = (q.sizeMm || 7) * dotsPerMm;
+              ctx.drawImage(img, ox + (q.xMm || 0) * dotsPerMm, (q.yMm || 0) * dotsPerMm, sz, sz);
+              ctx.restore();
+            }
+          }
+        };
+
+        const parts = [];
+        parts.push(enc.encode(`SIZE ${pageW} mm,${p.heightMm} mm\r\nGAP 2 mm,0 mm\r\nDIRECTION 1\r\nREFERENCE 0,0\r\n`));
+        const step = isTwoCol ? 2 : 1;
+        for (let i = 0; i < specs.length; i += step) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, cw, ch);
+          await drawCell(specs[i], 0);
+          if (isTwoCol && i + 1 < specs.length) {
+            await drawCell(specs[i + 1], p.widthMm + colGap);
+          }
+          const bmp = canvasToTsplBitmapBytes(canvas);
+          parts.push(enc.encode(`CLS\r\nBITMAP 0,0,${bmp.widthBytes},${bmp.heightDots},0,`));
+          parts.push(bmp.bytes);
+          parts.push(enc.encode(`\r\nPRINT 1,1\r\n`));
+        }
+
+        const totalLen = parts.reduce((acc, a) => acc + a.length, 0);
+        const merged = new Uint8Array(totalLen);
+        let pos = 0;
+        for (const a of parts) {
+          merged.set(a, pos);
+          pos += a.length;
+        }
+        return merged;
+      };
+
+      const sendTsplToBridge = async (rawBytes) => {
+        const resp = await fetch(`${TSC_BRIDGE_URL}/print`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ printerName: 'AUTO', tsplBase64: uint8ToBase64(rawBytes) })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data?.ok) {
+          throw new Error(data?.error || '프린터 전송 실패');
+        }
+        return data;
+      };
+
       const openCertStickerModal = (rows) => {
         const list = Array.isArray(rows) ? rows.filter(Boolean) : (rows ? [rows] : []);
         if (!list.length || !modal) return;
@@ -13052,6 +13217,7 @@
         csPrintedIds = new Set();
         csQueueConfigMap = {};
         modal.style.display = 'flex';
+        checkTscBridgeStatus();
         loadCsRowIntoEditor(csQueue[0]);
       };
 
@@ -13342,7 +13508,7 @@
         URL.revokeObjectURL(a.href);
       });
 
-      $('cs-btn-print')?.addEventListener('click', () => {
+      $('cs-btn-print')?.addEventListener('click', async () => {
         const p = readFormToPreset();
         const code = String(csTargetRow?.code || '').trim();
         if (code && csActivePresetId) {
@@ -13355,6 +13521,7 @@
         const isTwoCol = p.cols === 2;
         const pageW = isTwoCol ? (p.widthMm * 2 + p.colGapMm) : p.widthMm;
         const labelInnerList = [];
+        const labelSpecs = [];
 
         if (csMode === 'nameplate') {
           const { fromN, toN, printCnt, isDesc } = getNpPrintRange();
@@ -13366,62 +13533,111 @@
           for (let n = start; isDesc ? (n >= end) : (n <= end); n += step) {
             const sn = padSerial(n, p.np.pad);
             const items = [];
-            if (p.np.ymOn) items.push(`<span class="lbl-txt" style="left:${p.np.ymX}mm; top:${p.np.ymY}mm; font-size:${p.np.ymFs}pt;">${escapeHtmlPlan(ymVal)}</span>`);
-            if (p.np.snOn) items.push(`<span class="lbl-txt" style="left:${p.np.snX}mm; top:${p.np.snY}mm; font-size:${p.np.snFs}pt;">${escapeHtmlPlan(sn)}</span>`);
+            const spec = { texts: [], qrs: [] };
+            if (p.np.ymOn) {
+              items.push(`<span class="lbl-txt" style="left:${p.np.ymX}mm; top:${p.np.ymY}mm; font-size:${p.np.ymFs}pt;">${escapeHtmlPlan(ymVal)}</span>`);
+              spec.texts.push({ text: ymVal, xMm: p.np.ymX, yMm: p.np.ymY, fsPt: p.np.ymFs });
+            }
+            if (p.np.snOn) {
+              items.push(`<span class="lbl-txt" style="left:${p.np.snX}mm; top:${p.np.snY}mm; font-size:${p.np.snFs}pt;">${escapeHtmlPlan(sn)}</span>`);
+              spec.texts.push({ text: sn, xMm: p.np.snX, yMm: p.np.snY, fsPt: p.np.snFs });
+            }
             if (p.np.qrOn) {
               const qrData = createProductTagQrDataUrl(buildNameplateQrText(p.np.qrTpl, sn));
-              if (qrData) items.push(`<img class="lbl-qr" src="${qrData}" style="left:${p.np.qrX}mm; top:${p.np.qrY}mm; width:${p.np.qrSz}mm; height:${p.np.qrSz}mm;">`);
+              if (qrData) {
+                items.push(`<img class="lbl-qr" src="${qrData}" style="left:${p.np.qrX}mm; top:${p.np.qrY}mm; width:${p.np.qrSz}mm; height:${p.np.qrSz}mm;">`);
+                spec.qrs.push({ dataUrl: qrData, xMm: p.np.qrX, yMm: p.np.qrY, sizeMm: p.np.qrSz });
+              }
             }
             labelInnerList.push(items.join(''));
+            labelSpecs.push(spec);
           }
         } else {
           const copies = Math.max(1, parseInt($('cs-qb-copies')?.value || '1', 10) || 1);
           const qb = p.qb;
           const qrData = qb.qrOn ? createProductTagQrDataUrl(($('cs-qb-qr-val')?.value || '').trim()) : '';
           const items = [];
-          if (qb.qrOn && qrData) items.push(`<img class="lbl-qr" src="${qrData}" style="left:${qb.qrX}mm; top:${qb.qrY}mm; width:${qb.qrSz}mm; height:${qb.qrSz}mm;">`);
-          if (qb.nameOn) items.push(`<span class="lbl-txt" style="left:${qb.nameX}mm; top:${qb.nameY}mm; font-size:${qb.nameFs}pt; font-weight:700;">${escapeHtmlPlan($('cs-qb-name')?.value || '')}</span>`);
-          if (qb.codeOn) items.push(`<span class="lbl-txt" style="left:${qb.codeX}mm; top:${qb.codeY}mm; font-size:${qb.codeFs}pt;">${escapeHtmlPlan($('cs-qb-code')?.value || '')}</span>`);
-          if (qb.lotOn) items.push(`<span class="lbl-txt" style="left:${qb.lotX}mm; top:${qb.lotY}mm; font-size:${qb.lotFs}pt;">LOT: ${escapeHtmlPlan($('cs-qb-lot')?.value || '')}</span>`);
-          if (qb.qtyOn) items.push(`<span class="lbl-txt" style="left:${qb.qtyX}mm; top:${qb.qtyY}mm; font-size:${qb.qtyFs}pt; font-weight:700;">수량: ${escapeHtmlPlan($('cs-qb-qty')?.value || '')}</span>`);
+          const spec = { texts: [], qrs: [] };
+          const nm = $('cs-qb-name')?.value || '';
+          const cd = $('cs-qb-code')?.value || '';
+          const lt = $('cs-qb-lot')?.value || '';
+          const qt = $('cs-qb-qty')?.value || '';
+          if (qb.qrOn && qrData) {
+            items.push(`<img class="lbl-qr" src="${qrData}" style="left:${qb.qrX}mm; top:${qb.qrY}mm; width:${qb.qrSz}mm; height:${qb.qrSz}mm;">`);
+            spec.qrs.push({ dataUrl: qrData, xMm: qb.qrX, yMm: qb.qrY, sizeMm: qb.qrSz });
+          }
+          if (qb.nameOn) {
+            items.push(`<span class="lbl-txt" style="left:${qb.nameX}mm; top:${qb.nameY}mm; font-size:${qb.nameFs}pt; font-weight:700;">${escapeHtmlPlan(nm)}</span>`);
+            spec.texts.push({ text: nm, xMm: qb.nameX, yMm: qb.nameY, fsPt: qb.nameFs, bold: true });
+          }
+          if (qb.codeOn) {
+            items.push(`<span class="lbl-txt" style="left:${qb.codeX}mm; top:${qb.codeY}mm; font-size:${qb.codeFs}pt;">${escapeHtmlPlan(cd)}</span>`);
+            spec.texts.push({ text: cd, xMm: qb.codeX, yMm: qb.codeY, fsPt: qb.codeFs });
+          }
+          if (qb.lotOn) {
+            items.push(`<span class="lbl-txt" style="left:${qb.lotX}mm; top:${qb.lotY}mm; font-size:${qb.lotFs}pt;">LOT: ${escapeHtmlPlan(lt)}</span>`);
+            spec.texts.push({ text: `LOT: ${lt}`, xMm: qb.lotX, yMm: qb.lotY, fsPt: qb.lotFs });
+          }
+          if (qb.qtyOn) {
+            items.push(`<span class="lbl-txt" style="left:${qb.qtyX}mm; top:${qb.qtyY}mm; font-size:${qb.qtyFs}pt; font-weight:700;">수량: ${escapeHtmlPlan(qt)}</span>`);
+            spec.texts.push({ text: `수량: ${qt}`, xMm: qb.qtyX, yMm: qb.qtyY, fsPt: qb.qtyFs, bold: true });
+          }
           const oneInner = items.join('');
-          for (let i = 0; i < copies; i++) labelInnerList.push(oneInner);
+          for (let i = 0; i < copies; i++) {
+            labelInnerList.push(oneInner);
+            labelSpecs.push(spec);
+          }
         }
 
-        const pages = [];
-        if (isTwoCol) {
-          const rightOffset = p.widthMm + p.colGapMm;
-          for (let i = 0; i < labelInnerList.length; i += 2) {
-            const leftCell = `<div class="lbl-cell" style="left:0mm; top:0mm; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i]}</div>`;
-            const rightCell = (i + 1 < labelInnerList.length)
-              ? `<div class="lbl-cell" style="left:${rightOffset}mm; top:0mm; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i + 1]}</div>`
-              : '';
-            pages.push(`<div class="lbl-page" style="width:${pageW}mm; height:${p.heightMm}mm;">${leftCell}${rightCell}</div>`);
-          }
+        const bridgeOk = await checkTscBridgeStatus();
+        if (bridgeOk) {
+          const btnPrint = $('cs-btn-print');
+          await withButtonLoading(btnPrint, '전송 중...', async () => {
+            try {
+              const rawBytes = await buildTsplJobForPreset(p, labelSpecs);
+              const res = await sendTsplToBridge(rawBytes);
+              showToast(`${res.printer || 'TSC'}로 ${labelSpecs.length}매 전송 완료`);
+            } catch (err) {
+              alert('라벨 브릿지 출력 오류: ' + (err?.message || err));
+              return;
+            }
+          });
         } else {
-          for (let i = 0; i < labelInnerList.length; i++) {
-            pages.push(`<div class="lbl-page" style="width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i]}</div>`);
+          const pages = [];
+          if (isTwoCol) {
+            const rightOffset = p.widthMm + p.colGapMm;
+            for (let i = 0; i < labelInnerList.length; i += 2) {
+              const leftCell = `<div class="lbl-cell" style="left:0mm; top:0mm; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i]}</div>`;
+              const rightCell = (i + 1 < labelInnerList.length)
+                ? `<div class="lbl-cell" style="left:${rightOffset}mm; top:0mm; width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i + 1]}</div>`
+                : '';
+              pages.push(`<div class="lbl-page" style="width:${pageW}mm; height:${p.heightMm}mm;">${leftCell}${rightCell}</div>`);
+            }
+          } else {
+            for (let i = 0; i < labelInnerList.length; i++) {
+              pages.push(`<div class="lbl-page" style="width:${p.widthMm}mm; height:${p.heightMm}mm; ${borderCss} ${radiusCss}">${labelInnerList[i]}</div>`);
+            }
           }
-        }
 
-        const win = window.open('', '_blank', 'width=520,height=420');
-        if (!win) {
-          alert('팝업 차단이 설정되어 있어 인쇄 창을 열 수 없습니다. 팝업을 허용해 주세요.');
-          return;
+          const win = window.open('', '_blank', 'width=520,height=420');
+          if (!win) {
+            alert('팝업 차단이 설정되어 있어 인쇄 창을 열 수 없습니다. 팝업을 허용해 주세요.');
+            return;
+          }
+          win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>스티커 출력</title><style>
+            @page { size: ${pageW}mm ${p.heightMm}mm; margin: 0; }
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            body { margin: 0; padding: 0; background: #fff; font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; }
+            .lbl-page { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
+            .lbl-page:last-child { page-break-after: auto; break-after: auto; }
+            .lbl-cell { position: absolute; overflow: hidden; }
+            .lbl-txt { position: absolute; white-space: nowrap; line-height: 1.1; color: #000; }
+            .lbl-qr { position: absolute; display: block; image-rendering: pixelated; }
+          </style></head><body>${pages.join('')}</body></html>`);
+          win.document.close();
+          win.focus();
+          setTimeout(() => { win.print(); }, 200);
         }
-        win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>스티커 출력</title><style>
-          @page { size: ${pageW}mm ${p.heightMm}mm; margin: 0; }
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          body { margin: 0; padding: 0; background: #fff; font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; }
-          .lbl-page { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
-          .lbl-page:last-child { page-break-after: auto; break-after: auto; }
-          .lbl-cell { position: absolute; overflow: hidden; }
-          .lbl-txt { position: absolute; white-space: nowrap; line-height: 1.1; color: #000; }
-          .lbl-qr { position: absolute; display: block; image-rendering: pixelated; }
-        </style></head><body>${pages.join('')}</body></html>`);
-        win.document.close();
-        win.focus();
-        setTimeout(() => { win.print(); }, 200);
 
         if (csQueue.length > 1 && !csNpSampleMode && csTargetRow?.id) {
           csPrintedIds.add(csTargetRow.id);
@@ -13435,11 +13651,12 @@
         }
       });
 
-      $('cs-btn-print-all')?.addEventListener('click', () => {
+      $('cs-btn-print-all')?.addEventListener('click', async () => {
         if (!csQueue.length) return;
         const curFormPreset = readFormToPreset();
         const pageRules = [];
         const allPages = [];
+        const tsplJobs = [];
         let totalLabels = 0;
 
         csQueue.forEach((row, rIdx) => {
@@ -13460,6 +13677,7 @@
           const radiusCss = p.shape === 'roundrect' ? 'border-radius: 3mm;' : p.shape === 'circle' ? 'border-radius: 50%;' : '';
           const ymVal = getYmFromRow(row);
           const labelInnerList = [];
+          const labelSpecs = [];
 
           if (rowMode === 'nameplate') {
             const fNum = Math.max(1, parseSafeInt(row.from) || 1);
@@ -13471,8 +13689,15 @@
             for (let n = start; isDesc ? (n >= end) : (n <= end); n += step) {
               const sn = padSerial(n, p.np.pad);
               const items = [];
-              if (p.np.ymOn) items.push(`<span class="lbl-txt" style="left:${p.np.ymX}mm; top:${p.np.ymY}mm; font-size:${p.np.ymFs}pt;">${escapeHtmlPlan(ymVal)}</span>`);
-              if (p.np.snOn) items.push(`<span class="lbl-txt" style="left:${p.np.snX}mm; top:${p.np.snY}mm; font-size:${p.np.snFs}pt;">${escapeHtmlPlan(sn)}</span>`);
+              const spec = { texts: [], qrs: [] };
+              if (p.np.ymOn) {
+                items.push(`<span class="lbl-txt" style="left:${p.np.ymX}mm; top:${p.np.ymY}mm; font-size:${p.np.ymFs}pt;">${escapeHtmlPlan(ymVal)}</span>`);
+                spec.texts.push({ text: ymVal, xMm: p.np.ymX, yMm: p.np.ymY, fsPt: p.np.ymFs });
+              }
+              if (p.np.snOn) {
+                items.push(`<span class="lbl-txt" style="left:${p.np.snX}mm; top:${p.np.snY}mm; font-size:${p.np.snFs}pt;">${escapeHtmlPlan(sn)}</span>`);
+                spec.texts.push({ text: sn, xMm: p.np.snX, yMm: p.np.snY, fsPt: p.np.snFs });
+              }
               if (p.np.qrOn) {
                 const qrTxt = String(p.np.qrTpl || '{code}/{lot}/{serial}/{ym}')
                   .replace(/\{code\}/g, code)
@@ -13480,9 +13705,13 @@
                   .replace(/\{serial\}/g, sn)
                   .replace(/\{ym\}/g, ymVal);
                 const qrData = createProductTagQrDataUrl(qrTxt);
-                if (qrData) items.push(`<img class="lbl-qr" src="${qrData}" style="left:${p.np.qrX}mm; top:${p.np.qrY}mm; width:${p.np.qrSz}mm; height:${p.np.qrSz}mm;">`);
+                if (qrData) {
+                  items.push(`<img class="lbl-qr" src="${qrData}" style="left:${p.np.qrX}mm; top:${p.np.qrY}mm; width:${p.np.qrSz}mm; height:${p.np.qrSz}mm;">`);
+                  spec.qrs.push({ dataUrl: qrData, xMm: p.np.qrX, yMm: p.np.qrY, sizeMm: p.np.qrSz });
+                }
               }
               labelInnerList.push(items.join(''));
+              labelSpecs.push(spec);
             }
           } else {
             const qb = p.qb;
@@ -13491,14 +13720,32 @@
             const qrTxt = `${code} / ${String(row.lotNo || '').trim()} / ${qtyStr} / ${ymVal}`;
             const qrData = qb.qrOn ? createProductTagQrDataUrl(qrTxt) : '';
             const items = [];
-            if (qb.qrOn && qrData) items.push(`<img class="lbl-qr" src="${qrData}" style="left:${qb.qrX}mm; top:${qb.qrY}mm; width:${qb.qrSz}mm; height:${qb.qrSz}mm;">`);
-            if (qb.nameOn) items.push(`<span class="lbl-txt" style="left:${qb.nameX}mm; top:${qb.nameY}mm; font-size:${qb.nameFs}pt; font-weight:700;">${escapeHtmlPlan(dispName)}</span>`);
-            if (qb.codeOn) items.push(`<span class="lbl-txt" style="left:${qb.codeX}mm; top:${qb.codeY}mm; font-size:${qb.codeFs}pt;">${escapeHtmlPlan(code)}</span>`);
-            if (qb.lotOn) items.push(`<span class="lbl-txt" style="left:${qb.lotX}mm; top:${qb.lotY}mm; font-size:${qb.lotFs}pt;">LOT: ${escapeHtmlPlan(row.lotNo || '')}</span>`);
-            if (qb.qtyOn) items.push(`<span class="lbl-txt" style="left:${qb.qtyX}mm; top:${qb.qtyY}mm; font-size:${qb.qtyFs}pt; font-weight:700;">수량: ${escapeHtmlPlan(qtyStr)}</span>`);
+            const spec = { texts: [], qrs: [] };
+            if (qb.qrOn && qrData) {
+              items.push(`<img class="lbl-qr" src="${qrData}" style="left:${qb.qrX}mm; top:${qb.qrY}mm; width:${qb.qrSz}mm; height:${qb.qrSz}mm;">`);
+              spec.qrs.push({ dataUrl: qrData, xMm: qb.qrX, yMm: qb.qrY, sizeMm: qb.qrSz });
+            }
+            if (qb.nameOn) {
+              items.push(`<span class="lbl-txt" style="left:${qb.nameX}mm; top:${qb.nameY}mm; font-size:${qb.nameFs}pt; font-weight:700;">${escapeHtmlPlan(dispName)}</span>`);
+              spec.texts.push({ text: dispName, xMm: qb.nameX, yMm: qb.nameY, fsPt: qb.nameFs, bold: true });
+            }
+            if (qb.codeOn) {
+              items.push(`<span class="lbl-txt" style="left:${qb.codeX}mm; top:${qb.codeY}mm; font-size:${qb.codeFs}pt;">${escapeHtmlPlan(code)}</span>`);
+              spec.texts.push({ text: code, xMm: qb.codeX, yMm: qb.codeY, fsPt: qb.codeFs });
+            }
+            if (qb.lotOn) {
+              items.push(`<span class="lbl-txt" style="left:${qb.lotX}mm; top:${qb.lotY}mm; font-size:${qb.lotFs}pt;">LOT: ${escapeHtmlPlan(row.lotNo || '')}</span>`);
+              spec.texts.push({ text: `LOT: ${row.lotNo || ''}`, xMm: qb.lotX, yMm: qb.lotY, fsPt: qb.lotFs });
+            }
+            if (qb.qtyOn) {
+              items.push(`<span class="lbl-txt" style="left:${qb.qtyX}mm; top:${qb.qtyY}mm; font-size:${qb.qtyFs}pt; font-weight:700;">수량: ${escapeHtmlPlan(qtyStr)}</span>`);
+              spec.texts.push({ text: `수량: ${qtyStr}`, xMm: qb.qtyX, yMm: qb.qtyY, fsPt: qb.qtyFs, bold: true });
+            }
             labelInnerList.push(items.join(''));
+            labelSpecs.push(spec);
           }
 
+          tsplJobs.push({ preset: p, specs: labelSpecs });
           totalLabels += labelInnerList.length;
           if (isTwoCol) {
             const rightOffset = p.widthMm + colGap;
@@ -13518,24 +13765,41 @@
 
         if (totalLabels > 1000 && !confirm(`예약된 ${csQueue.length}건(총 ${totalLabels.toLocaleString()}매)을 일괄 출력합니다. 계속하시겠습니까?`)) return;
 
-        const win = window.open('', '_blank', 'width=520,height=420');
-        if (!win) {
-          alert('팝업 차단이 설정되어 있어 인쇄 창을 열 수 없습니다. 팝업을 허용해 주세요.');
-          return;
+        const bridgeOk = await checkTscBridgeStatus();
+        if (bridgeOk) {
+          const btnAll = $('cs-btn-print-all');
+          await withButtonLoading(btnAll, '일괄 전송 중...', async () => {
+            try {
+              for (const job of tsplJobs) {
+                const rawBytes = await buildTsplJobForPreset(job.preset, job.specs);
+                await sendTsplToBridge(rawBytes);
+              }
+              showToast(`예약 ${csQueue.length}건(총 ${totalLabels.toLocaleString()}매) TSC 프린터 전송 완료`);
+            } catch (err) {
+              alert('라벨 브릿지 일괄 출력 오류: ' + (err?.message || err));
+              return;
+            }
+          });
+        } else {
+          const win = window.open('', '_blank', 'width=520,height=420');
+          if (!win) {
+            alert('팝업 차단이 설정되어 있어 인쇄 창을 열 수 없습니다. 팝업을 허용해 주세요.');
+            return;
+          }
+          win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>스티커 일괄 출력</title><style>
+            ${pageRules.join('\n')}
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            body { margin: 0; padding: 0; background: #fff; font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; }
+            .lbl-page { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
+            .lbl-page:last-child { page-break-after: auto; break-after: auto; }
+            .lbl-cell { position: absolute; overflow: hidden; }
+            .lbl-txt { position: absolute; white-space: nowrap; line-height: 1.1; color: #000; }
+            .lbl-qr { position: absolute; display: block; image-rendering: pixelated; }
+          </style></head><body>${allPages.join('')}</body></html>`);
+          win.document.close();
+          win.focus();
+          setTimeout(() => { win.print(); }, 250);
         }
-        win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>스티커 일괄 출력</title><style>
-          ${pageRules.join('\n')}
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          body { margin: 0; padding: 0; background: #fff; font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; }
-          .lbl-page { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
-          .lbl-page:last-child { page-break-after: auto; break-after: auto; }
-          .lbl-cell { position: absolute; overflow: hidden; }
-          .lbl-txt { position: absolute; white-space: nowrap; line-height: 1.1; color: #000; }
-          .lbl-qr { position: absolute; display: block; image-rendering: pixelated; }
-        </style></head><body>${allPages.join('')}</body></html>`);
-        win.document.close();
-        win.focus();
-        setTimeout(() => { win.print(); }, 250);
         csQueue.forEach(r => csPrintedIds.add(r.id));
         renderCsQueueBar();
       });
