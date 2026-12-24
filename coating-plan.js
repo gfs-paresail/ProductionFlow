@@ -386,17 +386,32 @@
       it.sideMode = (legacySide === 'BOT' || legacySide === 'TOP' || isDoubleSideCoatingItem(it.name)) ? '양면' : '단면';
     }
     const legacySide = String(it.side || '').toUpperCase();
-    if (it.botDate === undefined) {
-      it.botDate = legacySide === 'TOP' ? '' : (it.date || '');
-    }
-    if (it.topDate === undefined) {
-      it.topDate = legacySide === 'TOP' ? (it.date || '') : (it.sideMode === '양면' ? (it.date || '') : '');
-    }
-    if (it.botDone === undefined) {
-      it.botDone = legacySide === 'TOP' ? false : !!it.done;
-    }
-    if (it.topDone === undefined) {
-      it.topDone = it.sideMode === '양면' ? !!it.done : false;
+    if (it.sideMode === '단면') {
+      if (it.topDate === undefined) {
+        it.topDate = legacySide === 'BOT' ? (it.date || '') : (it.botDate || it.date || '');
+      } else if (!it.topDate && (it.botDate || it.date)) {
+        it.topDate = it.botDate || it.date || '';
+      }
+      if (it.topDone === undefined) {
+        it.topDone = !!(it.botDone || it.done);
+      } else if (!it.topDone && (it.botDone || it.done)) {
+        it.topDone = !!(it.botDone || it.done);
+      }
+      it.botDate = '';
+      it.botDone = false;
+    } else {
+      if (it.botDate === undefined) {
+        it.botDate = legacySide === 'TOP' ? '' : (it.date || '');
+      }
+      if (it.topDate === undefined) {
+        it.topDate = it.date || '';
+      }
+      if (it.botDone === undefined) {
+        it.botDone = legacySide === 'TOP' ? false : !!it.done;
+      }
+      if (it.topDone === undefined) {
+        it.topDone = !!it.done;
+      }
     }
     if (it.pbaDate === undefined) it.pbaDate = '';
     if (it.pbaDone === undefined) it.pbaDone = !!it.done;
@@ -414,7 +429,7 @@
     const isDouble = it.sideMode === '양면';
     const nextDone = isDouble
       ? (!!it.pbaDone && !!it.botDone && !!it.topDone)
-      : (!!it.pbaDone && !!it.botDone);
+      : (!!it.pbaDone && !!it.topDone);
     it.done = nextDone;
     it.doneDate = nextDone ? (it.doneDate || (typeof getTodayDateString === 'function' ? getTodayDateString() : '')) : '';
   }
@@ -439,9 +454,9 @@
       reqDate,
       pbaDate,
       pbaDone: false,
-      botDate: isExit ? '' : coatDate,
+      botDate: (!isExit && isDouble) ? coatDate : '',
       botDone: false,
-      topDate: isDouble ? coatDate : '',
+      topDate: isExit ? '' : coatDate,
       topDone: false,
       insDate: isExit ? coatDate : '',
       insDone: false,
@@ -449,7 +464,7 @@
       line: reqLine,
       name,
       qty,
-      inspectDate: formatInspectMmDd(reqObj.inspectDate || ''),
+      inspectDate: formatInspectYmd(reqObj.inspectDate || '', reqDate || fallbackDate),
       lotNo: reqObj.lotNo || '',
       done: false,
       doneDate: '',
@@ -556,8 +571,9 @@
     if (mShort) {
       const mo = Number(mShort[1]);
       const da = Number(mShort[2]);
-      // 12월 기준 1~3월 검정일은 다음 해로 정렬
-      const yr = (coatingMonth >= 10 && mo <= 3) ? (refYear + 1) : refYear;
+      let yr = refYear;
+      if (coatingMonth >= 10 && mo <= 3) yr = refYear + 1;
+      else if (coatingMonth <= 3 && mo >= 10) yr = refYear - 1;
       return `${yr}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
     }
     return `9998-${s}`;
@@ -616,12 +632,12 @@
           note: it.note || ''
         });
       }
-      if (it.botDate) {
+      if (isDouble && it.botDate) {
         tasks.push({
           item: it,
           id: it.id,
           stage: 'bot',
-          stageLabel: isDouble ? 'BOT' : '단면',
+          stageLabel: 'BOT',
           date: it.botDate,
           done: !!it.botDone,
           line: it.line || '감지기반',
@@ -631,12 +647,12 @@
           note: it.note || ''
         });
       }
-      if (isDouble && it.topDate) {
+      if (it.topDate) {
         tasks.push({
           item: it,
           id: it.id,
           stage: 'top',
-          stageLabel: 'TOP',
+          stageLabel: isDouble ? 'TOP' : '단면',
           date: it.topDate,
           done: !!it.topDone,
           line: it.line || '감지기반',
@@ -738,8 +754,9 @@
     // 7) 다음 검정 코팅 진행률
     const inspGroups = new Map();
     lineItems.forEach(it => {
-      const key = String(it.inspectDate || '').trim();
-      if (!key) return;
+      const rawInsp = String(it.inspectDate || '').trim();
+      if (!rawInsp) return;
+      const key = formatInspectYmd(rawInsp, it.reqDate || it.insDate || it.topDate || it.botDate || it.pbaDate || it.date) || rawInsp;
       if (!inspGroups.has(key)) inspGroups.set(key, []);
       inspGroups.get(key).push(it);
     });
@@ -753,7 +770,7 @@
       const groupTotalQty = groupItems.reduce((s, it) => s + parseNum(it.qty), 0);
       const groupDoneQty = groupItems.filter(it => {
         const isDbl = it.sideMode === '양면';
-        return !!it.botDone && (!isDbl || !!it.topDone);
+        return !!it.topDone && (!isDbl || !!it.botDone);
       }).reduce((s, it) => s + parseNum(it.qty), 0);
       const groupPct = groupTotalQty > 0 ? Math.round((groupDoneQty / groupTotalQty) * 100) : 0;
 
@@ -766,7 +783,7 @@
         const q = parseNum(it.qty);
         entry.total += q;
         const isDbl = it.sideMode === '양면';
-        if (it.botDone && (!isDbl || it.topDone)) entry.done += q;
+        if (it.topDone && (!isDbl || it.botDone)) entry.done += q;
       });
       const itemBarsHtml = Array.from(byName.entries()).slice(0, 4).map(([nm, stat]) => {
         const p = stat.total > 0 ? Math.round((stat.done / stat.total) * 100) : 0;
@@ -838,7 +855,11 @@
     const monthCoatDoneQty = monthCoatTasks.filter(t => t.done).reduce((s, t) => s + t.qty, 0);
 
     // 전체 건수 중 완료 건수 모드용 (해당 월 전체 품목 행 기준)
-    const monthRows = lineItems.filter(it => [it.insDate, it.botDate, it.topDate, it.pbaDate, it.reqDate, it.date].some(d => String(d || '').startsWith(ymKey)));
+    const monthRows = lineItems.filter(it => {
+      const inspFull = formatInspectYmd(it.inspectDate, it.reqDate || it.insDate || it.topDate || it.botDate || it.pbaDate || it.date);
+      if (/^\d{4}-\d{2}/.test(inspFull)) return inspFull.startsWith(ymKey);
+      return [it.insDate, it.botDate, it.topDate, it.pbaDate, it.reqDate, it.date].some(d => String(d || '').startsWith(ymKey));
+    });
     const monthRowDone = monthRows.filter(it => !!it.done).length;
     const monthRowPct = monthRows.length ? Math.round((monthRowDone / monthRows.length) * 100) : 0;
     const monthRowTotalQty = monthRows.reduce((s, it) => s + parseNum(it.qty), 0);
@@ -903,7 +924,7 @@
       const gDone = gItems.filter(it => {
         if (it.line === '유도등반') return !!it.insDone;
         const isDbl = it.sideMode === '양면';
-        return !!it.botDone && (!isDbl || !!it.topDone);
+        return !!it.topDone && (!isDbl || !!it.botDone);
       }).reduce((s, it) => s + parseNum(it.qty), 0);
       const gPct = gTot > 0 ? Math.round((gDone / gTot) * 100) : 0;
       nextInspVal = `${gPct}%`;
@@ -1146,7 +1167,7 @@
       const hasPending = items.some(it => {
         if (it.line === '유도등반') return !it.insDone;
         const isDbl = it.sideMode === '양면';
-        return !(it.botDone && (!isDbl || it.topDone));
+        return !(it.topDone && (!isDbl || it.botDone));
       });
       if (hasPending) return true;
       const fullDate = parseInspectSortKey(k, coatingYear);
@@ -1174,8 +1195,8 @@
         const nm = String(it.name || '기타').trim();
         const q = parseNum(it.qty);
         const isDbl = it.line !== '유도등반' && it.sideMode === '양면';
-        const coatDone = it.line === '유도등반' ? !!it.insDone : (!!it.botDone && (!isDbl || !!it.topDone));
-        const hasSchedule = it.line === '유도등반' ? !!it.insDate : !!(it.botDate || (isDbl && it.topDate));
+        const coatDone = it.line === '유도등반' ? !!it.insDone : (!!it.topDone && (!isDbl || !!it.botDone));
+        const hasSchedule = it.line === '유도등반' ? !!it.insDate : !!(it.topDate || (isDbl && it.botDate));
 
         cardTotalQty += q;
         if (coatDone) cardDoneQty += q;
@@ -1195,8 +1216,8 @@
         const entry = byName.get(nm);
         entry.total += q;
         if (isDbl) entry.isDouble = true;
-        if (it.botDone) entry.botDoneQty += q;
-        if (isDbl && it.topDone) entry.topDoneQty += q;
+        if (isDbl && it.botDone) entry.botDoneQty += q;
+        if (it.topDone) entry.topDoneQty += q;
         if (coatDone) {
           entry.done += q;
         } else if (hasSchedule) {
@@ -1435,20 +1456,22 @@
     const filtered = allNormalized
       .filter(it => {
         if (!it || (it.line || '감지기반') !== coatingLineMode) return false;
-        const matchMonth = [it.insDate, it.botDate, it.topDate, it.pbaDate, it.reqDate, it.date]
-          .some(d => String(d || '').startsWith(ymKey));
+        const inspFull = formatInspectYmd(it.inspectDate, it.reqDate || it.insDate || it.topDate || it.botDate || it.pbaDate || it.date);
+        const matchMonth = /^\d{4}-\d{2}/.test(inspFull)
+          ? inspFull.startsWith(ymKey)
+          : [it.insDate, it.botDate, it.topDate, it.pbaDate, it.reqDate, it.date].some(d => String(d || '').startsWith(ymKey));
         if (!matchMonth) return false;
         if (coatingKpiFilter === 'overdue') {
           const isOverdue = isExitMode
             ? (!it.insDone && it.insDate && it.insDate < todayStrForFilter)
             : ((!it.pbaDone && it.pbaDate && it.pbaDate < todayStrForFilter)
-              || (!it.botDone && it.botDate && it.botDate < todayStrForFilter)
-              || (it.sideMode === '양면' && !it.topDone && it.topDate && it.topDate < todayStrForFilter));
+              || (it.sideMode === '양면' && !it.botDone && it.botDate && it.botDate < todayStrForFilter)
+              || (!it.topDone && it.topDate && it.topDate < todayStrForFilter));
           if (!isOverdue) return false;
         } else if (coatingKpiFilter === 'today') {
           const isTodayItem = isExitMode
             ? (it.insDate === todayStrForFilter)
-            : (it.pbaDate === todayStrForFilter || it.botDate === todayStrForFilter || (it.sideMode === '양면' && it.topDate === todayStrForFilter));
+            : (it.pbaDate === todayStrForFilter || (it.sideMode === '양면' && it.botDate === todayStrForFilter) || it.topDate === todayStrForFilter);
           if (!isTodayItem) return false;
         } else if (coatingKpiFilter === 'pba') {
           const isWeekPba = isExitMode
@@ -1461,8 +1484,8 @@
         return true;
       })
       .sort((a, b) => {
-        const da = isExitMode ? (a.insDate || a.date || '') : (a.botDate || a.date || '');
-        const db = isExitMode ? (b.insDate || b.date || '') : (b.botDate || b.date || '');
+        const da = isExitMode ? (a.insDate || a.date || '') : (a.topDate || a.botDate || a.date || '');
+        const db = isExitMode ? (b.insDate || b.date || '') : (b.topDate || b.botDate || b.date || '');
         return String(da).localeCompare(String(db)) || String(a.name || '').localeCompare(String(b.name || ''));
       });
 
@@ -1501,15 +1524,15 @@
       }
       const isDouble = it.sideMode === '양면';
       const pbaLocked = locked || !!it.pbaDone;
-      const botLocked = locked || !!it.botDone;
-      const topDisabled = !isDouble;
-      const topLocked = locked || topDisabled || !!it.topDone;
+      const botDisabled = !isDouble;
+      const botLocked = locked || botDisabled || !!it.botDone;
+      const topLocked = locked || !!it.topDone;
       return `
         <tr data-coat-id="${escHtml(it.id)}" class="${locked ? 'coat-row-done' : ''}">
           <td style="text-align:center !important;">${rowNum}</td>
           <td style="text-align:center !important;"><input type="checkbox" class="coat-done-chk" data-coat-id="${escHtml(it.id)}" ${locked ? 'checked' : ''} style="margin:0; vertical-align:middle;" title="전체 완료"></td>
           <td style="text-align:center !important;"><span class="coat-line-text ${isExitLine ? 'is-exit' : 'is-det'}">${escHtml(it.line || '감지기반')}</span></td>
-          <td class="coat-inspect-cell" style="text-align:center !important; font-weight:600; white-space:nowrap;">${escHtml(formatInspectYmd(it.inspectDate, it.reqDate || it.botDate || it.pbaDate || it.date) || '-')}</td>
+          <td class="coat-inspect-cell" style="text-align:center !important; font-weight:600; white-space:nowrap;">${escHtml(formatInspectYmd(it.inspectDate, it.reqDate || it.topDate || it.botDate || it.pbaDate || it.date) || '-')}</td>
           <td style="text-align:center !important; font-weight:700;">${escHtml(it.name || '')}</td>
           <td style="text-align:center !important;">
             <select class="form-select form-select-sm coat-field-input coat-sidemode-select ${isDouble ? 'is-double' : ''}" data-coat-id="${escHtml(it.id)}" data-field="sideMode" ${locked ? 'disabled' : ''} style="width:66px; margin:0 auto; font-weight:700;">
@@ -1525,15 +1548,15 @@
             </div>
           </td>
           <td style="text-align:center !important;">
-            <div style="display:inline-flex; align-items:center; gap:4px; justify-content:center;">
-              <input type="checkbox" class="coat-side-done-chk" data-coat-id="${escHtml(it.id)}" data-side="bot" ${it.botDone ? 'checked' : ''} style="margin:0;" title="BOT 완료">
-              <input type="text" class="form-input form-input-sm text-center coat-date-pick ${it.botDone ? 'is-stage-done' : ''}" data-coat-id="${escHtml(it.id)}" data-field="botDate" value="${escHtml(it.botDate || '')}" data-full-date="${escHtml(it.botDate || '')}" placeholder="YYYY-MM-DD" readonly ${botLocked ? 'disabled' : ''} style="width:94px; padding:0 4px; cursor:${botLocked ? 'default' : 'pointer'};">
+            <div style="display:inline-flex; align-items:center; gap:4px; justify-content:center; ${botDisabled ? 'opacity:0.45;' : ''}">
+              <input type="checkbox" class="coat-side-done-chk" data-coat-id="${escHtml(it.id)}" data-side="bot" ${(!botDisabled && it.botDone) ? 'checked' : ''} ${botDisabled ? 'disabled' : ''} style="margin:0;" title="BOT 완료">
+              <input type="text" class="form-input form-input-sm text-center coat-date-pick ${(!botDisabled && it.botDone) ? 'is-stage-done' : ''}" data-coat-id="${escHtml(it.id)}" data-field="botDate" value="${escHtml(botDisabled ? '' : (it.botDate || ''))}" data-full-date="${escHtml(botDisabled ? '' : (it.botDate || ''))}" placeholder="${botDisabled ? '-' : 'YYYY-MM-DD'}" readonly ${botLocked ? 'disabled' : ''} style="width:94px; padding:0 4px; cursor:${botLocked ? 'default' : 'pointer'};">
             </div>
           </td>
           <td style="text-align:center !important;">
-            <div style="display:inline-flex; align-items:center; gap:4px; justify-content:center; ${topDisabled ? 'opacity:0.45;' : ''}">
-              <input type="checkbox" class="coat-side-done-chk" data-coat-id="${escHtml(it.id)}" data-side="top" ${it.topDone ? 'checked' : ''} ${topDisabled ? 'disabled' : ''} style="margin:0;" title="TOP 완료">
-              <input type="text" class="form-input form-input-sm text-center coat-date-pick ${(!topDisabled && it.topDone) ? 'is-stage-done' : ''}" data-coat-id="${escHtml(it.id)}" data-field="topDate" value="${escHtml(topDisabled ? '' : (it.topDate || ''))}" data-full-date="${escHtml(topDisabled ? '' : (it.topDate || ''))}" placeholder="${topDisabled ? '-' : 'YYYY-MM-DD'}" readonly ${topLocked ? 'disabled' : ''} style="width:94px; padding:0 4px; cursor:${topLocked ? 'default' : 'pointer'};">
+            <div style="display:inline-flex; align-items:center; gap:4px; justify-content:center;">
+              <input type="checkbox" class="coat-side-done-chk" data-coat-id="${escHtml(it.id)}" data-side="top" ${it.topDone ? 'checked' : ''} style="margin:0;" title="TOP 완료">
+              <input type="text" class="form-input form-input-sm text-center coat-date-pick ${it.topDone ? 'is-stage-done' : ''}" data-coat-id="${escHtml(it.id)}" data-field="topDate" value="${escHtml(it.topDate || '')}" data-full-date="${escHtml(it.topDate || '')}" placeholder="YYYY-MM-DD" readonly ${topLocked ? 'disabled' : ''} style="width:94px; padding:0 4px; cursor:${topLocked ? 'default' : 'pointer'};">
             </div>
           </td>
           <td class="coat-req-cell" style="text-align:center !important; white-space:nowrap;">${it.reqDate ? escHtml(it.reqDate) : '-'}</td>
@@ -1696,8 +1719,8 @@
       const side = chk.dataset.side;
       if (side === 'ins') item.insDone = !!chk.checked;
       else if (side === 'pba') item.pbaDone = !!chk.checked;
-      else if (side === 'bot') item.botDone = !!chk.checked;
-      else if (side === 'top' && item.sideMode === '양면') item.topDone = !!chk.checked;
+      else if (side === 'bot' && item.sideMode === '양면') item.botDone = !!chk.checked;
+      else if (side === 'top') item.topDone = !!chk.checked;
       syncRowCompletionState(item);
       scheduleSaveCoatingToDb();
       renderCoatingPlanModule();
@@ -1758,7 +1781,7 @@
           if (!item) return;
           normalizeCoatingItem(item);
           const fld = editBtn.dataset.field;
-          if (item.done || (fld === 'pbaDate' && item.pbaDone) || (fld === 'botDate' && item.botDone) || (fld === 'topDate' && (item.topDone || item.sideMode !== '양면'))) {
+          if (item.done || (fld === 'pbaDate' && item.pbaDone) || (fld === 'botDate' && (item.botDone || item.sideMode !== '양면')) || (fld === 'topDate' && item.topDone)) {
             if (typeof showToast === 'function') showToast('완료된 일정은 변경할 수 없습니다.', 'warn');
             return;
           }
@@ -1769,7 +1792,7 @@
               defaultYear: coatingYear,
               onSelect: (ds) => {
                 item[fld] = ds;
-                item.date = item.botDate || item.topDate || item.pbaDate || item.reqDate || '';
+                item.date = item.topDate || item.botDate || item.pbaDate || item.reqDate || '';
                 scheduleSaveCoatingToDb();
                 renderCoatingPlanModule();
               }
@@ -1788,8 +1811,8 @@
         const side = chk.dataset.side;
         if (side === 'ins') item.insDone = !!chk.checked;
         else if (side === 'pba') item.pbaDone = !!chk.checked;
-        else if (side === 'bot') item.botDone = !!chk.checked;
-        else if (side === 'top' && item.sideMode === '양면') item.topDone = !!chk.checked;
+        else if (side === 'bot' && item.sideMode === '양면') item.botDone = !!chk.checked;
+        else if (side === 'top') item.topDone = !!chk.checked;
         syncRowCompletionState(item);
         scheduleSaveCoatingToDb();
         renderCoatingPlanModule();
@@ -1891,9 +1914,9 @@
         date,
         pbaDate: '',
         pbaDone: false,
-        botDate: isExit ? '' : date,
+        botDate: (!isExit && isDouble) ? date : '',
         botDone: false,
-        topDate: isDouble ? date : '',
+        topDate: isExit ? '' : date,
         topDone: false,
         insDate: isExit ? date : '',
         insDone: false,
@@ -1963,8 +1986,8 @@
             const side = sideChk.dataset.side;
             if (side === 'ins') item.insDone = !!sideChk.checked;
             else if (side === 'pba') item.pbaDone = !!sideChk.checked;
-            else if (side === 'bot') item.botDone = !!sideChk.checked;
-            else if (side === 'top' && item.sideMode === '양면') item.topDone = !!sideChk.checked;
+            else if (side === 'bot' && item.sideMode === '양면') item.botDone = !!sideChk.checked;
+            else if (side === 'top') item.topDone = !!sideChk.checked;
             syncRowCompletionState(item);
             scheduleSaveCoatingToDb();
             renderCoatingPlanModule();
@@ -1981,8 +2004,8 @@
               item.insDone = nextDone;
             } else {
               item.pbaDone = nextDone;
-              item.botDone = nextDone;
-              item.topDone = item.sideMode === '양면' ? nextDone : false;
+              item.botDone = item.sideMode === '양면' ? nextDone : false;
+              item.topDone = nextDone;
             }
             item.done = nextDone;
             item.doneDate = nextDone ? (typeof getTodayDateString === 'function' ? getTodayDateString() : '') : '';
@@ -2005,9 +2028,11 @@
           if (fld === 'sideMode') {
             item.sideMode = inp.value === '양면' ? '양면' : '단면';
             if (item.sideMode === '단면') {
-              item.topDone = false;
-            } else if (!item.topDate) {
-              item.topDate = item.botDate || item.date || '';
+              if (!item.topDate && item.botDate) item.topDate = item.botDate;
+              item.botDate = '';
+              item.botDone = false;
+            } else if (!item.botDate) {
+              item.botDate = item.topDate || item.date || '';
             }
             syncRowCompletionState(item);
           } else {
@@ -2045,7 +2070,7 @@
           if (!item) return;
           normalizeCoatingItem(item);
           const fld = datePick.dataset.field;
-          if (item.done || (fld === 'insDate' && item.insDone) || (fld === 'pbaDate' && item.pbaDone) || (fld === 'botDate' && item.botDone) || (fld === 'topDate' && (item.topDone || item.sideMode !== '양면'))) {
+          if (item.done || (fld === 'insDate' && item.insDone) || (fld === 'pbaDate' && item.pbaDone) || (fld === 'botDate' && (item.botDone || item.sideMode !== '양면')) || (fld === 'topDate' && item.topDone)) {
             if (typeof showToast === 'function') showToast('완료된 일정은 변경할 수 없습니다.', 'warn');
             return;
           }
@@ -2056,7 +2081,7 @@
               defaultYear: coatingYear,
               onSelect: (ds) => {
                 item[fld] = ds;
-                item.date = item.line === '유도등반' ? (item.insDate || item.reqDate || '') : (item.botDate || item.topDate || item.pbaDate || item.reqDate || '');
+                item.date = item.line === '유도등반' ? (item.insDate || item.reqDate || '') : (item.topDate || item.botDate || item.pbaDate || item.reqDate || '');
                 scheduleSaveCoatingToDb();
                 renderCoatingPlanModule();
               }
@@ -2095,14 +2120,14 @@
       item.date = targetDate;
     } else if (s === 'pba') {
       item.pbaDate = targetDate;
-    } else if (s === 'top' && item.sideMode === '양면') {
-      item.topDate = targetDate;
-    } else if (s === 'bot') {
+    } else if (s === 'bot' && item.sideMode === '양면') {
       item.botDate = targetDate;
+    } else if (s === 'top') {
+      item.topDate = targetDate;
       item.date = targetDate;
     } else {
       item.date = targetDate;
-      item.botDate = targetDate;
+      item.topDate = targetDate;
     }
     scheduleSaveCoatingToDb();
     return true;
@@ -2173,7 +2198,7 @@
       const isDouble = !isExit && isDoubleSideCoatingItem(nameStr);
       const sideMode = isDouble ? '양면' : '단면';
       const qtyVal = parseNum(it.qty);
-      const inspStr = formatInspectMmDd(it.inspectDate || '');
+      const inspStr = formatInspectYmd(it.inspectDate || '', String(it.dateStr || '').trim());
       const lotStr = String(it.lotNo || '').trim();
       const issueDate = String(it.dateStr || '').trim();
       const calcPbaDate = isExit ? '' : calcWorkdayOffsetDate(issueDate, -14);
@@ -2200,7 +2225,10 @@
           if ((unified.reqDate || '') !== issueDate) { unified.reqDate = issueDate; changed = true; }
           if (unified.sideMode !== sideMode) {
             unified.sideMode = sideMode;
-            if (sideMode === '단면') unified.topDone = false;
+            if (sideMode === '단면') {
+              unified.botDate = '';
+              unified.botDone = false;
+            }
             changed = true;
           }
           if (isExit) {
@@ -2215,13 +2243,13 @@
             if (!unified.pbaDone && (!unified.pbaDate || unified.pbaDate === (unified.sourcePbaDate || ''))) {
               if (unified.pbaDate !== calcPbaDate) { unified.pbaDate = calcPbaDate; changed = true; }
             }
-            if (!unified.botDone && (!unified.botDate || unified.botDate === (unified.sourceCoatDate || '') || unified.botDate === (unified.sourceIssueDate || ''))) {
+            if (sideMode === '양면' && !unified.botDone && (!unified.botDate || unified.botDate === (unified.sourceCoatDate || '') || unified.botDate === (unified.sourceIssueDate || ''))) {
               if (unified.botDate !== calcCoatDate) { unified.botDate = calcCoatDate; changed = true; }
             }
-            if (sideMode === '양면' && !unified.topDone && (!unified.topDate || unified.topDate === (unified.sourceCoatDate || '') || unified.topDate === (unified.sourceIssueDate || ''))) {
+            if (!unified.topDone && (!unified.topDate || unified.topDate === (unified.sourceCoatDate || '') || unified.topDate === (unified.sourceIssueDate || ''))) {
               if (unified.topDate !== calcCoatDate) { unified.topDate = calcCoatDate; changed = true; }
             }
-            unified.date = unified.botDate || unified.topDate || unified.pbaDate || issueDate;
+            unified.date = unified.topDate || unified.botDate || unified.pbaDate || issueDate;
           }
           unified.sourceIssueDate = issueDate;
           unified.sourcePbaDate = calcPbaDate;
@@ -2237,9 +2265,9 @@
             reqDate: issueDate,
             pbaDate: calcPbaDate,
             pbaDone: false,
-            botDate: isExit ? '' : calcCoatDate,
+            botDate: (!isExit && isDouble) ? calcCoatDate : '',
             botDone: false,
-            topDate: isDouble ? calcCoatDate : '',
+            topDate: isExit ? '' : calcCoatDate,
             topDone: false,
             insDate: isExit ? calcCoatDate : '',
             insDone: false,

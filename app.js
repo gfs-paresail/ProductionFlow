@@ -33495,8 +33495,8 @@
   function isIssueLineVisibleInCalendar(lineKey) {
     const arr = getIssueActiveLineFilters();
     if (arr.length === 0) {
-      // '전체' 선택 시 자재요청 4개 구분 표시 (PBA입고 / PBA코팅은 별도 선택 시 표시)
-      return lineKey !== 'PBA입고' && lineKey !== 'PBA코팅';
+      // '전체' 선택 시 자재요청 4개 구분 표시 (PBA입고 / PBA코팅 / PBA수삽은 별도 선택 시 표시)
+      return lineKey !== 'PBA입고' && lineKey !== 'PBA코팅' && lineKey !== 'PBA수삽';
     }
     return arr.includes(lineKey);
   }
@@ -33684,10 +33684,11 @@
       }
     });
 
-    // 'PBA입고' / 'PBA코팅' 필터 선택 시에만 해당 코팅계획 일정 표시 (전체일 때는 표시 안 함)
+    // 'PBA입고' / 'PBA코팅' / 'PBA수삽' 필터 선택 시에만 해당 일정 표시 (전체일 때는 표시 안 함)
     const showPbaIn = isIssueLineVisibleInCalendar('PBA입고');
     const showPbaCoat = isIssueLineVisibleInCalendar('PBA코팅');
-    if ((showPbaIn || showPbaCoat) && window.CoatingPlanModule && typeof window.CoatingPlanModule.getItems === 'function') {
+    const showPbaIns = isIssueLineVisibleInCalendar('PBA수삽');
+    if ((showPbaIn || showPbaCoat || showPbaIns) && window.CoatingPlanModule && typeof window.CoatingPlanModule.getItems === 'function') {
       const pushCoatingChip = (cItem, targetDate, sideKey, sideLabel, isDoneFlag, filterCategory) => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(targetDate || ''))) return;
         const srcLine = String(cItem.line || '감지기반').trim();
@@ -33731,6 +33732,15 @@
 
       (window.CoatingPlanModule.getItems() || []).forEach(cItem => {
         if (!cItem || !cItem.id) return;
+        const isExitLine = String(cItem.line || '').trim() === '유도등반';
+        if (isExitLine) {
+          if (showPbaIns) {
+            const insD = cItem.insDate || cItem.botDate || cItem.date || '';
+            const insDone = !!(cItem.insDone || cItem.done);
+            if (insD) pushCoatingChip(cItem, insD, 'ins', '수삽', insDone, 'PBA수삽');
+          }
+          return;
+        }
         const hasNewFields = (cItem.sideMode !== undefined || cItem.pbaDate !== undefined || cItem.botDate !== undefined || cItem.topDate !== undefined);
         if (hasNewFields) {
           const isDouble = cItem.sideMode === '양면';
@@ -33738,12 +33748,14 @@
           const pbaDone = !!(cItem.pbaDone || cItem.done);
           if (showPbaIn && pbaD) pushCoatingChip(cItem, pbaD, 'pba', 'PBA', pbaDone, 'PBA입고');
           if (showPbaCoat) {
-            const botD = cItem.botDate || cItem.date || '';
-            const botDone = !!(cItem.botDone || cItem.done);
-            if (botD) pushCoatingChip(cItem, botD, 'bot', 'BOT', botDone, 'PBA코팅');
-            if (isDouble && cItem.topDate) {
-              const topDone = !!(cItem.topDone || cItem.done);
-              pushCoatingChip(cItem, cItem.topDate, 'top', 'TOP', topDone, 'PBA코팅');
+            if (isDouble && cItem.botDate) {
+              const botDone = !!(cItem.botDone || cItem.done);
+              pushCoatingChip(cItem, cItem.botDate, 'bot', 'BOT', botDone, 'PBA코팅');
+            }
+            const topD = cItem.topDate || (!isDouble ? cItem.botDate : '') || cItem.date || '';
+            if (topD) {
+              const topDone = !!((isDouble ? cItem.topDone : (cItem.topDone || cItem.botDone)) || cItem.done);
+              pushCoatingChip(cItem, topD, 'top', isDouble ? 'TOP' : '단면', topDone, 'PBA코팅');
             }
           }
         } else if (showPbaCoat) {
@@ -33831,7 +33843,8 @@
         { key: '수신기반', label: '수신기반', cls: 'line-receiver' },
         { key: 'PBL류', label: 'PBL류', cls: 'line-pbl' },
         { key: 'PBA입고', label: 'PBA입고', cls: 'line-pba-in' },
-        { key: 'PBA코팅', label: 'PBA코팅', cls: 'line-coating' }
+        { key: 'PBA코팅', label: 'PBA코팅', cls: 'line-coating' },
+        { key: 'PBA수삽', label: 'PBA수삽', cls: 'line-pba-ins' }
       ];
       const linePills = lineDefs.map(ld => {
         const isActive = ld.key === 'ALL' ? isAllActive : activeArr.includes(ld.key);
@@ -34009,7 +34022,7 @@
 
           const chipsHtml = visibleItems.map(it => {
             if (it.isCoating) {
-              const chipCls = it.coatingSide === 'pba' ? 'line-pba-in' : 'line-coating';
+              const chipCls = it.coatingSide === 'ins' ? 'line-pba-ins' : (it.coatingSide === 'pba' ? 'line-pba-in' : 'line-coating');
               const statusSvg = it.isDone
                 ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="#16a34a" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="10" stroke="none"></circle><path d="m8.5 12.5 2.5 2.5 4.8-5.2"></path></svg>`
                 : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="9"></circle></svg>`;
@@ -35153,6 +35166,7 @@
         if (ln === '수신기반') return 'FF1D4ED8';
         if (ln === 'PBA입고') return 'FF0E7490';
         if (ln === 'PBA코팅') return 'FFB45309';
+        if (ln === 'PBA수삽') return 'FFBE185D';
         return 'FF1E293B';
       };
 
@@ -35201,7 +35215,7 @@
               const mark = it.isDone ? '☑ ' : '☐ ';
               const qStr = it.hasQty ? `  ${it.qty.toLocaleString()}` : '';
               lineText = `${mark}${it.label}${qStr}`;
-              colorArgb = it.isDone ? 'FF15803D' : getLineTextColor(it.coatingSide === 'pba' ? 'PBA입고' : 'PBA코팅');
+              colorArgb = it.isDone ? 'FF15803D' : getLineTextColor(it.coatingSide === 'ins' ? 'PBA수삽' : (it.coatingSide === 'pba' ? 'PBA입고' : 'PBA코팅'));
               isBold = !!it.isDone;
             } else if (it.isCustom) {
               if (it.isCustomGroup && Array.isArray(it.customItems)) {
@@ -42850,7 +42864,7 @@
       window.addEventListener(evt, markAuthActivity, { passive: true });
     });
 
-    // 게스트만 10분 미사용 자동 종료 체크 (일반 로그인 계정은 시간 제한 없음)
+    // 미사용 자동 로그아웃 체크 (게스트 10분 / 일반 로그인: 유지 OFF 30분 · 유지 ON 2시간, 측정 타이머 실행 중 예외)
     const checkAuthSessionTick = () => {
       if (!state.currentUser) {
         updateSessionTimerUI();
@@ -42858,6 +42872,18 @@
       }
       if (!state.currentUser.isGuest) {
         updateSessionTimerUI();
+        if (hasRunningWorkTimer()) {
+          lastAuthActivityAt = Date.now();
+          return;
+        }
+        const sess = getSavedAuthSession();
+        const keepLogin = !!(sess && sess.storage === 'local');
+        const idleLimitMs = keepLogin ? (2 * 60 * 60 * 1000) : (30 * 60 * 1000);
+        if (Date.now() - lastAuthActivityAt >= idleLimitMs) {
+          performAuthLogout(keepLogin
+            ? '2시간 동안 입력이 없어 자동 로그아웃되었습니다.'
+            : '30분 동안 입력이 없어 자동 로그아웃되었습니다.');
+        }
         return;
       }
       const sess = getSavedAuthSession();
