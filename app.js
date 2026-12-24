@@ -480,6 +480,7 @@
     calIssueSelectedDate: null,
     calIssueSearch: '',
     calIssueLineFilter: 'ALL',
+    calIssueLineFilters: [],
     calIssueCustomItems: (() => {
       try {
         const raw = localStorage.getItem('pms_cal_issue_custom_v1');
@@ -489,6 +490,16 @@
         }
       } catch (e) {}
       return [];
+    })(),
+    calIssueCatalog: (() => {
+      try {
+        const raw = localStorage.getItem('pms_cal_issue_catalog_v1');
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (p && typeof p === 'object') return p;
+        }
+      } catch (e) {}
+      return null;
     })(),
     calIssueMoves: (() => {
       try {
@@ -1005,7 +1016,7 @@
       if (g.lastCalMode === 'schedule' || g.lastCalMode === 'attendance' || g.lastCalMode === 'issue') {
         state.calendarMode = g.lastCalMode;
         const calChip = document.getElementById('chip-cal-mode');
-        if (calChip) calChip.textContent = g.lastCalMode === 'schedule' ? '생산일정' : (g.lastCalMode === 'issue' ? '자재요청' : '근태관리');
+        if (calChip) calChip.textContent = g.lastCalMode === 'schedule' ? '생산일정' : (g.lastCalMode === 'issue' ? '불출·코팅일정' : '근태관리');
       }
       if (g.lastDailyMode === 'daily' || g.lastDailyMode === 'workhours' || g.lastDailyMode === 'st') {
         if (state.activeLines) state.activeLines.daily = g.lastDailyMode;
@@ -2144,19 +2155,45 @@
     el.textContent = `최근 저장: ${timeStr}`;
   }
 
-  function showToast(message = '저장되었습니다') {
+  function showToast(message = '저장되었습니다', toastType = '') {
     const toast = document.getElementById('toast');
     const toastMsg = document.getElementById('toast-msg');
     const toastTimestamp = document.getElementById('toast-timestamp');
     if (!toast) return;
 
-    if (toastMsg) toastMsg.textContent = message;
+    const msgStr = String(message || '');
+    const explicitWarn = toastType === 'warn' || toastType === 'error';
+    const explicitSuccess = toastType === 'success';
+    const explicitInfo = toastType === 'info';
+    const autoWarn = !explicitSuccess && !explicitInfo && /수 없습니다|초과|오류|실패|불가|먼저|입력해 주세요|선택해 주세요|필요합니다/.test(msgStr);
+    const isWarn = explicitWarn || autoWarn;
+    const isDownload = /다운로드|내려받/.test(msgStr);
+    const isInfo = !isWarn && (explicitInfo || (!explicitSuccess && isDownload));
+
+    toast.classList.toggle('is-warn', isWarn);
+    toast.classList.toggle('is-info', isInfo);
+    toast.classList.toggle('is-success', !isWarn && !isInfo);
+
+    const iconEl = toast.querySelector('.toast-icon');
+    if (iconEl) {
+      if (isWarn) {
+        iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="8" x2="12" y2="13"></line><circle cx="12" cy="17" r="0.8" fill="currentColor"></circle></svg>';
+      } else if (isInfo) {
+        iconEl.innerHTML = isDownload
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16"></line><circle cx="12" cy="8" r="0.8" fill="currentColor"></circle></svg>';
+      } else {
+        iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+      }
+    }
+
+    if (toastMsg) toastMsg.textContent = msgStr;
     if (toastTimestamp) {
       const now = new Date();
       const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-      toastTimestamp.textContent = `${timeStr} 처리 완료`;
+      toastTimestamp.textContent = isWarn ? `${timeStr} 확인 필요` : (isInfo ? (isDownload ? `${timeStr} 다운로드` : `${timeStr} 안내`) : `${timeStr} 처리 완료`);
     }
-    if (typeof message === 'string' && (message.includes('저장') || message.includes('동기화') || message.includes('승인') || message.includes('삭제'))) {
+    if (!isWarn && !isInfo && (msgStr.includes('저장') || msgStr.includes('동기화') || msgStr.includes('승인') || msgStr.includes('삭제'))) {
       updateFooterLastSaved();
     }
 
@@ -2165,7 +2202,7 @@
     toastTimer = setTimeout(() => {
       toast.classList.remove('show');
       toastTimer = null;
-    }, 1600);
+    }, isWarn ? 3200 : 1600);
   }
 
   /**
@@ -2206,11 +2243,55 @@
     }
   }
 
+  let _globalSaveHideTimer = null;
+  let _globalSaveCleanupTimer = null;
+
+  let _planAutoSaveTimer = null;
+  let _rpAutoSaveTimer = null;
+  let _dailyV2AutoSaveTimer = null;
+
+  function schedulePlanAutoSave(delayMs = 700) {
+    if (typeof isGuestReadOnly === 'function' && isGuestReadOnly(false)) return;
+    if (_planAutoSaveTimer) clearTimeout(_planAutoSaveTimer);
+    _planAutoSaveTimer = setTimeout(() => {
+      _planAutoSaveTimer = null;
+      if (state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-plan') && typeof savePlanToDb === 'function') {
+        savePlanToDb(true);
+      }
+    }, delayMs);
+  }
+
+  function scheduleRpAutoSave(delayMs = 700) {
+    if (typeof isGuestReadOnly === 'function' && isGuestReadOnly(false)) return;
+    if (_rpAutoSaveTimer) clearTimeout(_rpAutoSaveTimer);
+    _rpAutoSaveTimer = setTimeout(() => {
+      _rpAutoSaveTimer = null;
+      if (state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-receiver-plan') && typeof saveReceiverPlanToDb === 'function') {
+        saveReceiverPlanToDb(true);
+      }
+    }, delayMs);
+  }
+
+  function scheduleDailyV2AutoSave(delayMs = 600) {
+    if (typeof isGuestReadOnly === 'function' && isGuestReadOnly(false)) return;
+    if (_dailyV2AutoSaveTimer) clearTimeout(_dailyV2AutoSaveTimer);
+    _dailyV2AutoSaveTimer = setTimeout(() => {
+      _dailyV2AutoSaveTimer = null;
+      if (state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-production') && typeof saveDailyV2ToDb === 'function') {
+        saveDailyV2ToDb(true);
+      }
+    }, delayMs);
+  }
+
   function markAsDirty(isDirty = true, clearAll = false) {
+    const wasDirty = !!state.isDirty;
     if (!(state.dirtyTabs instanceof Set)) state.dirtyTabs = new Set();
     if (isDirty) {
       if (state.currentTab) state.dirtyTabs.add(state.currentTab);
       state.isDirty = true;
+      if (state.currentTab === 'tab-plan') schedulePlanAutoSave();
+      else if (state.currentTab === 'tab-receiver-plan') scheduleRpAutoSave();
+      else if (state.currentTab === 'tab-production') scheduleDailyV2AutoSave();
     } else if (clearAll) {
       state.dirtyTabs.clear();
       state.isDirty = false;
@@ -2219,19 +2300,47 @@
       state.isDirty = state.dirtyTabs.size > 0;
     }
     updateDateStatusPills();
-    updateGlobalSaveButton();
+    updateGlobalSaveButton(wasDirty);
   }
 
-  function updateGlobalSaveButton() {
+  function updateGlobalSaveButton(wasDirty = false) {
     const pill = document.getElementById('global-dirty-status-pill');
     if (!pill) return;
 
+    if (_globalSaveHideTimer) {
+      clearTimeout(_globalSaveHideTimer);
+      _globalSaveHideTimer = null;
+    }
+    if (_globalSaveCleanupTimer) {
+      clearTimeout(_globalSaveCleanupTimer);
+      _globalSaveCleanupTimer = null;
+    }
+
     if (state.isDirty) {
-      pill.className = 'global-dirty-status-pill is-dirty';
-      pill.innerHTML = '<span class="status-dot-left"></span><span>미저장</span>';
+      pill.classList.remove('is-saved', 'is-just-saved', 'is-leaving', 'is-hidden');
+      pill.classList.add('is-dirty');
+    } else if (wasDirty || pill.classList.contains('is-dirty')) {
+      pill.classList.remove('is-dirty', 'is-leaving', 'is-hidden', 'is-just-saved');
+      // 리플로우로 재저장 시 글로우 애니메이션 재트리거 보장
+      void pill.offsetWidth;
+      pill.classList.add('is-saved', 'is-just-saved');
+      _globalSaveHideTimer = setTimeout(() => {
+        _globalSaveHideTimer = null;
+        if (!state.isDirty) {
+          pill.classList.remove('is-just-saved');
+          pill.classList.add('is-leaving');
+          _globalSaveCleanupTimer = setTimeout(() => {
+            _globalSaveCleanupTimer = null;
+            if (!state.isDirty && pill.classList.contains('is-leaving')) {
+              pill.classList.remove('is-leaving', 'is-saved');
+              pill.classList.add('is-hidden');
+            }
+          }, 820);
+        }
+      }, 3500);
     } else {
-      pill.className = 'global-dirty-status-pill is-saved';
-      pill.innerHTML = '<span class="status-dot-left"></span><span>저장됨</span>';
+      pill.classList.remove('is-dirty', 'is-saved', 'is-just-saved', 'is-leaving');
+      pill.classList.add('is-hidden');
     }
   }
 
@@ -3693,6 +3802,7 @@
       if (typeof startAttendanceRealtimeSync === 'function') startAttendanceRealtimeSync();
       if (typeof startCalSchedNotesRealtimeSync === 'function') startCalSchedNotesRealtimeSync();
       if (typeof startCalIssueMovesRealtimeSync === 'function') startCalIssueMovesRealtimeSync();
+      if (typeof loadCalIssueCustomFromDb === 'function') await loadCalIssueCustomFromDb();
       if (typeof startCalIssueCustomRealtimeSync === 'function') startCalIssueCustomRealtimeSync();
       if (typeof startDocLedgerRealtimeSync === 'function') startDocLedgerRealtimeSync();
       if (typeof startWorkTimerRealtimeSync === 'function') startWorkTimerRealtimeSync();
@@ -3714,6 +3824,12 @@
       }
       await loadPlanDataFromDb();
       await loadReceiverPlanDataFromDb();
+      if (window.SmtPlanModule && typeof window.SmtPlanModule.loadFromDb === 'function') {
+        await window.SmtPlanModule.loadFromDb();
+      }
+      if (window.CoatingPlanModule && typeof window.CoatingPlanModule.loadFromDb === 'function') {
+        await window.CoatingPlanModule.loadFromDb();
+      }
       if (typeof syncActiveTabRealtimeListeners === 'function') syncActiveTabRealtimeListeners();
       await flushFirestoreUsageDelta(true);
     } catch (e) {
@@ -4641,17 +4757,8 @@
           } catch (e) { /* ignore */ }
         }
 
-        const missingLines = prodLines.filter(ln => {
-          const lineEntries = entries.filter(ent => ent && String(ent.line || '').trim() === ln);
-          if (lineEntries.length === 0) return true;
-          return !lineEntries.some(ent => {
-            if (parseSafeInt(ent.qty) > 0) return true;
-            if (ent.workerHours && Object.values(ent.workerHours).some(v => parseFloat(v) > 0)) return true;
-            if (ent.isLoss && parseFloat(ent.lossHours || ent.hours || 0) > 0) return true;
-            if (String(ent.note || ent.itemName || '').trim()) return true;
-            return false;
-          });
-        });
+        const dayWorkerHours = buildWorkerDayHoursMap(entries);
+        const missingLines = prodLines.filter(ln => isLineDailyReportIncomplete(ln, entries, cur, dayWorkerHours));
 
         if (missingLines.length > 0) {
           results.push({
@@ -5452,7 +5559,7 @@
         const validCal = (subMode === 'schedule' || subMode === 'issue') ? subMode : 'attendance';
         state.calendarMode = validCal;
         const chip = document.getElementById('chip-cal-mode');
-        const defLabel = validCal === 'schedule' ? '생산일정' : (validCal === 'issue' ? '자재요청' : '근태관리');
+        const defLabel = validCal === 'schedule' ? '생산일정' : (validCal === 'issue' ? '불출·코팅일정' : '근태관리');
         const label = syncDropdownActive('tab-attendance', validCal) || defLabel;
         if (chip) chip.textContent = label;
       } else if (tabId === 'tab-certification') {
@@ -5466,7 +5573,7 @@
           item.classList.add('active');
         }
         const chip = document.getElementById('chip-cert-mode');
-        if (chip) chip.textContent = item?.getAttribute('data-line-name') || (validSub === 'verify' ? '등록내역확인' : '검정 신청현황');
+        if (chip) chip.textContent = item?.getAttribute('data-line-name') || (validSub === 'verify' ? '등록 이상점검' : '검정 신청현황');
         const statusPane = document.getElementById('cert-sub-status');
         const verifyPane = document.getElementById('cert-sub-verify');
         if (statusPane) statusPane.style.display = validSub === 'status' ? '' : 'none';
@@ -5485,12 +5592,14 @@
       // 미저장 데이터 확인: 다른 탭으로 이동 시 실제 변경된 탭만 자동 저장
       const isPlanDirty = state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-plan');
       const isRpDirty = state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-receiver-plan');
+      const isSmtDirty = state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-smt-plan');
+      const isCoatDirty = state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-coating-plan');
       const isInspDirty = state.currentTab === 'tab-inspection' &&
         (state.isDirty || (state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-inspection')));
       const isProdDirty = state.currentTab === 'tab-production' &&
         (state.isDirty || (state.dirtyTabs instanceof Set && state.dirtyTabs.has('tab-production')));
 
-      if (state.isDirty || isPlanDirty || isRpDirty || isInspDirty || isProdDirty) {
+      if (state.isDirty || isPlanDirty || isRpDirty || isSmtDirty || isCoatDirty || isInspDirty || isProdDirty) {
         if (typeof isGuestReadOnly === 'function' && isGuestReadOnly(false)) {
           if (state.dirtyTabs instanceof Set) state.dirtyTabs.clear();
           state.isDirty = false;
@@ -5505,6 +5614,20 @@
             if (isRpDirty || (state.currentTab === 'tab-receiver-plan' && state.isDirty)) {
               await saveReceiverPlanToDb(true);
               if (state.dirtyTabs instanceof Set) state.dirtyTabs.delete('tab-receiver-plan');
+              didAutoSave = true;
+            }
+            if (isSmtDirty || (state.currentTab === 'tab-smt-plan' && state.isDirty)) {
+              if (window.SmtPlanModule && typeof window.SmtPlanModule.saveToDb === 'function') {
+                await window.SmtPlanModule.saveToDb(true);
+              }
+              if (state.dirtyTabs instanceof Set) state.dirtyTabs.delete('tab-smt-plan');
+              didAutoSave = true;
+            }
+            if (isCoatDirty || (state.currentTab === 'tab-coating-plan' && state.isDirty)) {
+              if (window.CoatingPlanModule && typeof window.CoatingPlanModule.saveToDb === 'function') {
+                await window.CoatingPlanModule.saveToDb(true);
+              }
+              if (state.dirtyTabs instanceof Set) state.dirtyTabs.delete('tab-coating-plan');
               didAutoSave = true;
             }
             if (isInspDirty) {
@@ -5540,7 +5663,7 @@
       allPanes.forEach(p => p.classList.remove('active'));
 
       // 3) 대상 탭 버튼 및 패널 활성화
-      const navTabId = tabId === 'tab-receiver-plan'
+      const navTabId = (tabId === 'tab-receiver-plan' || tabId === 'tab-smt-plan' || tabId === 'tab-coating-plan')
         ? 'tab-plan'
         : ((tabId === 'tab-cert-settlement' || tabId === 'tab-lot-shipment' || tabId === 'tab-ncr-ledger') ? 'tab-doc-manage' : tabId);
       const targetBtn = document.querySelector(`.nav-tab[data-tab="${navTabId}"]`);
@@ -5587,6 +5710,10 @@
           renderPlanModule();
         } else if (tabId === 'tab-receiver-plan') {
           renderReceiverPlanModule();
+        } else if (tabId === 'tab-smt-plan') {
+          if (window.SmtPlanModule) window.SmtPlanModule.render();
+        } else if (tabId === 'tab-coating-plan') {
+          if (window.CoatingPlanModule) window.CoatingPlanModule.render();
         } else if (tabId === 'tab-production') {
           if (typeof loadLocalDailyV2 === 'function') loadLocalDailyV2(state.productionDate);
           if (typeof syncDailyV2WithPlan === 'function') {
@@ -5889,7 +6016,7 @@
           const chip = document.getElementById('chip-daily-line');
           if (chip) chip.textContent = lineName;
           updateProductionLineBanner(lineKey, lineName);
-        } else if (parentTabId === 'tab-plan' || parentTabId === 'tab-receiver-plan') {
+        } else if (parentTabId === 'tab-plan' || parentTabId === 'tab-receiver-plan' || parentTabId === 'tab-smt-plan' || parentTabId === 'tab-coating-plan') {
           const chip = document.getElementById('chip-plan-mode');
           if (chip) chip.textContent = lineName;
         } else if (parentTabId === 'tab-doc-manage' || parentTabId === 'tab-cert-settlement' || parentTabId === 'tab-lot-shipment' || parentTabId === 'tab-ncr-ledger') {
@@ -7157,17 +7284,8 @@
       } catch (e) { /* ignore */ }
     }
     const prodLines = ['감지기반', '유도등반', '수신기반'];
-    const prodIncompleteCount = prodLines.filter(ln => {
-      const lineEntries = prodEntries.filter(ent => ent && String(ent.line || '').trim() === ln);
-      if (lineEntries.length === 0) return true;
-      return !lineEntries.some(ent => {
-        if (parseSafeInt(ent.qty) > 0) return true;
-        if (ent.workerHours && Object.values(ent.workerHours).some(v => parseFloat(v) > 0)) return true;
-        if (ent.isLoss && parseFloat(ent.lossHours || ent.hours || 0) > 0) return true;
-        if (String(ent.note || ent.itemName || '').trim()) return true;
-        return false;
-      });
-    }).length;
+    const prodDayWorkerHours = buildWorkerDayHoursMap(prodEntries);
+    const prodIncompleteCount = prodLines.filter(ln => isLineDailyReportIncomplete(ln, prodEntries, targetProdDate, prodDayWorkerHours)).length;
     const prodBadge = document.getElementById('badge-prod-incomplete-count');
     if (prodBadge) {
       prodBadge.textContent = prodIncompleteCount > 0 ? String(prodIncompleteCount) : '';
@@ -12733,6 +12851,10 @@
         p.heightMm = Math.max(5, Number($('cs-height-mm')?.value) || 20);
         p.cols = Number($('cs-cols')?.value) === 2 ? 2 : 1;
         p.colGapMm = Math.max(0, Number($('cs-col-gap-mm')?.value) ?? 2);
+        p.gapMm = Math.max(0, Number($('cs-gap-mm')?.value) ?? 3);
+        p.offsetX = Number($('cs-offset-x')?.value) || 0;
+        p.offsetY = Number($('cs-offset-y')?.value) || 0;
+        p.direction = $('cs-direction')?.value === '0' ? 0 : 1;
         p.printBorder = !!$('cs-print-border')?.checked;
         if (csMode === 'nameplate') {
           p.np = {
@@ -12787,6 +12909,10 @@
         $('cs-height-mm').value = p.heightMm ?? 20;
         if ($('cs-cols')) $('cs-cols').value = String(p.cols === 2 ? 2 : 1);
         if ($('cs-col-gap-mm')) $('cs-col-gap-mm').value = p.colGapMm ?? 2;
+        if ($('cs-gap-mm')) $('cs-gap-mm').value = p.gapMm ?? 3;
+        if ($('cs-offset-x')) $('cs-offset-x').value = p.offsetX ?? 0;
+        if ($('cs-offset-y')) $('cs-offset-y').value = p.offsetY ?? 0;
+        if ($('cs-direction')) $('cs-direction').value = p.direction === 0 ? '0' : '1';
         $('cs-print-border').checked = !!p.printBorder;
         if (csMode === 'nameplate') {
           const np = p.np || {};
@@ -12860,32 +12986,43 @@
         const maxW = Math.max(200, (stage.clientWidth || 360) - 36);
         const maxH = Math.max(160, (stage.clientHeight || 360) - 36);
         const isTwoCol = p.cols === 2;
+        const gapMm = Math.max(0, Number(p.gapMm ?? 3));
         const totalPreviewW = isTwoCol ? (p.widthMm * 2 + p.colGapMm) : p.widthMm;
-        const pxPerMm = Math.min(maxW / totalPreviewW, maxH / p.heightMm, 12);
+        const totalPreviewH = p.heightMm * 3 + gapMm * 2;
+        const pxPerMm = Math.min(maxW / totalPreviewW, maxH / totalPreviewH, 12);
         csLastPxPerMm = pxPerMm;
 
         const gapWrap = $('cs-col-gap-wrap');
         if (gapWrap) gapWrap.style.opacity = isTwoCol ? '1' : '0.45';
         if ($('cs-col-gap-mm')) $('cs-col-gap-mm').disabled = !isTwoCol;
 
+        const pvSheet = $('cs-preview-sheet');
+        if (pvSheet) pvSheet.style.gap = `${(gapMm * pxPerMm).toFixed(1)}px`;
+
+        const colGapPx = isTwoCol ? `${(p.colGapMm * pxPerMm).toFixed(1)}px` : '0px';
         const pvRow = $('cs-preview-row');
-        if (pvRow) pvRow.style.gap = isTwoCol ? `${(p.colGapMm * pxPerMm).toFixed(1)}px` : '0px';
+        if (pvRow) pvRow.style.gap = colGapPx;
 
         const shapeCls = 'cs-preview-label' + (p.shape === 'roundrect' ? ' is-roundrect' : p.shape === 'circle' ? ' is-circle' : '');
+        const wPx = `${(p.widthMm * pxPerMm).toFixed(1)}px`;
+        const hPx = `${(p.heightMm * pxPerMm).toFixed(1)}px`;
         label.className = shapeCls;
-        label.style.width = `${(p.widthMm * pxPerMm).toFixed(1)}px`;
-        label.style.height = `${(p.heightMm * pxPerMm).toFixed(1)}px`;
+        label.style.width = wPx;
+        label.style.height = hPx;
 
         const labelR = $('cs-preview-label-r');
         if (labelR) {
           labelR.style.display = isTwoCol ? 'block' : 'none';
           labelR.className = `${shapeCls} cs-preview-label-r`;
-          labelR.style.width = label.style.width;
-          labelR.style.height = label.style.height;
+          labelR.style.width = wPx;
+          labelR.style.height = hPx;
         }
 
         const ptToPx = (pt) => (pt * 0.352778 * pxPerMm).toFixed(1);
         const selCls = (fk) => csSelectedField === fk ? ' is-selected' : '';
+        const oxMm = Number(p.offsetX) || 0;
+        const oyMm = Number(p.offsetY) || 0;
+        const posCss = (xMm, yMm) => `left:${((xMm + oxMm) * pxPerMm).toFixed(1)}px; top:${((yMm + oyMm) * pxPerMm).toFixed(1)}px;`;
 
         const buildPreviewItems = (sampleOffset, interactive) => {
           const items = [];
@@ -12897,16 +13034,16 @@
             const rawNum = isDesc ? Math.max(fromN, toN - sampleOffset) : Math.min(toN, fromN + sampleOffset);
             const sampleSn = padSerial(rawNum, p.np.pad);
             if (p.np.ymOn) {
-              items.push(`<span class="cs-pv-item${clsExtra('np-ym')}"${attr('np-ym')} style="left:${(p.np.ymX * pxPerMm).toFixed(1)}px; top:${(p.np.ymY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(p.np.ymFs)}px;">${escapeHtmlPlan(ymVal)}</span>`);
+              items.push(`<span class="cs-pv-item${clsExtra('np-ym')}"${attr('np-ym')} style="${posCss(p.np.ymX, p.np.ymY)} font-size:${ptToPx(p.np.ymFs)}px;">${escapeHtmlPlan(ymVal)}</span>`);
             }
             if (p.np.snOn) {
-              items.push(`<span class="cs-pv-item${clsExtra('np-sn')}"${attr('np-sn')} style="left:${(p.np.snX * pxPerMm).toFixed(1)}px; top:${(p.np.snY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(p.np.snFs)}px;">${escapeHtmlPlan(sampleSn)}</span>`);
+              items.push(`<span class="cs-pv-item${clsExtra('np-sn')}"${attr('np-sn')} style="${posCss(p.np.snX, p.np.snY)} font-size:${ptToPx(p.np.snFs)}px;">${escapeHtmlPlan(sampleSn)}</span>`);
             }
             if (p.np.qrOn) {
               const qrData = createProductTagQrDataUrl(buildNameplateQrText(p.np.qrTpl, sampleSn));
               if (qrData) {
                 const sPx = (p.np.qrSz * pxPerMm).toFixed(1);
-                items.push(`<img class="cs-pv-qr${clsExtra('np-qr')}"${attr('np-qr')} draggable="false" src="${qrData}" style="left:${(p.np.qrX * pxPerMm).toFixed(1)}px; top:${(p.np.qrY * pxPerMm).toFixed(1)}px; width:${sPx}px; height:${sPx}px;">`);
+                items.push(`<img class="cs-pv-qr${clsExtra('np-qr')}"${attr('np-qr')} draggable="false" src="${qrData}" style="${posCss(p.np.qrX, p.np.qrY)} width:${sPx}px; height:${sPx}px;">`);
               }
             }
           } else {
@@ -12915,20 +13052,20 @@
               const qrData = createProductTagQrDataUrl(($('cs-qb-qr-val')?.value || '').trim());
               if (qrData) {
                 const sPx = (qb.qrSz * pxPerMm).toFixed(1);
-                items.push(`<img class="cs-pv-qr${clsExtra('qb-qr')}"${attr('qb-qr')} draggable="false" src="${qrData}" style="left:${(qb.qrX * pxPerMm).toFixed(1)}px; top:${(qb.qrY * pxPerMm).toFixed(1)}px; width:${sPx}px; height:${sPx}px;">`);
+                items.push(`<img class="cs-pv-qr${clsExtra('qb-qr')}"${attr('qb-qr')} draggable="false" src="${qrData}" style="${posCss(qb.qrX, qb.qrY)} width:${sPx}px; height:${sPx}px;">`);
               }
             }
             if (qb.nameOn) {
-              items.push(`<span class="cs-pv-item${clsExtra('qb-name')}"${attr('qb-name')} style="left:${(qb.nameX * pxPerMm).toFixed(1)}px; top:${(qb.nameY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(qb.nameFs)}px; font-weight:700;">${escapeHtmlPlan($('cs-qb-name')?.value || '')}</span>`);
+              items.push(`<span class="cs-pv-item${clsExtra('qb-name')}"${attr('qb-name')} style="${posCss(qb.nameX, qb.nameY)} font-size:${ptToPx(qb.nameFs)}px; font-weight:700;">${escapeHtmlPlan($('cs-qb-name')?.value || '')}</span>`);
             }
             if (qb.codeOn) {
-              items.push(`<span class="cs-pv-item${clsExtra('qb-code')}"${attr('qb-code')} style="left:${(qb.codeX * pxPerMm).toFixed(1)}px; top:${(qb.codeY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(qb.codeFs)}px;">${escapeHtmlPlan($('cs-qb-code')?.value || '')}</span>`);
+              items.push(`<span class="cs-pv-item${clsExtra('qb-code')}"${attr('qb-code')} style="${posCss(qb.codeX, qb.codeY)} font-size:${ptToPx(qb.codeFs)}px;">${escapeHtmlPlan($('cs-qb-code')?.value || '')}</span>`);
             }
             if (qb.lotOn) {
-              items.push(`<span class="cs-pv-item${clsExtra('qb-lot')}"${attr('qb-lot')} style="left:${(qb.lotX * pxPerMm).toFixed(1)}px; top:${(qb.lotY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(qb.lotFs)}px;">LOT: ${escapeHtmlPlan($('cs-qb-lot')?.value || '')}</span>`);
+              items.push(`<span class="cs-pv-item${clsExtra('qb-lot')}"${attr('qb-lot')} style="${posCss(qb.lotX, qb.lotY)} font-size:${ptToPx(qb.lotFs)}px;">LOT: ${escapeHtmlPlan($('cs-qb-lot')?.value || '')}</span>`);
             }
             if (qb.qtyOn) {
-              items.push(`<span class="cs-pv-item${clsExtra('qb-qty')}"${attr('qb-qty')} style="left:${(qb.qtyX * pxPerMm).toFixed(1)}px; top:${(qb.qtyY * pxPerMm).toFixed(1)}px; font-size:${ptToPx(qb.qtyFs)}px; font-weight:700;">수량: ${escapeHtmlPlan($('cs-qb-qty')?.value || '')}</span>`);
+              items.push(`<span class="cs-pv-item${clsExtra('qb-qty')}"${attr('qb-qty')} style="${posCss(qb.qtyX, qb.qtyY)} font-size:${ptToPx(qb.qtyFs)}px; font-weight:700;">수량: ${escapeHtmlPlan($('cs-qb-qty')?.value || '')}</span>`);
             }
           }
           return items.join('');
@@ -12942,17 +13079,27 @@
           }
           if (meta) {
             meta.textContent = csNpSampleMode
-              ? `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · 샘플 ${printCnt.toLocaleString()}매 (전체 ${totalCnt.toLocaleString()}매)`
-              : `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · ${totalCnt.toLocaleString()}매`;
+              ? `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · GAP ${gapMm}mm · 샘플 ${printCnt.toLocaleString()}매 (전체 ${totalCnt.toLocaleString()}매)`
+              : `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · GAP ${gapMm}mm · ${totalCnt.toLocaleString()}매`;
           }
         } else {
           const copies = Math.max(1, parseInt($('cs-qb-copies')?.value || '1', 10) || 1);
-          if (meta) meta.textContent = `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · ${copies}매`;
+          if (meta) meta.textContent = `${p.widthMm} × ${p.heightMm} mm · ${p.cols}열 · GAP ${gapMm}mm · ${copies}매`;
         }
         label.innerHTML = buildPreviewItems(0, true);
         if (labelR && isTwoCol) {
           labelR.innerHTML = buildPreviewItems(1, false);
         }
+        const renderExtraRow = (elId, baseOffset) => {
+          const rowEl = $(elId);
+          if (!rowEl) return;
+          rowEl.style.gap = colGapPx;
+          const cell1 = `<div class="${shapeCls}" style="width:${wPx}; height:${hPx};">${buildPreviewItems(baseOffset, false)}</div>`;
+          const cell2 = isTwoCol ? `<div class="${shapeCls} cs-preview-label-r" style="width:${wPx}; height:${hPx};">${buildPreviewItems(baseOffset + 1, false)}</div>` : '';
+          rowEl.innerHTML = cell1 + cell2;
+        };
+        renderExtraRow('cs-preview-row-2', isTwoCol ? 2 : 1);
+        renderExtraRow('cs-preview-row-3', isTwoCol ? 4 : 2);
       };
 
       const saveCurrentQueueAssignment = () => {
@@ -13135,7 +13282,8 @@
 
         const drawCell = async (spec, offsetXMm) => {
           if (!spec) return;
-          const ox = offsetXMm * dotsPerMm;
+          const ox = (offsetXMm + (p.offsetX || 0)) * dotsPerMm;
+          const oy = (p.offsetY || 0) * dotsPerMm;
           const cellW = p.widthMm * dotsPerMm;
           const cellH = p.heightMm * dotsPerMm;
           if (p.printBorder) {
@@ -13144,10 +13292,10 @@
             ctx.lineWidth = Math.max(2, Math.round(0.25 * dotsPerMm));
             if (p.shape === 'circle') {
               ctx.beginPath();
-              ctx.ellipse(ox + cellW / 2, cellH / 2, cellW / 2 - 2, cellH / 2 - 2, 0, 0, Math.PI * 2);
+              ctx.ellipse(ox + cellW / 2, oy + cellH / 2, cellW / 2 - 2, cellH / 2 - 2, 0, 0, Math.PI * 2);
               ctx.stroke();
             } else {
-              ctx.strokeRect(ox + 1, 1, cellW - 2, cellH - 2);
+              ctx.strokeRect(ox + 1, oy + 1, cellW - 2, cellH - 2);
             }
             ctx.restore();
           }
@@ -13156,7 +13304,7 @@
           for (const t of (spec.texts || [])) {
             const pxSize = Math.max(8, (t.fsPt || 6) * 0.352778 * dotsPerMm);
             ctx.font = `${t.bold ? 'bold ' : ''}${pxSize.toFixed(1)}px "Malgun Gothic", sans-serif`;
-            ctx.fillText(String(t.text || ''), ox + (t.xMm || 0) * dotsPerMm, (t.yMm || 0) * dotsPerMm);
+            ctx.fillText(String(t.text || ''), ox + (t.xMm || 0) * dotsPerMm, oy + (t.yMm || 0) * dotsPerMm);
           }
           for (const q of (spec.qrs || [])) {
             const img = await loadCsImage(q.dataUrl, imgCache);
@@ -13164,14 +13312,16 @@
               ctx.save();
               ctx.imageSmoothingEnabled = false;
               const sz = (q.sizeMm || 7) * dotsPerMm;
-              ctx.drawImage(img, ox + (q.xMm || 0) * dotsPerMm, (q.yMm || 0) * dotsPerMm, sz, sz);
+              ctx.drawImage(img, ox + (q.xMm || 0) * dotsPerMm, oy + (q.yMm || 0) * dotsPerMm, sz, sz);
               ctx.restore();
             }
           }
         };
 
+        const gapMm = Math.max(0, Number(p.gapMm ?? 3));
+        const dirVal = p.direction === 0 ? 0 : 1;
         const parts = [];
-        parts.push(enc.encode(`SIZE ${pageW} mm,${p.heightMm} mm\r\nGAP 2 mm,0 mm\r\nDIRECTION 1\r\nREFERENCE 0,0\r\n`));
+        parts.push(enc.encode(`SIZE ${pageW} mm,${p.heightMm} mm\r\nGAP ${gapMm} mm,0 mm\r\nDIRECTION ${dirVal}\r\nREFERENCE 0,0\r\n`));
         const step = isTwoCol ? 2 : 1;
         for (let i = 0; i < specs.length; i += step) {
           ctx.fillStyle = '#ffffff';
@@ -13263,6 +13413,25 @@
         const open = box.style.display === 'none';
         box.style.display = open ? '' : 'none';
         btn.textContent = open ? '접기 (위치 조정) ▴' : '자세히 보기 (위치 조정) ▾';
+      });
+
+      document.querySelectorAll('.cs-btn-gap-detect').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const ok = await checkTscBridgeStatus();
+          if (!ok) {
+            alert('TSC 로컬 브릿지(start-tsc-bridge.bat)가 실행 중이지 않습니다.');
+            return;
+          }
+          await withButtonLoading(btn, '보정 중...', async () => {
+            try {
+              const enc = new TextEncoder();
+              await sendTsplToBridge(enc.encode('GAPDETECT\r\n'));
+              showToast('프린터 용지 센서 자동 보정(GAPDETECT)을 실행했습니다.');
+            } catch (err) {
+              alert('용지 센서 보정 오류: ' + (err?.message || err));
+            }
+          });
+        });
       });
 
       $('cs-btn-close-x')?.addEventListener('click', closeCsModal);
@@ -16720,7 +16889,9 @@
       });
       await _planSaveInFlight;
     }
-    markAsDirty(false);
+    if (dbSaved || !isFirestoreActive || !db) {
+      markAsDirty(false);
+    }
     capturePlanBaseline();
     if (recordedDiffCount > 0) {
       renderPlanModule();
@@ -21932,11 +22103,9 @@
   function getInspPerfCompletionGroups(cRow, itemCfg, excl) {
     const activeGroups = getEffectiveProcGroups(itemCfg, excl);
     if (activeGroups.length === 0) return [];
-    const isQuality = String(cRow?.type || '').trim() === '품질';
-    const lotQty = parseSafeInt(cRow?.qty);
     const hasSeparatePackGroup = activeGroups.some(grp => grp.length === 1 && grp[0] === 'pack');
-    const hasInspectGroup = activeGroups.some(grp => grp.includes('inspect'));
-    if (isQuality && lotQty === 1 && hasSeparatePackGroup && hasInspectGroup) {
+    const hasNonPackGroup = activeGroups.some(grp => grp.some(p => p !== 'pack'));
+    if (hasSeparatePackGroup && hasNonPackGroup) {
       const withoutStandalonePack = activeGroups.filter(grp => !(grp.length === 1 && grp[0] === 'pack'));
       if (withoutStandalonePack.length > 0) return withoutStandalonePack;
     }
@@ -21946,16 +22115,26 @@
   function isInspRowPerfCompleted(cRow, itemState, procKey = null) {
     if (!cRow) return false;
     const rawStatus = String(cRow.status || '').trim();
-    if (procKey !== 'pack' && (rawStatus === '일정완료' || rawStatus === '품검요청')) return true;
-    const lotQty = parseSafeInt(cRow.qty);
-    if (lotQty <= 0) return rawStatus === '일정완료' || rawStatus === '품검요청';
     const st = itemState || getInspItemState(cRow);
-    if (!st || !st.dailyPlans) return rawStatus === '일정완료' || rawStatus === '품검요청';
     const lineName = String(cRow.group || '').trim();
     const itemCfg = typeof getInspItemLinkConfig === 'function'
       ? getInspItemLinkConfig(cRow.code, lineName)
       : { excludedProcs: {}, groups: [] };
     const excl = getEffectiveExcludedProcs(cRow, st, itemCfg);
+    const activeGroups = getEffectiveProcGroups(itemCfg, excl);
+    const hasSeparatePackGroup = activeGroups.some(grp => grp.length === 1 && grp[0] === 'pack');
+    const hasNonPackGroup = activeGroups.some(grp => grp.some(p => p !== 'pack'));
+
+    // 포장이 별도 공정으로 분리된 품목(예: 조립·검사·포장, 조립+검사·포장)은
+    // 검사까지만 실적완료 대상이며 포장 일정/수량은 이후에도 수정 가능
+    if (procKey === 'pack' && hasSeparatePackGroup && hasNonPackGroup) {
+      return false;
+    }
+
+    if (procKey !== 'pack' && (rawStatus === '일정완료' || rawStatus === '품검요청')) return true;
+    const lotQty = parseSafeInt(cRow.qty);
+    if (lotQty <= 0) return rawStatus === '일정완료' || rawStatus === '품검요청';
+    if (!st || !st.dailyPlans) return rawStatus === '일정완료' || rawStatus === '품검요청';
     let sumA = 0, sumI = 0, sumP = 0;
     Object.values(st.dailyPlans).forEach(pObj => {
       if (!pObj) return;
@@ -22898,10 +23077,10 @@
           }
         }
       }
-      if (state.inspV2DirtyWeeks) {
+      if (state.inspV2DirtyWeeks && (dbSaved || !isFirestoreActive || !db)) {
         savedCleanWeeks.forEach(w => state.inspV2DirtyWeeks.delete(w));
       }
-      if (!_inspV2SaveQueued) markAsDirty(false);
+      if (!_inspV2SaveQueued && (dbSaved || !isFirestoreActive || !db)) markAsDirty(false);
       if (!curSilent) {
         const labelWeek = weekDate || Array.from(weeksToSave)[0] || '';
         showToast(dbSaved ? `${labelWeek} 일정계획이 DB에 저장되었습니다.` : `${labelWeek} 일정계획이 로컬에 저장되었습니다.`);
@@ -23203,8 +23382,8 @@
     return { supportByLine: mergedSupportByLine, entries: mergedEntries };
   }
 
-  async function saveDailyV2ToDb() {
-    if (isGuestReadOnly(true)) return;
+  async function saveDailyV2ToDb(silent = false) {
+    if (isGuestReadOnly(!silent)) return;
     const dateStr = state.productionDate;
     if (!dateStr) return;
     const baseSnap = (state._dailyV2BaseByDate && state._dailyV2BaseByDate[dateStr]) || null;
@@ -23249,14 +23428,16 @@
       } finally {
         state._dailyV2SavingInProgress = false;
       }
+    } else {
+      dbSaved = true;
     }
 
     syncDailyV2Snapshot(dateStr, finalData);
     if (state.productionDate === dateStr) {
       state.dailyV2Data = finalData;
       saveLocalDailyV2();
-      markAsDirty(false);
-      if (typeof renderProductionTable === 'function') {
+      if (dbSaved) markAsDirty(false);
+      if (!silent && typeof renderProductionTable === 'function') {
         renderProductionTable();
       }
     } else {
@@ -23264,7 +23445,9 @@
         localStorage.setItem(STORAGE_KEYS.DAILY_V2_PREFIX + dateStr, JSON.stringify({ ...finalData, updatedAt: Date.now() }));
       } catch (e) { /* ignore */ }
     }
-    showToast(dbSaved ? `${dateStr} 생산일보가 DB에 저장되었습니다.` : `${dateStr} 생산일보가 로컬에 저장되었습니다.`);
+    if (!silent) {
+      showToast(dbSaved ? `${dateStr} 생산일보가 DB에 저장되었습니다.` : `${dateStr} 생산일보가 로컬에 저장되었습니다.`);
+    }
   }
 
   // 현재 활성화된 탭·주차·날짜에 맞춰 pms_insp_v2 / pms_daily_v2 실시간 구독 (DB Read 최소화)
@@ -23483,6 +23666,64 @@
     } else if (_activeRpUnsub) {
       try { _activeRpUnsub(); } catch (e) { /* ignore */ }
       _activeRpUnsub = null;
+    }
+
+    // 4-B) SMT계획(tab-smt-plan) 활성 시 실시간 구독 (다사용자 동시 편집 지원)
+    if (state.currentTab === 'tab-smt-plan') {
+      if (!window._activeSmtUnsub) {
+        try {
+          window._activeSmtUnsub = db.collection('pms_data').doc('smt_plan').onSnapshot((snap) => {
+            if (!snap.exists) return;
+            if (snap.metadata && snap.metadata.hasPendingWrites) return;
+            if (!window.SmtPlanModule || window.SmtPlanModule.isSaveInFlight()) return;
+            if (state.currentTab !== 'tab-smt-plan') return;
+            if (state.dirtyTabs && state.dirtyTabs.has('tab-smt-plan')) {
+              if (!window._smtRemoteNoticeTs || Date.now() - window._smtRemoteNoticeTs > 5000) {
+                window._smtRemoteNoticeTs = Date.now();
+                showToast('다른 사용자가 SMT계획을 저장했습니다. 저장 시 자동 병합됩니다.');
+              }
+              return;
+            }
+            if (window.SmtPlanModule.applyRemoteData(snap.data() || {})) {
+              window.SmtPlanModule.render();
+            }
+          }, (err) => {
+            console.warn('SMT계획 실시간 동기화 오류:', err);
+          });
+        } catch (e) { /* ignore */ }
+      }
+    } else if (window._activeSmtUnsub) {
+      try { window._activeSmtUnsub(); } catch (e) { /* ignore */ }
+      window._activeSmtUnsub = null;
+    }
+
+    // 4-C) 코팅계획(tab-coating-plan 또는 불출·코팅일정 캘린더) 활성 시 실시간 구독
+    if (state.currentTab === 'tab-coating-plan' || (state.currentTab === 'tab-attendance' && state.calendarMode === 'issue')) {
+      if (!window._activeCoatingUnsub) {
+        try {
+          window._activeCoatingUnsub = db.collection('pms_data').doc('coating_plan').onSnapshot((snap) => {
+            if (!snap.exists) return;
+            if (snap.metadata && snap.metadata.hasPendingWrites) return;
+            if (!window.CoatingPlanModule || window.CoatingPlanModule.isSaveInFlight()) return;
+            if (state.currentTab === 'tab-coating-plan' && state.dirtyTabs && state.dirtyTabs.has('tab-coating-plan')) {
+              if (!window._coatRemoteNoticeTs || Date.now() - window._coatRemoteNoticeTs > 5000) {
+                window._coatRemoteNoticeTs = Date.now();
+                showToast('다른 사용자가 코팅계획을 저장했습니다. 저장 시 자동 병합됩니다.');
+              }
+              return;
+            }
+            if (window.CoatingPlanModule.applyRemoteData(snap.data() || {})) {
+              if (state.currentTab === 'tab-coating-plan') window.CoatingPlanModule.render();
+              if (state.currentTab === 'tab-attendance' && state.calendarMode === 'issue') renderAttendanceModule();
+            }
+          }, (err) => {
+            console.warn('코팅계획 실시간 동기화 오류:', err);
+          });
+        } catch (e) { /* ignore */ }
+      }
+    } else if (window._activeCoatingUnsub) {
+      try { window._activeCoatingUnsub(); } catch (e) { /* ignore */ }
+      window._activeCoatingUnsub = null;
     }
 
     // 5) 설정/권한(tab-settings) 활성 시 실시간 구독
@@ -25155,36 +25396,13 @@
       container.querySelectorAll('.table-container').forEach(tc => { tc.scrollLeft = tc.scrollWidth; });
     });
 
-    const specificDayPop = document.getElementById('insp-specific-day-popover');
-    const specificDayInp = document.getElementById('insp-specific-day-input');
-    const closeSpecificDayPop = () => {
-      if (specificDayPop) specificDayPop.style.display = 'none';
-    };
-    document.getElementById('btn-insp-add-specific-day')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!specificDayPop || !specificDayInp) return;
-      const activeLine = getActiveInspLine();
-      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
-      const baseDate = lineCfg.startDate || getMondayOfWeek(state.inspectionTargetDate);
-      const todayStr = getTodayDateString();
-      specificDayInp.min = baseDate;
-      specificDayInp.value = todayStr >= baseDate ? todayStr : addDaysStr(baseDate, lineCfg.dayCount || 10);
-      specificDayPop.style.display = specificDayPop.style.display === 'none' ? 'flex' : 'none';
-    });
-    document.getElementById('btn-insp-specific-day-cancel')?.addEventListener('click', closeSpecificDayPop);
-    document.getElementById('btn-insp-specific-day-confirm')?.addEventListener('click', () => {
-      if (!specificDayInp) return;
-      const picked = String(specificDayInp.value || '').trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(picked)) {
-        showToast('날짜를 선택해 주세요.');
-        return;
-      }
+    const addSpecificDayDate = (picked) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(picked || '').trim())) return;
       const activeLine = getActiveInspLine();
       const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
       const baseDate = lineCfg.startDate || getMondayOfWeek(state.inspectionTargetDate);
       if (picked < baseDate) {
         showToast(`시작일(${baseDate}) 이전 날짜는 추가할 수 없습니다.`);
-        specificDayInp.value = baseDate;
         return;
       }
       const dayCount = lineCfg.dayCount || 10;
@@ -25192,21 +25410,32 @@
       if (!Array.isArray(lineCfg.extraDates)) lineCfg.extraDates = [];
       if ((picked >= baseDate && picked <= endDate) || lineCfg.extraDates.includes(picked)) {
         showToast('이미 표에 표시되어 있는 날짜입니다.');
-        closeSpecificDayPop();
         return;
       }
       lineCfg.extraDates.push(picked);
       lineCfg.extraDates.sort();
-      closeSpecificDayPop();
       saveLocalInspectionV2();
       markAsDirty(true);
       renderInspectionV2();
       container.querySelectorAll('.table-container').forEach(tc => { tc.scrollLeft = tc.scrollWidth; });
-    });
-    document.addEventListener('click', (e) => {
-      if (!specificDayPop || specificDayPop.style.display === 'none') return;
-      if (!specificDayPop.contains(e.target) && e.target.id !== 'btn-insp-add-specific-day') {
-        closeSpecificDayPop();
+    };
+
+    const specificDayBtn = document.getElementById('btn-insp-add-specific-day');
+    specificDayBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const activeLine = getActiveInspLine();
+      const lineCfg = getInspLineConfig(state.inspV2Data, state.inspectionTargetDate, activeLine);
+      const baseDate = lineCfg.startDate || getMondayOfWeek(state.inspectionTargetDate);
+      const todayStr = getTodayDateString();
+      const defaultDate = todayStr >= baseDate ? todayStr : addDaysStr(baseDate, lineCfg.dayCount || 10);
+      if (typeof window.openUnifiedDatePicker === 'function') {
+        window.openUnifiedDatePicker({
+          anchorEl: specificDayBtn,
+          value: defaultDate,
+          onSelect: (picked) => {
+            if (picked) addSpecificDayDate(picked);
+          }
+        });
       }
     });
     container.addEventListener('click', (e) => {
@@ -26955,9 +27184,14 @@
         if (rule.isFullOff && tot <= 0) {
           return `<td class="num-cell text-right" style="color:var(--text-muted); font-size:11px;">${rule.attInfo.typeName}</td>`;
         }
-        const targetH = rule.baseAllowed > 0 ? rule.baseAllowed : 8;
+        const targetH = rule.requiredHours !== undefined ? rule.requiredHours : (rule.baseAllowed > 0 ? rule.baseAllowed : 8);
+        if (targetH <= 0 && tot <= 0) {
+          return `<td class="num-cell text-right" style="color:var(--text-muted); font-size:11px;" title="CAPA 제외공수 대상 (일보 작성 면제)">제외</td>`;
+        }
         const cls = (rule.isNight && tot > 0) || tot >= targetH ? 'prod-hour-ok' : (tot > 0 ? 'prod-hour-warn' : '');
-        const subLimit = (!rule.isNight && rule.deductH > 0) ? `<small style="font-weight:600; opacity:0.75;">/${rule.baseAllowed}h</small>` : '';
+        const subLimit = (!rule.isNight && targetH > 0 && (rule.deductH > 0 || rule.capaExclH > 0))
+          ? `<small style="font-weight:600; opacity:0.75;">/${targetH}h</small>`
+          : '';
         return `<td class="num-cell text-right font-bold ${cls}">${tot > 0 ? tot.toFixed(1) + 'h' : ''}${subLimit}</td>`;
       }).join('') + padEmptyTds;
 
@@ -28668,6 +28902,8 @@
     return {
       monthStr: monthStr || getTodayDateString().slice(0, 7),
       baseHours: 8,
+      baseOvertime: 2,
+      includeOvertime: false,
       baseDays: 20,
       teams: {
         감지기반: { headcount: lineCounts.감지기반 || 6, hours: 8, days: 20, overtime: 0 },
@@ -28711,9 +28947,96 @@
     }
   }
 
+  function getActiveCapaExclusions(cfg, targetMonth) {
+    const m = targetMonth || (cfg && cfg.monthStr) || getTodayDateString().slice(0, 7);
+    const list = (cfg && Array.isArray(cfg.exclusions)) ? cfg.exclusions : [];
+    let migrated = false;
+    list.forEach(ex => {
+      if (ex && !ex.workerId && !ex.monthStr) {
+        ex.monthStr = m;
+        migrated = true;
+      }
+    });
+    if (migrated && typeof saveCapaConfigLocal === 'function') {
+      saveCapaConfigLocal();
+    }
+    return list.filter(ex => {
+      if (!ex) return false;
+      if (ex.workerId) return true;
+      return ex.monthStr === m;
+    });
+  }
+
+  function computeCapaWorkingDays(monthStr) {
+    const mMatch = String(monthStr || '').match(/^(\d{4})-(\d{2})$/);
+    if (!mMatch) return 20;
+    const yearNum = Number(mMatch[1]);
+    const monthNum = Number(mMatch[2]);
+    const planMonthWeeks = (typeof generateYearWeeks === 'function')
+      ? generateYearWeeks(String(yearNum)).filter(w => w.month === monthNum)
+      : [];
+    let workDays = 0;
+    const fmtIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
+    if (planMonthWeeks.length > 0 && typeof getIsoWeek1Monday === 'function') {
+      const w1Mon = getIsoWeek1Monday(yearNum);
+      planMonthWeeks.forEach(w => {
+        const mon = new Date(w1Mon.getFullYear(), w1Mon.getMonth(), w1Mon.getDate() + (Number(w.weekNum || 1) - 1) * 7);
+        for (let i = 0; i < 7; i++) {
+          const cur = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
+          const ds = fmtIso(cur);
+          const st = typeof getAttendanceDayStatus === 'function' ? getAttendanceDayStatus(ds) : { isOffDay: cur.getDay() === 0 || cur.getDay() === 6 };
+          if (!st.isOffDay) workDays++;
+        }
+      });
+      return workDays;
+    }
+
+    const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const cur = new Date(yearNum, monthNum - 1, d);
+      const ds = fmtIso(cur);
+      const st = typeof getAttendanceDayStatus === 'function' ? getAttendanceDayStatus(ds) : { isOffDay: cur.getDay() === 0 || cur.getDay() === 6 };
+      if (!st.isOffDay) workDays++;
+    }
+    return workDays;
+  }
+
+  function syncCapaDaysForMonth(cfg, monthStr) {
+    if (!cfg || !monthStr) return;
+    if (!cfg.teams) cfg.teams = {};
+    const autoDays = computeCapaWorkingDays(monthStr);
+    const manual = (cfg.manualDaysByMonth && cfg.manualDaysByMonth[monthStr]) || null;
+    cfg.baseDays = (manual && manual.baseDays !== undefined) ? manual.baseDays : autoDays;
+    ['감지기반', '유도등반', '수신기반'].forEach(ln => {
+      if (!cfg.teams[ln]) {
+        cfg.teams[ln] = { headcount: 0, hours: cfg.baseHours ?? 8, days: autoDays, overtime: 0 };
+      }
+      const mTeamDays = manual && manual.teams && manual.teams[ln];
+      cfg.teams[ln].days = (mTeamDays !== undefined) ? mTeamDays : autoDays;
+    });
+  }
+
+  function syncCapaHeadcounts(cfg) {
+    if (!cfg || !cfg.teams) return;
+    const workers = (state.workers || []).filter(w => isDirectManufacturingWorker(w));
+    if (workers.length === 0) return;
+    const lineCounts = { 감지기반: 0, 유도등반: 0, 수신기반: 0 };
+    const defaultGrp = (typeof getWorkGroupsList === 'function' ? getWorkGroupsList()[0] : '') || '감지기반';
+    workers.forEach(w => {
+      const g = (w.group || '').trim() || defaultGrp;
+      if (lineCounts[g] !== undefined) lineCounts[g]++;
+    });
+    ['감지기반', '유도등반', '수신기반'].forEach(ln => {
+      if (cfg.teams[ln]) cfg.teams[ln].headcount = lineCounts[ln];
+    });
+  }
+
   function computeCapaData() {
     const cfg = loadCapaConfig();
     const monthStr = cfg.monthStr || getTodayDateString().slice(0, 7);
+    syncCapaDaysForMonth(cfg, monthStr);
+    syncCapaHeadcounts(cfg);
     const masterMap = new Map((state.certMasterItems || []).map(it => [it.code, it]));
     const stCfg = state.stConfig || { items: [], excludedCodes: [] };
     const codeToSt = new Map();
@@ -28727,22 +29050,10 @@
       수신기반: { qty: 0, reqHours: 0, amount: 0, unmapped: 0 }
     };
 
-    (state.certSavedRows || []).forEach(cRow => {
-      if (!cRow || cRow.hideFromSchedule) return;
-      const itemState = typeof getInspItemState === 'function' ? getInspItemState(cRow) : null;
-      if (!itemState) return;
-      const mItem = masterMap.get(cRow.code) || {};
-      const line = String(cRow.group || mItem.group || '감지기반').trim();
-      if (!planByLine[line]) return;
-
-      const dailyGoals = itemState.dailyGoals || {};
-      let monthQty = 0;
-      Object.keys(dailyGoals).forEach(ds => {
-        if (ds.startsWith(monthStr)) monthQty += parseSafeInt(dailyGoals[ds]);
-      });
-      if (monthQty <= 0) return;
-
-      const stItem = codeToSt.get(cRow.code);
+    const addPlanItemToCapa = (line, code, qty) => {
+      if (!planByLine[line] || !code || qty <= 0) return;
+      const mItem = masterMap.get(code) || {};
+      const stItem = codeToSt.get(code);
       let unitStSec = 0;
       if (stItem) {
         const procs = inferStProcs(stItem);
@@ -28754,15 +29065,58 @@
         unitStSec = (parseFloat(mItem.stPrep) || 0) + (parseFloat(mItem.stAssembly) || 0) + (parseFloat(mItem.stInspect) || 0) + (parseFloat(mItem.stPack) || 0);
         if (unitStSec <= 0) planByLine[line].unmapped++;
       }
+      const unitPrice = parseFloat(String(mItem.unitPrice || '0').replace(/,/g, '')) || 0;
+      planByLine[line].qty += qty;
+      planByLine[line].reqHours += (qty * unitStSec) / 3600;
+      planByLine[line].amount += qty * unitPrice;
+    };
 
-      const unitPrice = parseFloat(String(mItem.unitPrice || cRow.unitPrice || '0').replace(/,/g, '')) || 0;
-      planByLine[line].qty += monthQty;
-      planByLine[line].reqHours += (monthQty * unitStSec) / 3600;
-      planByLine[line].amount += monthQty * unitPrice;
+    // 1) 생산계획에서 월별 주차 물량 집계 (수신기 수동 품목 제외)
+    if (!state.planData && typeof loadLocalPlanData === 'function') loadLocalPlanData();
+    const pd = state.planData || (typeof getDefaultPlanData === 'function' ? getDefaultPlanData() : { year: monthStr.slice(0, 4), rowsByYear: {} });
+    const yearStr = monthStr.slice(0, 4);
+    const monthNum = Number(monthStr.slice(5, 7));
+    const monthWeeks = (typeof generateYearWeeks === 'function')
+      ? generateYearWeeks(yearStr).filter(w => w.month === monthNum)
+      : [];
+    const rowsByCodeForYear = (yearStr && yearStr !== String(pd.year))
+      ? ((pd.rowsByYear && pd.rowsByYear[yearStr]) || {})
+      : (pd.rowsByCode || (pd.rowsByYear && pd.rowsByYear[yearStr]) || {});
+
+    Object.entries(rowsByCodeForYear).forEach(([code, savedPlan]) => {
+      if (!code || !savedPlan) return;
+      const mItem = masterMap.get(code);
+      if (mItem && typeof getDefaultItemApplyType === 'function' && getDefaultItemApplyType(mItem) === '수동') return;
+      const line = String((mItem && mItem.group) || savedPlan.group || '감지기반').trim();
+      if (!planByLine[line]) return;
+      let monthQty = 0;
+      monthWeeks.forEach(w => {
+        monthQty += parseSafeInt(savedPlan.weeks && savedPlan.weeks[w.id] ? savedPlan.weeks[w.id].prod : 0);
+      });
+      if (monthQty > 0) addPlanItemToCapa(line, code, monthQty);
+    });
+
+    // 2) 수신기계획에서 해당 월 생산주차 물량 집계 (수신기 품목)
+    if ((!state.receiverPlanRows || state.receiverPlanRows.length === 0) && typeof loadLocalReceiverPlanData === 'function') {
+      loadLocalReceiverPlanData();
+    }
+    const rpQtyByCode = new Map();
+    (state.receiverPlanRows || []).forEach(r => {
+      if (!r) return;
+      const wd = String(r.weekDate || '').trim();
+      if (!wd.startsWith(monthStr)) return;
+      const code = String(r.code || '').trim();
+      if (!code) return;
+      rpQtyByCode.set(code, (rpQtyByCode.get(code) || 0) + 1);
+    });
+    rpQtyByCode.forEach((qty, code) => {
+      const mItem = masterMap.get(code) || {};
+      const line = String(mItem.group || '수신기반').trim();
+      addPlanItemToCapa(line, code, qty);
     });
 
     const exclByLine = { 감지기반: 0, 유도등반: 0, 수신기반: 0 };
-    (cfg.exclusions || []).forEach(ex => {
+    getActiveCapaExclusions(cfg, monthStr).forEach(ex => {
       const h = (parseFloat(ex.headcount) || 0) * (parseFloat(ex.hours) || 0) * (parseFloat(ex.days) || 0);
       if (exclByLine[ex.line] !== undefined) exclByLine[ex.line] += h;
     });
@@ -28800,8 +29154,10 @@
     if (mInp) mInp.value = monthStr;
     const bhInp = document.getElementById('capa-base-hours');
     if (bhInp && document.activeElement !== bhInp) bhInp.value = String(cfg.baseHours ?? 8);
-    const bdInp = document.getElementById('capa-base-days');
-    if (bdInp && document.activeElement !== bdInp) bdInp.value = String(cfg.baseDays ?? 20);
+    const botInp = document.getElementById('capa-base-overtime');
+    if (botInp && document.activeElement !== botInp) botInp.value = String(cfg.baseOvertime ?? 2);
+    const incOtChk = document.getElementById('capa-include-overtime');
+    if (incOtChk) incOtChk.checked = !!cfg.includeOvertime;
 
     const container = document.getElementById('wh-capa-content');
     if (!container) return;
@@ -28846,8 +29202,15 @@
       </tr>
     `;
 
-    const exclRowsHtml = (cfg.exclusions || []).map(ex => {
+    const defaultGrpCapa = (typeof getWorkGroupsList === 'function' ? getWorkGroupsList()[0] : '') || '감지기반';
+    const exclRowsHtml = getActiveCapaExclusions(cfg, monthStr).map(ex => {
       const exH = (parseFloat(ex.headcount) || 0) * (parseFloat(ex.hours) || 0) * (parseFloat(ex.days) || 0);
+      const lineWorkers = (state.workers || []).filter(w =>
+        isDirectManufacturingWorker(w) && (((w.group || '').trim() || defaultGrpCapa) === ex.line)
+      );
+      const workerOpts = lineWorkers.map(w =>
+        `<option value="${esc(w.id)}" ${ex.workerId === w.id ? 'selected' : ''}>${esc(w.name)}</option>`
+      ).join('');
       return `
         <tr data-ex-id="${esc(ex.id)}">
           <td>
@@ -28858,6 +29221,12 @@
             </select>
           </td>
           <td><input type="text" class="form-input form-input-sm capa-excl-input" data-ex-id="${esc(ex.id)}" data-field="label" value="${esc(ex.label || '')}" placeholder="예: 안전교육"></td>
+          <td>
+            <select class="form-select form-select-sm capa-excl-input" data-ex-id="${esc(ex.id)}" data-field="workerId" style="font-size:11.5px;">
+              <option value="">(선택 안 함)</option>
+              ${workerOpts}
+            </select>
+          </td>
           <td class="text-center"><input type="number" step="0.5" min="0" class="wh-capa-input capa-excl-input" data-ex-id="${esc(ex.id)}" data-field="headcount" value="${ex.headcount}"></td>
           <td class="text-center"><input type="number" step="0.5" min="0" class="wh-capa-input capa-excl-input" data-ex-id="${esc(ex.id)}" data-field="hours" value="${ex.hours}"></td>
           <td class="text-center"><input type="number" step="1" min="0" class="wh-capa-input capa-excl-input" data-ex-id="${esc(ex.id)}" data-field="days" value="${ex.days}"></td>
@@ -28879,7 +29248,7 @@
                 <span class="section-badge badge-process">CAPA 산출</span>
                 <h3 class="section-title">CAPA 산출 집계표 (${esc(monthStr)})</h3>
               </div>
-              <span style="font-size:11.5px; color:#64748b;">필요공수 = 일정계획 물량 × 품목 총 ST</span>
+              <span style="font-size:11.5px; color:#64748b;">주차 기준 영업일: <b>${computeCapaWorkingDays(monthStr)}일</b> · 필요공수 = 생산·수신기계획 물량 × 품목 총 ST</span>
             </div>
             <div class="table-container" style="overflow-x:auto;">
               <table class="grid-table">
@@ -28942,6 +29311,7 @@
                   <tr class="header-row-primary">
                     <th style="width:94px;">작업반</th>
                     <th style="min-width:130px;">제외 항목</th>
+                    <th style="width:96px;">작업자</th>
                     <th style="width:70px;">인원</th>
                     <th style="width:66px;">시간</th>
                     <th style="width:66px;">일수</th>
@@ -29079,11 +29449,13 @@
         toCell(totOt, 'CapaYellow'), toCell(totQty, 'CapaYellow'), toCell(Math.round(totReq), 'CapaYellow'), toCell(Math.round(totInput), 'CapaYellow'), toCell(totEff, 'CapaYellowPct')
       ],
       [],
-      ['작업반', '제외항목', '인원', '시간', '일수', '제외공수(H)', '비고/담당자'].map(h => toCell(h, 'Th')),
-      ...(cfg.exclusions || []).map(ex => {
+      ['작업반', '제외항목', '작업자', '인원', '시간', '일수', '제외공수(H)', '비고/담당자'].map(h => toCell(h, 'Th')),
+      ...getActiveCapaExclusions(cfg, monthStr).map(ex => {
         const exH = (parseFloat(ex.headcount) || 0) * (parseFloat(ex.hours) || 0) * (parseFloat(ex.days) || 0);
+        const wObj = ex.workerId ? (state.workers || []).find(w => w.id === ex.workerId) : null;
         return [
-          toCell(ex.line, 'CellCenter'), toCell(ex.label || '', 'CellText'), toCell(parseFloat(ex.headcount) || 0, 'CellDec'),
+          toCell(ex.line, 'CellCenter'), toCell(ex.label || '', 'CellText'), toCell(wObj ? wObj.name : '', 'CellCenter'),
+          toCell(parseFloat(ex.headcount) || 0, 'CellDec'),
           toCell(parseFloat(ex.hours) || 0, 'CellNum'), toCell(parseFloat(ex.days) || 0, 'CellNum'),
           toCell(Math.round(exH), 'CellNeg'), toCell(ex.note || '', 'CellText')
         ];
@@ -30199,21 +30571,34 @@
     document.getElementById('capa-month-input')?.addEventListener('change', (e) => {
       const cfg = loadCapaConfig();
       cfg.monthStr = e.target.value || getTodayDateString().slice(0, 7);
+      syncCapaDaysForMonth(cfg, cfg.monthStr);
       saveCapaConfigLocal();
       renderCapaView();
     });
+    document.getElementById('capa-include-overtime')?.addEventListener('change', (e) => {
+      const cfg = loadCapaConfig();
+      cfg.includeOvertime = !!e.target.checked;
+      saveCapaConfigLocal();
+    });
     document.getElementById('btn-capa-apply-base')?.addEventListener('click', () => {
       const cfg = loadCapaConfig();
-      const bh = parseFloat(document.getElementById('capa-base-hours')?.value) || 8;
-      const bd = parseFloat(document.getElementById('capa-base-days')?.value) || 20;
+      const bhRaw = parseFloat(document.getElementById('capa-base-hours')?.value);
+      const botRaw = parseFloat(document.getElementById('capa-base-overtime')?.value);
+      const bh = Number.isFinite(bhRaw) && bhRaw > 0 ? bhRaw : 8;
+      const bot = Number.isFinite(botRaw) && botRaw >= 0 ? botRaw : 2;
+      const incOt = !!document.getElementById('capa-include-overtime')?.checked;
+      const appliedHours = incOt ? (bh + bot) : bh;
       cfg.baseHours = bh;
-      cfg.baseDays = bd;
+      cfg.baseOvertime = bot;
+      cfg.includeOvertime = incOt;
       ['감지기반', '유도등반', '수신기반'].forEach(ln => {
-        if (cfg.teams[ln]) { cfg.teams[ln].hours = bh; cfg.teams[ln].days = bd; }
+        if (cfg.teams[ln]) { cfg.teams[ln].hours = appliedHours; }
       });
       saveCapaConfigLocal();
       renderCapaView();
-      showToast('모든 반에 기본 시간/일수를 일괄 적용했습니다.');
+      showToast(incOt
+        ? `모든 반에 ${appliedHours}h (기준 ${bh}h + 잔업 ${bot}h)을 일괄 적용했습니다.`
+        : `모든 반에 기준시간 ${bh}h을 일괄 적용했습니다.`);
     });
     document.getElementById('btn-capa-refresh')?.addEventListener('click', () => {
       renderCapaView();
@@ -30234,7 +30619,15 @@
           const ln = tInp.dataset.line;
           const fld = tInp.dataset.field;
           if (cfg.teams[ln] && fld) {
-            cfg.teams[ln][fld] = parseFloat(tInp.value) || 0;
+            const numVal = parseFloat(tInp.value) || 0;
+            cfg.teams[ln][fld] = numVal;
+            if (fld === 'days') {
+              const monthStr = cfg.monthStr || getTodayDateString().slice(0, 7);
+              if (!cfg.manualDaysByMonth) cfg.manualDaysByMonth = {};
+              if (!cfg.manualDaysByMonth[monthStr]) cfg.manualDaysByMonth[monthStr] = { teams: {} };
+              if (!cfg.manualDaysByMonth[monthStr].teams) cfg.manualDaysByMonth[monthStr].teams = {};
+              cfg.manualDaysByMonth[monthStr].teams[ln] = numVal;
+            }
             saveCapaConfigLocal();
             renderCapaView();
           }
@@ -30247,8 +30640,22 @@
           const exObj = (cfg.exclusions || []).find(x => x.id === exId);
           if (exObj && fld) {
             exObj[fld] = (fld === 'headcount' || fld === 'hours' || fld === 'days') ? (parseFloat(exInp.value) || 0) : exInp.value;
+            if (fld === 'line' && exObj.workerId) {
+              const defaultGrp = (typeof getWorkGroupsList === 'function' ? getWorkGroupsList()[0] : '') || '감지기반';
+              const wObj = (state.workers || []).find(w => w.id === exObj.workerId);
+              if (!wObj || (((wObj.group || '').trim() || defaultGrp) !== exObj.line)) {
+                exObj.workerId = '';
+              }
+            }
+            if (exObj.workerId) {
+              delete exObj.monthStr;
+            } else if (!exObj.monthStr) {
+              exObj.monthStr = cfg.monthStr || getTodayDateString().slice(0, 7);
+            }
             saveCapaConfigLocal();
             renderCapaView();
+            if (typeof scheduleNavTabBadgesUpdate === 'function') scheduleNavTabBadgesUpdate();
+            if (typeof renderProdMissingDropdown === 'function') renderProdMissingDropdown();
           }
         }
       });
@@ -30260,6 +30667,8 @@
             id: `ex_${Date.now().toString(36)}`,
             line: '감지기반',
             label: '안전교육',
+            workerId: '',
+            monthStr: cfg.monthStr || getTodayDateString().slice(0, 7),
             headcount: 1,
             hours: 1,
             days: 1,
@@ -30267,6 +30676,8 @@
           });
           saveCapaConfigLocal();
           renderCapaView();
+          if (typeof scheduleNavTabBadgesUpdate === 'function') scheduleNavTabBadgesUpdate();
+          if (typeof renderProdMissingDropdown === 'function') renderProdMissingDropdown();
           return;
         }
         const delBtn = e.target.closest('.btn-capa-del-excl');
@@ -30275,6 +30686,8 @@
           cfg.exclusions = (cfg.exclusions || []).filter(x => x.id !== exId);
           saveCapaConfigLocal();
           renderCapaView();
+          if (typeof scheduleNavTabBadgesUpdate === 'function') scheduleNavTabBadgesUpdate();
+          if (typeof renderProdMissingDropdown === 'function') renderProdMissingDropdown();
         }
       });
     }
@@ -31358,16 +31771,68 @@
     return Array.isArray(list) && list.includes(workerId);
   }
 
+  function getWorkerCapaExclHours(workerId) {
+    if (!workerId) return 0;
+    const cfg = (typeof loadCapaConfig === 'function') ? loadCapaConfig() : state.capaConfig;
+    if (!cfg || !Array.isArray(cfg.exclusions)) return 0;
+    let totalExcl = 0;
+    cfg.exclusions.forEach(ex => {
+      if (ex && ex.workerId === workerId) {
+        totalExcl += (parseFloat(ex.headcount) || 0) * (parseFloat(ex.hours) || 0);
+      }
+    });
+    return Math.min(8, Math.max(0, totalExcl));
+  }
+
+  function buildWorkerDayHoursMap(entries) {
+    const map = {};
+    (entries || []).forEach(ent => {
+      if (!ent || !ent.workerHours) return;
+      Object.entries(ent.workerHours).forEach(([wId, v]) => {
+        const h = parseFloat(v) || 0;
+        if (h > 0) map[wId] = (map[wId] || 0) + h;
+      });
+    });
+    return map;
+  }
+
+  function isLineDailyReportIncomplete(lineName, entries, dateStr, dayWorkerHoursMap) {
+    const defaultGrp = (typeof getWorkGroupsList === 'function' ? getWorkGroupsList()[0] : '') || '감지기반';
+    const lineWorkers = (state.workers || []).filter(w =>
+      isDirectManufacturingWorker(w) && (((w.group || '').trim() || defaultGrp) === lineName)
+    );
+    if (lineWorkers.length > 0) {
+      const wHours = dayWorkerHoursMap || buildWorkerDayHoursMap(entries);
+      return lineWorkers.some(w => {
+        const rule = getWorkerDailyMaxHours(w.id, dateStr);
+        const reqH = rule.requiredHours !== undefined ? rule.requiredHours : rule.baseAllowed;
+        if (reqH <= 0) return false;
+        return (wHours[w.id] || 0) < reqH;
+      });
+    }
+    const lineEntries = (entries || []).filter(ent => ent && String(ent.line || '').trim() === lineName);
+    if (lineEntries.length === 0) return true;
+    return !lineEntries.some(ent => {
+      if (parseSafeInt(ent.qty) > 0) return true;
+      if (ent.workerHours && Object.values(ent.workerHours).some(v => parseFloat(v) > 0)) return true;
+      if (ent.isLoss && parseFloat(ent.lossHours || ent.hours || 0) > 0) return true;
+      if (String(ent.note || ent.itemName || '').trim()) return true;
+      return false;
+    });
+  }
+
   function getWorkerDailyMaxHours(workerId, dateStr) {
     const attInfo = getWorkerAttendanceOnDate(workerId, dateStr);
     const ded = getAttendanceDeductionInfo(attInfo);
     if (ded.isFullOff) {
-      return { maxHours: 0, baseAllowed: 0, deductH: 8, isFullOff: true, isNight: false, attInfo, ded };
+      return { maxHours: 0, baseAllowed: 0, requiredHours: 0, capaExclH: 0, deductH: 8, isFullOff: true, isNight: false, attInfo, ded };
     }
     const baseAllowed = Math.max(0, 8 - ded.deductH);
+    const capaExclH = getWorkerCapaExclHours(workerId);
+    const requiredHours = Math.max(0, baseAllowed - capaExclH);
     const isNight = isWorkerNightMode(workerId);
     const maxHours = isNight ? Infinity : baseAllowed;
-    return { maxHours, baseAllowed, deductH: ded.deductH, isFullOff: false, isNight, attInfo, ded };
+    return { maxHours, baseAllowed, requiredHours, capaExclH, deductH: ded.deductH, isFullOff: false, isNight, attInfo, ded };
   }
 
   function getWorkerAttendanceOnDate(workerId, dateStr) {
@@ -31391,6 +31856,7 @@
     const isOffDay = isWeekend || !!holidayName || !!closedReason;
     return { dow, isWeekend, holidayName, closedReason, isOffDay };
   }
+  window.getAttendanceDayStatus = getAttendanceDayStatus;
 
   function getPlanWeekLabelForSunday(sundayStr) {
     // 생산계획(generateYearWeeks)과 동일하게 해당 주 월요일/금요일 기준으로 W1~W53 계산
@@ -31500,6 +31966,7 @@
     if (lineName === '감지기반') return 'line-sensor';
     if (lineName === '유도등반') return 'line-guide';
     if (lineName === '수신기반') return 'line-receiver';
+    if (lineName === 'PBL류') return 'line-pbl';
     return '';
   }
 
@@ -31988,7 +32455,7 @@
 
     // 상위 메뉴 드롭다운 칩 & 툴바 & 사이드바 전환
     const calChip = document.getElementById('chip-cal-mode');
-    if (calChip) calChip.textContent = isSched ? '생산일정' : (isIssue ? '자재요청' : '근태관리');
+    if (calChip) calChip.textContent = isSched ? '생산일정' : (isIssue ? '불출·코팅일정' : '근태관리');
     document.querySelectorAll('.nav-dropdown-item[data-parent-tab="tab-attendance"]').forEach(el => {
       el.classList.toggle('active', el.dataset.line === (isSched ? 'schedule' : (isIssue ? 'issue' : 'attendance')));
     });
@@ -32414,7 +32881,6 @@
             <div class="${classes.join(' ')}" data-date="${ds}">
               <div class="att-day-top">
                 <span class="att-day-num">${day.dayNum}</span>
-                ${typeof buildCalDayNoteTriggerHtml === 'function' ? buildCalDayNoteTriggerHtml(ds, status.isWeekend) : ''}
                 ${tagHtml}
               </div>
               <div class="att-events-wrap">${chipsHtml}${moreHtml}</div>
@@ -32593,6 +33059,7 @@
   }
 
   function saveCalIssueMovesToDb() {
+    if (typeof isGuestReadOnly === 'function' && isGuestReadOnly(false)) return;
     _calIssueSaveGen += 1;
     try {
       localStorage.setItem('pms_cal_issue_moves_v1', JSON.stringify(state.calIssueMoves || {}));
@@ -32662,6 +33129,9 @@
           }
         }
       }
+      if (typeof window.runSheetMigration2612 === 'function') {
+        window.runSheetMigration2612();
+      }
     } catch (e) { /* ignore */ }
   }
 
@@ -32703,6 +33173,15 @@
   let _calIssueCustomSavingInProgress = false;
   let calIssueCustomUnsubscribe = null;
 
+  let _appBusyCount = 0;
+  function setAppBusyCursor(active) {
+    _appBusyCount = Math.max(0, _appBusyCount + (active ? 1 : -1));
+    if (document.body) {
+      document.body.classList.toggle('is-app-busy', _appBusyCount > 0);
+    }
+  }
+  window.setAppBusyCursor = setAppBusyCursor;
+
   function syncCalIssueCustomBaseSnapshot(items) {
     const m = new Map();
     (Array.isArray(items) ? items : []).forEach(it => {
@@ -32737,6 +33216,7 @@
   }
 
   function saveCalIssueCustomToDb() {
+    if (typeof isGuestReadOnly === 'function' && isGuestReadOnly(false)) return;
     _calIssueCustomSaveGen += 1;
     try {
       localStorage.setItem('pms_cal_issue_custom_v1', JSON.stringify(state.calIssueCustomItems || []));
@@ -32778,10 +33258,15 @@
     };
 
     _calIssueCustomSaveInFlight = (async () => {
-      await executeSave();
-      while (_calIssueCustomSavePending) {
-        _calIssueCustomSavePending = false;
+      setAppBusyCursor(true);
+      try {
         await executeSave();
+        while (_calIssueCustomSavePending) {
+          _calIssueCustomSavePending = false;
+          await executeSave();
+        }
+      } finally {
+        setAppBusyCursor(false);
       }
     })().finally(() => {
       _calIssueCustomSaveInFlight = null;
@@ -32789,10 +33274,111 @@
     return _calIssueCustomSaveInFlight;
   }
 
-  async function loadCalIssueCustomFromDb() {
-    if (!isFirestoreActive || !db) return;
+  const DEFAULT_CAL_ISSUE_CATALOG = {
+    '감지기반': ['일반 광전식', '일반 정온식', '일반 차동식', '일반 정온식 방수형', '일반 차동식 방수형', 'AN 광전식', 'AN 정온식', 'AN 정방', '아이솔레이터'],
+    '유도등반': ['거벽중', '거천중양', '계벽소', '복벽소', '피벽소', '피벽중', '피벽대', '피천소단', '피천중단', '피천중양', '중형음성가로', '중형음성세로', '와이드 음성', '신형비콘(내작)'],
+    'PBL류': ['중계기 2L', '중계기 4L', '발신기', '발신기 4단자', '태극발신기', '경종', '동조기', '시각동기식', '시각비동기식', '표시등', '혼앤스트로브']
+  };
+
+  function getCalIssueCatalogForLine(lineName) {
+    const ln = String(lineName || '').trim();
+    if (!DEFAULT_CAL_ISSUE_CATALOG[ln]) return [];
+    const custom = state.calIssueCatalog && Array.isArray(state.calIssueCatalog[ln]) ? state.calIssueCatalog[ln] : null;
+    return custom ? custom : [...DEFAULT_CAL_ISSUE_CATALOG[ln]];
+  }
+
+  let _calIssueCatalogBaseMap = new Map();
+  let calIssueCatalogUnsubscribe = null;
+
+  function syncCalIssueCatalogBaseSnapshot(catObj) {
+    const m = new Map();
+    if (catObj && typeof catObj === 'object') {
+      Object.entries(catObj).forEach(([k, arr]) => {
+        try { m.set(k, JSON.stringify(Array.isArray(arr) ? arr : [])); } catch (e) {}
+      });
+    }
+    _calIssueCatalogBaseMap = m;
+  }
+
+  function saveCalIssueCatalogToDb(editedLine = null) {
+    if (typeof isGuestReadOnly === 'function' && isGuestReadOnly(false)) return;
+    if (!state.calIssueCatalog || typeof state.calIssueCatalog !== 'object') {
+      state.calIssueCatalog = {
+        '감지기반': [...DEFAULT_CAL_ISSUE_CATALOG['감지기반']],
+        '유도등반': [...DEFAULT_CAL_ISSUE_CATALOG['유도등반']],
+        'PBL류': [...DEFAULT_CAL_ISSUE_CATALOG['PBL류']]
+      };
+    }
     try {
-      const doc = await db.collection('pms_metadata').doc('cal_issue_custom').get();
+      localStorage.setItem('pms_cal_issue_catalog_v1', JSON.stringify(state.calIssueCatalog));
+    } catch (e) {}
+    if (isFirestoreActive && db) {
+      const docRef = db.collection('pms_metadata').doc('cal_issue_catalog');
+      const localCat = JSON.parse(JSON.stringify(state.calIssueCatalog));
+      db.runTransaction(async (tx) => {
+        const snap = await tx.get(docRef);
+        const remoteCat = (snap.exists && snap.data()?.catalog && typeof snap.data().catalog === 'object')
+          ? snap.data().catalog
+          : {};
+        const merged = { ...remoteCat };
+        Object.keys(localCat).forEach(ln => {
+          if (editedLine && ln !== editedLine) {
+            const bJson = _calIssueCatalogBaseMap.get(ln);
+            const lJson = JSON.stringify(localCat[ln] || []);
+            if (bJson && bJson === lJson && Array.isArray(remoteCat[ln])) {
+              merged[ln] = remoteCat[ln];
+              return;
+            }
+          }
+          const bJson = _calIssueCatalogBaseMap.get(ln);
+          const lJson = JSON.stringify(localCat[ln] || []);
+          if (!bJson || bJson !== lJson || !Array.isArray(remoteCat[ln])) {
+            merged[ln] = localCat[ln];
+          }
+        });
+        tx.set(docRef, {
+          catalog: merged,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        return merged;
+      }).then((merged) => {
+        if (merged) {
+          state.calIssueCatalog = merged;
+          syncCalIssueCatalogBaseSnapshot(merged);
+          try { localStorage.setItem('pms_cal_issue_catalog_v1', JSON.stringify(merged)); } catch (e) {}
+        }
+      }).catch(e => console.warn('불출·코팅일정 품목목록 저장 실패:', e));
+    }
+  }
+
+  async function loadCalIssueCustomFromDb() {
+    const triggerMig = () => {
+      if (typeof window.runSheetMigration2612 === 'function') {
+        window.runSheetMigration2612({
+          state,
+          isFirestoreActive: typeof isFirestoreActive !== 'undefined' ? !!isFirestoreActive : false,
+          isGuestReadOnly: typeof isGuestReadOnly === 'function' ? isGuestReadOnly : null,
+          saveCalIssueCustomToDb,
+          renderAttendanceModule,
+          showToast: typeof showToast === 'function' ? showToast : null
+        });
+      }
+    };
+    if (!isFirestoreActive || !db) {
+      triggerMig();
+      return;
+    }
+    setAppBusyCursor(true);
+    try {
+      const [doc, catDoc] = await Promise.all([
+        db.collection('pms_metadata').doc('cal_issue_custom').get(),
+        db.collection('pms_metadata').doc('cal_issue_catalog').get()
+      ]);
+      if (catDoc.exists && catDoc.data()?.catalog && typeof catDoc.data().catalog === 'object') {
+        state.calIssueCatalog = catDoc.data().catalog;
+        syncCalIssueCatalogBaseSnapshot(state.calIssueCatalog);
+        try { localStorage.setItem('pms_cal_issue_catalog_v1', JSON.stringify(state.calIssueCatalog)); } catch (e) {}
+      }
       if (doc.exists) {
         const d = doc.data() || {};
         if (Array.isArray(d.items)) {
@@ -32804,7 +33390,12 @@
           }
         }
       }
-    } catch (e) { /* ignore */ }
+      triggerMig();
+    } catch (e) {
+      triggerMig();
+    } finally {
+      setAppBusyCursor(false);
+    }
   }
 
   function startCalIssueCustomRealtimeSync() {
@@ -32835,6 +33426,20 @@
         console.warn('감지기/유도등 불출요청 실시간 동기화 오류:', err);
       });
     } catch (e) { /* ignore */ }
+    if (!calIssueCatalogUnsubscribe) {
+      try {
+        calIssueCatalogUnsubscribe = db.collection('pms_metadata').doc('cal_issue_catalog').onSnapshot((snap) => {
+          if (!snap.exists || (snap.metadata && snap.metadata.hasPendingWrites)) return;
+          const c = snap.data()?.catalog;
+          if (!c || typeof c !== 'object') return;
+          state.calIssueCatalog = c;
+          syncCalIssueCatalogBaseSnapshot(c);
+          try { localStorage.setItem('pms_cal_issue_catalog_v1', JSON.stringify(c)); } catch (e) {}
+        }, (err) => {
+          console.warn('불출·코팅일정 품목목록 실시간 동기화 오류:', err);
+        });
+      } catch (e) { /* ignore */ }
+    }
   }
 
   function normalizeCalIssueItemName(rawName) {
@@ -32850,7 +33455,7 @@
   }
 
   function getCalIssueSidebarCategory(item) {
-    if (item && (item.lineName === '감지기반' || item.lineName === '유도등반')) {
+    if (item && (item.lineName === '감지기반' || item.lineName === '유도등반' || item.lineName === 'PBL류')) {
       return item.lineName;
     }
     if (item && item.isCustom && item.lineName === '수신기반') {
@@ -32877,13 +33482,31 @@
     return cand;
   }
 
+  function getIssueActiveLineFilters() {
+    return Array.isArray(state.calIssueLineFilters) ? state.calIssueLineFilters : [];
+  }
+
+  function isIssueFilterActive(key) {
+    const arr = getIssueActiveLineFilters();
+    if (key === 'ALL') return arr.length === 0;
+    return arr.includes(key);
+  }
+
+  function isIssueLineVisibleInCalendar(lineKey) {
+    const arr = getIssueActiveLineFilters();
+    if (arr.length === 0) {
+      // '전체' 선택 시 자재요청 4개 구분 표시 (PBA입고 / PBA코팅은 별도 선택 시 표시)
+      return lineKey !== 'PBA입고' && lineKey !== 'PBA코팅';
+    }
+    return arr.includes(lineKey);
+  }
+
   function collectIssueCalendarData() {
     const dateMap = new Map();
     const moves = state.calIssueMoves || {};
     const searchQ = String(state.calIssueSearch || '').trim().toLowerCase();
-    const lineFilter = state.calIssueLineFilter || 'ALL';
 
-    if (lineFilter === 'ALL' || lineFilter === '수신기반') {
+    if (isIssueLineVisibleInCalendar('수신기반')) {
       (state.receiverPlanRows || []).forEach(r => {
         if (!r) return;
         const weekDate = String(r.weekDate || '').trim();
@@ -32893,7 +33516,8 @@
         if (!baseName) return;
 
         const colorInfo = String(r.colorInfo || '').trim();
-        const remark = String(r.remark || '').trim();
+        const rawRemark = String(r.remark || '').trim();
+        const remark = /상부|전면|\*/.test(rawRemark) ? rawRemark : '';
         const hasSangbu = remark.includes('상부');
         const label = [baseName, colorInfo, remark].filter(Boolean).join(' ');
         if (searchQ) {
@@ -32944,23 +33568,38 @@
       });
     }
 
+    const formatIssueInspectMmDd = (val) => {
+      const s = String(val || '').trim();
+      if (!s) return '';
+      const m1 = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+      if (m1) return `${String(Number(m1[2])).padStart(2, '0')}/${String(Number(m1[3])).padStart(2, '0')}`;
+      const m2 = s.match(/^(\d{1,2})[-/](\d{1,2})$/);
+      if (m2) return `${String(Number(m2[1])).padStart(2, '0')}/${String(Number(m2[2])).padStart(2, '0')}`;
+      return s;
+    };
+
     (state.calIssueCustomItems || []).forEach(it => {
       if (!it || !it.id || !/^\d{4}-\d{2}-\d{2}$/.test(String(it.dateStr || ''))) return;
       const lineName = String(it.lineName || '').trim();
-      if (lineFilter !== 'ALL' && lineName !== lineFilter) return;
+      if (!isIssueLineVisibleInCalendar(lineName)) return;
       const dispName = it.code ? getDisplayNameByCode(it.code, it.name || it.code || '') : (it.name || '');
       const lotStr = String(it.lotNo || '').trim();
-      const label = lotStr ? (dispName ? `[${lotStr}] ${dispName}` : `[${lotStr}]`) : dispName;
+      const inspectRaw = String(it.inspectDate || '').trim();
+      const inspectMmDd = formatIssueInspectMmDd(inspectRaw);
+      const isCoatingLine = (lineName === '감지기반' || lineName === '유도등반');
+      const label = dispName || lotStr;
+      const chipLabel = inspectMmDd ? `[${inspectMmDd}] ${dispName}` : dispName;
       if (searchQ) {
-        const hay = `${lineName} ${dispName} ${lotStr} ${it.code || ''}`.toLowerCase();
+        const hay = `${lineName} ${dispName} ${lotStr} ${inspectRaw} ${inspectMmDd} ${it.code || ''}`.toLowerCase();
         if (!hay.includes(searchQ)) return;
       }
       if (!dateMap.has(it.dateStr)) dateMap.set(it.dateStr, new Map());
       const dayGroups = dateMap.get(it.dateStr);
       const rawQty = parseSafeInt(it.qty);
 
-      if (lotStr) {
+      if (!isCoatingLine && lineName !== 'PBL류' && lotStr) {
         const grpKey = `customgrp__${lineName}__${lotStr}`;
+        const groupTitle = lotStr;
         if (!dayGroups.has(grpKey)) {
           dayGroups.set(grpKey, {
             isCustom: true,
@@ -32969,9 +33608,13 @@
             customIds: [],
             customItems: [],
             lineName,
-            baseName: dispName || lotStr,
-            label: lotStr,
+            baseName: dispName || groupTitle,
+            label: groupTitle,
+            groupTitle,
+            inspectDate: inspectRaw,
+            inspectMmDd,
             lotNo: lotStr,
+            lotNos: [],
             qty: 0,
             hasQty: false,
             dateStr: it.dateStr,
@@ -32982,23 +33625,34 @@
         }
         const g = dayGroups.get(grpKey);
         g.customIds.push(it.id);
+        if (lotStr && !g.lotNos.includes(lotStr)) g.lotNos.push(lotStr);
+        if (!g.lotNo && lotStr) g.lotNo = lotStr;
+        const isCoatingDone = isCoatingLine && window.CoatingPlanModule && typeof window.CoatingPlanModule.isRequestDone === 'function'
+          ? !!window.CoatingPlanModule.isRequestDone(it.id)
+          : false;
         g.customItems.push({
           id: it.id,
           name: dispName || '-',
           qty: rawQty > 0 ? rawQty : 0,
           hasQty: rawQty > 0,
+          lotNo: lotStr,
+          inspectDate: inspectRaw,
+          isCoatingDone,
           sourceDate: it.sourceDate || it.dateStr
         });
         g.qty += rawQty > 0 ? rawQty : 0;
         if (rawQty > 0) g.hasQty = true;
         g.rows.push({
           id: it.id,
-          reqNo: lotStr,
+          reqNo: lotStr || '-',
           rawName: dispName,
           siteName: lineName,
           weekDate: it.sourceDate || it.dateStr
         });
       } else {
+        const isCoatingDone = isCoatingLine && window.CoatingPlanModule && typeof window.CoatingPlanModule.isRequestDone === 'function'
+          ? !!window.CoatingPlanModule.isRequestDone(it.id)
+          : false;
         dayGroups.set(`custom__${it.id}`, {
           isCustom: true,
           isCustomGroup: false,
@@ -33007,7 +33661,13 @@
           lineName,
           baseName: dispName,
           label,
-          lotNo: '',
+          chipLabel,
+          groupTitle: dispName,
+          inspectDate: inspectRaw,
+          inspectMmDd,
+          lotNo: lotStr,
+          lotNos: lotStr ? [lotStr] : [],
+          isCoatingDone,
           qty: rawQty > 0 ? rawQty : 1,
           hasQty: rawQty > 0,
           dateStr: it.dateStr,
@@ -33015,7 +33675,7 @@
           hasSangbu: false,
           rows: [{
             id: it.id,
-            reqNo: '-',
+            reqNo: lotStr || '-',
             rawName: dispName,
             siteName: lineName,
             weekDate: it.sourceDate || it.dateStr
@@ -33023,6 +33683,75 @@
         });
       }
     });
+
+    // 'PBA입고' / 'PBA코팅' 필터 선택 시에만 해당 코팅계획 일정 표시 (전체일 때는 표시 안 함)
+    const showPbaIn = isIssueLineVisibleInCalendar('PBA입고');
+    const showPbaCoat = isIssueLineVisibleInCalendar('PBA코팅');
+    if ((showPbaIn || showPbaCoat) && window.CoatingPlanModule && typeof window.CoatingPlanModule.getItems === 'function') {
+      const pushCoatingChip = (cItem, targetDate, sideKey, sideLabel, isDoneFlag, filterCategory) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(targetDate || ''))) return;
+        const srcLine = String(cItem.line || '감지기반').trim();
+        const dispName = String(cItem.name || '').trim();
+        const inspStr = String(cItem.inspectDate || '').trim();
+        const label = `${sideLabel ? `[${sideLabel}] ` : ''}${dispName}${inspStr ? ` (${inspStr})` : ''}`;
+        if (searchQ) {
+          const hay = `${filterCategory} ${srcLine} ${sideLabel || ''} ${dispName} ${inspStr} ${cItem.note || ''}`.toLowerCase();
+          if (!hay.includes(searchQ)) return;
+        }
+        if (!dateMap.has(targetDate)) dateMap.set(targetDate, new Map());
+        const dayGroups = dateMap.get(targetDate);
+        const qtyNum = parseSafeInt(cItem.qty);
+        const chipKey = `coat__${cItem.id}__${sideKey || 'single'}`;
+        dayGroups.set(chipKey, {
+          isCoating: true,
+          isCustom: false,
+          coatingId: cItem.id,
+          coatingSide: sideKey || '',
+          stageTag: sideLabel || '',
+          filterCategory,
+          sourceLine: srcLine,
+          inspectDate: inspStr,
+          isDone: !!isDoneFlag,
+          lineName: filterCategory,
+          baseName: dispName,
+          label,
+          qty: qtyNum,
+          hasQty: qtyNum > 0,
+          dateStr: targetDate,
+          hasSangbu: false,
+          rows: [{
+            id: cItem.id,
+            reqNo: inspStr || '-',
+            rawName: dispName,
+            siteName: srcLine,
+            weekDate: targetDate
+          }]
+        });
+      };
+
+      (window.CoatingPlanModule.getItems() || []).forEach(cItem => {
+        if (!cItem || !cItem.id) return;
+        const hasNewFields = (cItem.sideMode !== undefined || cItem.pbaDate !== undefined || cItem.botDate !== undefined || cItem.topDate !== undefined);
+        if (hasNewFields) {
+          const isDouble = cItem.sideMode === '양면';
+          const pbaD = cItem.pbaDate || '';
+          const pbaDone = !!(cItem.pbaDone || cItem.done);
+          if (showPbaIn && pbaD) pushCoatingChip(cItem, pbaD, 'pba', 'PBA', pbaDone, 'PBA입고');
+          if (showPbaCoat) {
+            const botD = cItem.botDate || cItem.date || '';
+            const botDone = !!(cItem.botDone || cItem.done);
+            if (botD) pushCoatingChip(cItem, botD, 'bot', 'BOT', botDone, 'PBA코팅');
+            if (isDouble && cItem.topDate) {
+              const topDone = !!(cItem.topDone || cItem.done);
+              pushCoatingChip(cItem, cItem.topDate, 'top', 'TOP', topDone, 'PBA코팅');
+            }
+          }
+        } else if (showPbaCoat) {
+          // 레거시 1면=1행 데이터 호환
+          pushCoatingChip(cItem, cItem.date || '', String(cItem.side || '').toLowerCase(), cItem.side || '', !!cItem.done, 'PBA코팅');
+        }
+      });
+    }
 
     const out = new Map();
     dateMap.forEach((dayGroups, ds) => {
@@ -33050,6 +33779,9 @@
     }
     items.forEach(item => { item.dateStr = targetDate; });
     saveCalIssueCustomToDb();
+    if (window.CoatingPlanModule && typeof window.CoatingPlanModule.syncFromIssueItems === 'function') {
+      window.CoatingPlanModule.syncFromIssueItems(state.calIssueCustomItems || []);
+    }
     renderAttendanceModule();
     const first = items[0];
     const msgLabel = first.lotNo ? `[${first.lotNo}]` : (first.name || '항목');
@@ -33090,16 +33822,25 @@
 
     const legendEl = document.getElementById('att-legend-wrap');
     if (legendEl) {
-      const lineFilter = state.calIssueLineFilter || 'ALL';
+      const activeArr = getIssueActiveLineFilters();
+      const isAllActive = activeArr.length === 0;
       const lineDefs = [
+        { key: 'ALL', label: '전체', cls: 'line-all' },
         { key: '감지기반', label: '감지기반', cls: 'line-sensor' },
         { key: '유도등반', label: '유도등반', cls: 'line-guide' },
-        { key: '수신기반', label: '수신기반(케이스)', cls: 'line-receiver' }
+        { key: '수신기반', label: '수신기반', cls: 'line-receiver' },
+        { key: 'PBL류', label: 'PBL류', cls: 'line-pbl' },
+        { key: 'PBA입고', label: 'PBA입고', cls: 'line-pba-in' },
+        { key: 'PBA코팅', label: 'PBA코팅', cls: 'line-coating' }
       ];
       const linePills = lineDefs.map(ld => {
-        const isActive = lineFilter === ld.key;
-        const isDimmed = lineFilter !== 'ALL' && !isActive;
-        return `<span class="att-legend-pill cal-line-chip is-clickable ${ld.cls} ${isActive ? 'is-active-filter' : ''} ${isDimmed ? 'is-dimmed' : ''}" data-issue-line="${ld.key}" title="클릭 시 [${ld.label}]만 보기 (다시 클릭 시 전체)">${ld.label}</span>`;
+        const isActive = ld.key === 'ALL' ? isAllActive : activeArr.includes(ld.key);
+        const isDimmed = !isAllActive && !isActive;
+        const tip = ld.key === 'ALL' ? '전체 자재요청 보기' : `클릭 시 [${ld.label}] 선택/해제 (다중 선택 가능)`;
+        const sep = ld.key === 'PBA입고'
+          ? `<span style="display:inline-block; width:1px; height:18px; background:#cbd5e1; margin:0 4px; vertical-align:middle; flex-shrink:0;"></span>`
+          : '';
+        return `${sep}<span class="att-legend-pill cal-line-chip is-clickable ${ld.cls} ${isActive ? 'is-active-filter' : ''} ${isDimmed ? 'is-dimmed' : ''}" data-issue-line="${ld.key}" title="${tip}">${ld.label}</span>`;
       }).join('');
       legendEl.innerHTML = linePills;
     }
@@ -33151,25 +33892,39 @@
       for (let d = 0; d < 7; d++) {
         const ds = formatDateYMD(cursor);
         const items = dateMap.get(ds) || [];
-        if (items.length > maxPreview) {
-          maxOverflow = Math.max(maxOverflow, items.length - maxPreview);
+        const dayLimit = calcCalSchedDayLimit(items, visibleWeekCount, isWeekRange, false);
+        if (items.length > dayLimit) {
+          maxOverflow = Math.max(maxOverflow, items.length - dayLimit);
         }
         items.forEach(it => {
           weekTotalQty += it.qty;
           const cat = getCalIssueSidebarCategory(it);
           if (!catBuckets.has(cat)) catBuckets.set(cat, new Map());
           const itemMap = catBuckets.get(cat);
-          const itemKey = `${it.isCustom ? 'c_' : 'r_'}${it.label}__${it.hasSangbu ? '1' : '0'}`;
-          if (!itemMap.has(itemKey)) {
-            itemMap.set(itemKey, { label: it.label, hasSangbu: it.hasSangbu, qty: 0 });
+          if (it.isCustom && it.isCustomGroup && Array.isArray(it.customItems)) {
+            it.customItems.forEach(sub => {
+              const subLot = String(sub.lotNo || '').trim();
+              const subKey = `c_${sub.name}__${subLot}`;
+              if (!itemMap.has(subKey)) {
+                itemMap.set(subKey, { label: sub.name, lotNo: subLot, hasSangbu: false, qty: 0 });
+              }
+              itemMap.get(subKey).qty += sub.hasQty ? sub.qty : 0;
+            });
+          } else {
+            const cLot = it.isCustom ? String(it.lotNo || '').trim() : '';
+            const itemKey = `${it.isCustom ? 'c_' : 'r_'}${it.label}__${cLot}__${it.hasSangbu ? '1' : '0'}`;
+            if (!itemMap.has(itemKey)) {
+              itemMap.set(itemKey, { label: it.label, lotNo: cLot, hasSangbu: it.hasSangbu, qty: 0 });
+            }
+            itemMap.get(itemKey).qty += it.qty;
           }
-          itemMap.get(itemKey).qty += it.qty;
         });
         days.push({
           dateStr: ds,
           dayNum: cursor.getDate(),
           isOtherMonth: cursor.getMonth() !== (monthNum - 1),
-          items
+          items,
+          dayLimit
         });
         cursor.setDate(cursor.getDate() + 1);
       }
@@ -33204,7 +33959,7 @@
       calBody.classList.add('is-schedule-mode');
       calBody.classList.toggle('is-week-range', isWeekRange);
       if (validExpandedIdx !== null) {
-        calBody.style.gridTemplateRows = visibleWeeks.map(w => (w.weekIdx === validExpandedIdx ? 'minmax(200px, 1.85fr)' : 'minmax(48px, 0.35fr)')).join(' ');
+        calBody.style.gridTemplateRows = visibleWeeks.map(w => w.weekIdx === validExpandedIdx ? 'auto' : 'minmax(108px, 1fr)').join(' ');
       } else {
         calBody.style.gridTemplateRows = '';
       }
@@ -33248,35 +34003,63 @@
             tagHtml = `<span class="att-day-tag tag-closed" title="${status.closedReason}">휴무: ${status.closedReason}</span>`;
           }
 
-          const visibleItems = isExpanded ? day.items : day.items.slice(0, maxPreview);
-          const hiddenCount = isExpanded ? 0 : Math.max(0, day.items.length - maxPreview);
+          const limit = day.dayLimit || maxPreview;
+          const visibleItems = isExpanded ? day.items : day.items.slice(0, limit);
+          const hiddenCount = isExpanded ? 0 : Math.max(0, day.items.length - limit);
 
           const chipsHtml = visibleItems.map(it => {
+            if (it.isCoating) {
+              const chipCls = it.coatingSide === 'pba' ? 'line-pba-in' : 'line-coating';
+              const statusSvg = it.isDone
+                ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="#16a34a" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="10" stroke="none"></circle><path d="m8.5 12.5 2.5 2.5 4.8-5.2"></path></svg>`
+                : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="9"></circle></svg>`;
+              const qtyBadge = it.hasQty ? `<span class="cal-sched-chip-qty">${it.qty.toLocaleString()}</span>` : '';
+              const tooltip = `[${it.filterCategory || 'PBA코팅'}] (${it.sourceLine || '감지기반'}) ${it.label}${it.hasQty ? ` (${it.qty.toLocaleString()}개)` : ''}${it.isDone ? ' · 완료(이동 금지)' : ' · 미완료'}`.replace(/"/g, '&quot;');
+              return `
+                <div class="cal-sched-chip ${chipCls} cal-issue-chip ${it.isDone ? 'is-coating-done' : ''}" draggable="${it.isDone ? 'false' : 'true'}" data-coating-id="${escapeHtmlPlan(it.coatingId)}" data-coating-side="${escapeHtmlPlan(it.coatingSide || '')}" data-coating-done="${it.isDone ? '1' : '0'}" data-date="${ds}" data-tooltip="${tooltip}">
+                  ${statusSvg}
+                  <span class="cal-sched-chip-name">${escapeHtmlPlan(it.label)}</span>
+                  ${qtyBadge}
+                </div>
+              `;
+            }
             if (it.isCustom) {
               const lineCls = getCalSchedLineClass(it.lineName);
               if (it.isCustomGroup) {
-                const subLines = it.customItems.map(sub => `${sub.name}${sub.hasQty ? ` (${sub.qty.toLocaleString()}개)` : ''}`);
-                const tooltip = [`[${it.lineName}] ${it.lotNo}`, ...subLines.map(s => `• ${s}`)].join('\n').replace(/"/g, '&quot;');
+                const headLabel = it.groupTitle || it.lotNo || '';
+                const subLines = it.customItems.map(sub => `${sub.isCoatingDone ? '[완료] ' : ''}${sub.name}${sub.hasQty ? ` (${sub.qty.toLocaleString()}개)` : ''}`);
+                const tooltip = [`[${it.lineName}] ${headLabel}`, ...subLines.map(s => `• ${s}`)].join('\n').replace(/"/g, '&quot;');
                 const idsJson = escapeHtmlPlan(JSON.stringify(it.customIds || []));
                 const subChipsHtml = it.customItems.map(sub => {
                   const subQty = sub.hasQty ? `<span class="cal-issue-subchip-qty">${sub.qty.toLocaleString()}</span>` : '';
-                  return `<span class="cal-issue-subchip" data-issue-custom-id="${escapeHtmlPlan(sub.id)}"><span class="cal-issue-subchip-name">${escapeHtmlPlan(sub.name)}</span>${subQty}</span>`;
+                  const doneSvg = sub.isCoatingDone
+                    ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="#16a34a" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-right:3px;"><circle cx="12" cy="12" r="10" stroke="none"></circle><path d="m8.5 12.5 2.5 2.5 4.8-5.2"></path></svg>`
+                    : '';
+                  return `<span class="cal-issue-subchip ${sub.isCoatingDone ? 'is-coating-done' : ''}" data-issue-custom-id="${escapeHtmlPlan(sub.id)}" style="display:inline-flex; align-items:center;">${doneSvg}<span class="cal-issue-subchip-name">${escapeHtmlPlan(sub.name)}</span>${subQty}</span>`;
                 }).join('');
                 return `
-                  <div class="cal-issue-group-card ${lineCls} cal-issue-chip" draggable="true" data-issue-custom-ids="${idsJson}" data-issue-lot="${escapeHtmlPlan(it.lotNo)}" data-issue-line="${escapeHtmlPlan(it.lineName)}" data-date="${ds}" data-tooltip="${tooltip}">
+                  <div class="cal-issue-group-card ${lineCls} cal-issue-chip" draggable="true" data-issue-custom-ids="${idsJson}" data-issue-lot="${escapeHtmlPlan(it.lotNo || '')}" data-issue-inspect="${escapeHtmlPlan(it.inspectDate || '')}" data-issue-line="${escapeHtmlPlan(it.lineName)}" data-date="${ds}" data-tooltip="${tooltip}">
                     <div class="cal-issue-group-head">
-                      <span class="cal-issue-group-lot">${escapeHtmlPlan(it.lotNo)}</span>
+                      <span class="cal-issue-group-lot">${escapeHtmlPlan(headLabel)}</span>
                       ${it.customItems.length > 1 ? `<span class="cal-issue-group-cnt">${it.customItems.length}건</span>` : ''}
                     </div>
                     <div class="cal-issue-group-chips">${subChipsHtml}</div>
                   </div>
                 `;
               }
-              const qtyBadge = it.hasQty ? `<span class="cal-sched-chip-qty">${it.qty.toLocaleString()}개</span>` : '';
-              const tooltip = `[${it.lineName}] ${it.label}${it.hasQty ? ` (${it.qty}개)` : ''}`.replace(/"/g, '&quot;');
+              const chipText = it.chipLabel || it.label;
+              const qtyBadge = it.hasQty ? `<span class="cal-sched-chip-qty">${it.qty.toLocaleString()}</span>` : '';
+              const isCoatingTargetLine = (it.lineName === '감지기반' || it.lineName === '유도등반');
+              const doneSvg = it.isCoatingDone
+                ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="#16a34a" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="10" stroke="none"></circle><path d="m8.5 12.5 2.5 2.5 4.8-5.2"></path></svg>`
+                : (isCoatingTargetLine
+                  ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="9"></circle></svg>`
+                  : '');
+              const tooltip = `[${it.lineName}] ${chipText}${it.hasQty ? ` (${it.qty.toLocaleString()}개)` : ''}${it.isCoatingDone ? ' · 완료' : ''}`.replace(/"/g, '&quot;');
               return `
-                <div class="cal-sched-chip ${lineCls} cal-issue-chip" draggable="true" data-issue-custom-id="${escapeHtmlPlan(it.customId)}" data-date="${ds}" data-tooltip="${tooltip}">
-                  <span class="cal-sched-chip-name">${escapeHtmlPlan(it.label)}</span>
+                <div class="cal-sched-chip ${lineCls} cal-issue-chip ${it.isCoatingDone ? 'is-coating-done' : ''}" draggable="true" data-issue-custom-id="${escapeHtmlPlan(it.customId)}" data-date="${ds}" data-tooltip="${tooltip}">
+                  ${doneSvg}
+                  <span class="cal-sched-chip-name">${escapeHtmlPlan(chipText)}</span>
                   ${qtyBadge}
                 </div>
               `;
@@ -33308,7 +34091,6 @@
             <div class="${classes.join(' ')}" data-date="${ds}">
               <div class="att-day-top">
                 <span class="att-day-num">${day.dayNum}</span>
-                ${typeof buildCalDayNoteTriggerHtml === 'function' ? buildCalDayNoteTriggerHtml(ds, status.isWeekend) : ''}
                 ${tagHtml}
               </div>
               <div class="att-events-wrap">${chipsHtml}${moreHtml}</div>
@@ -33335,42 +34117,80 @@
         detailEl.style.display = 'block';
         let dHtml = `
           <div class="cal-detail-header">
-            <span class="cal-detail-title">${selDate} 자재요청 (${items.reduce((s, x) => s + x.qty, 0)}개)</span>
+            <span class="cal-detail-title">${selDate} 불출·코팅일정 (${items.reduce((s, x) => s + x.qty, 0)}개)</span>
             <button type="button" class="cal-detail-close" id="btn-cal-issue-detail-close" title="상세 닫기">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
           </div>
         `;
         if (items.length === 0) {
-          dHtml += `<div style="font-size:11px; color:#64748b; padding:6px 0;">등록된 자재요청이 없습니다.</div>`;
+          dHtml += `<div style="font-size:11px; color:#64748b; padding:6px 0;">등록된 일정이 없습니다.</div>`;
         } else {
           dHtml += items.map(it => {
             if (it.isCustom) {
               const lineCls = getCalSchedLineClass(it.lineName);
               if (it.isCustomGroup) {
-                const subRows = it.customItems.map(sub => `
+                const headLabel = it.groupTitle || it.lotNo || '';
+                const uniqueLots = Array.isArray(it.lotNos) ? it.lotNos : (it.lotNo ? [it.lotNo] : []);
+                const headLotHtml = (uniqueLots.length === 1 && headLabel !== uniqueLots[0])
+                  ? ` <span style="color:#2563eb; font-weight:700; margin-left:4px;">${escapeHtmlPlan(uniqueLots[0])}</span>`
+                  : '';
+                const subRows = it.customItems.map(sub => {
+                  const subLotHtml = (uniqueLots.length > 1 && sub.lotNo)
+                    ? `<span style="color:#2563eb; font-weight:700; margin-right:4px;">[${escapeHtmlPlan(sub.lotNo)}]</span>`
+                    : '';
+                  const subDoneSvg = sub.isCoatingDone
+                    ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="#16a34a" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px; margin-right:3px;"><circle cx="12" cy="12" r="10" stroke="none"></circle><path d="m8.5 12.5 2.5 2.5 4.8-5.2"></path></svg>`
+                    : '';
+                  return `
                   <div class="cal-detail-subrow">
-                    <span>• ${escapeHtmlPlan(sub.name)}${sub.hasQty ? ` <strong>(${sub.qty.toLocaleString()}개)</strong>` : ''}</span>
+                    <span>• ${subDoneSvg}${subLotHtml}${escapeHtmlPlan(sub.name)}${sub.hasQty ? ` <strong>(${sub.qty.toLocaleString()}개)</strong>` : ''}</span>
                     <button type="button" class="btn btn-xs btn-outline" data-issue-del-custom-id="${escapeHtmlPlan(sub.id)}" style="font-size:10px; padding:1px 6px; color:#dc2626; flex-shrink:0;">삭제</button>
                   </div>
-                `).join('');
+                `;
+                }).join('');
                 return `
                   <div class="cal-detail-item ${lineCls}">
                     <div class="cal-detail-item-top">
-                      <span class="cal-detail-item-name">[${escapeHtmlPlan(it.lineName)}] ${escapeHtmlPlan(it.lotNo)}</span>
+                      <span class="cal-detail-item-name">${escapeHtmlPlan(headLabel)}${headLotHtml}</span>
                       <span class="cal-detail-item-qty" style="font-size:11px; flex-shrink:0;">${it.customItems.length}건</span>
                     </div>
                     <div class="cal-detail-sublist">${subRows}</div>
                   </div>
                 `;
               }
+              const inspBadge = it.inspectMmDd
+                ? `<span style="font-size:11px; font-weight:700; color:#475569;">[${escapeHtmlPlan(it.inspectMmDd)}]</span>`
+                : '';
+              const singleLotHtml = it.lotNo
+                ? `<span style="font-size:11.5px; color:#2563eb; font-weight:700;">${escapeHtmlPlan(it.lotNo)}</span>`
+                : '';
+              const isCoatingTargetLine = (it.lineName === '감지기반' || it.lineName === '유도등반');
+              const singleDoneSvg = it.isCoatingDone
+                ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="#16a34a" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; display:block;"><circle cx="12" cy="12" r="10" stroke="none"></circle><path d="m8.5 12.5 2.5 2.5 4.8-5.2"></path></svg>`
+                : (isCoatingTargetLine
+                  ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; display:block;"><circle cx="12" cy="12" r="9"></circle></svg>`
+                  : '');
+              const hasTopMeta = Boolean(inspBadge || singleLotHtml);
               return `
                 <div class="cal-detail-item ${lineCls}">
-                  <div class="cal-detail-item-top">
-                    <span class="cal-detail-item-name">[${escapeHtmlPlan(it.lineName)}] ${escapeHtmlPlan(it.label)}</span>
-                    <span class="cal-detail-item-qty" style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
+                  ${hasTopMeta ? `
+                    <div class="cal-detail-item-top" style="margin-bottom:4px;">
+                      <div style="display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap;">
+                        ${inspBadge}
+                        ${singleLotHtml}
+                      </div>
+                      <button type="button" class="btn btn-xs btn-outline" data-issue-del-custom-id="${escapeHtmlPlan(it.customId)}" style="font-size:10px; padding:1px 6px; color:#dc2626; flex-shrink:0;">삭제</button>
+                    </div>
+                  ` : ''}
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <span style="display:inline-flex; align-items:center; gap:6px; min-width:0; font-size:12px; font-weight:700; color:#1e293b;">
+                      ${singleDoneSvg}
+                      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtmlPlan(it.baseName || it.label)}</span>
+                    </span>
+                    <span class="cal-detail-item-qty" style="display:inline-flex; align-items:center; gap:6px; flex-shrink:0;">
                       ${it.hasQty ? `${it.qty.toLocaleString()}개` : ''}
-                      <button type="button" class="btn btn-xs btn-outline" data-issue-del-custom-id="${escapeHtmlPlan(it.customId)}" style="font-size:10px; padding:1px 6px; color:#dc2626;">삭제</button>
+                      ${!hasTopMeta ? `<button type="button" class="btn btn-xs btn-outline" data-issue-del-custom-id="${escapeHtmlPlan(it.customId)}" style="font-size:10px; padding:1px 6px; color:#dc2626;">삭제</button>` : ''}
                     </span>
                   </div>
                 </div>
@@ -33400,7 +34220,7 @@
     const listEl = document.getElementById('cal-issue-weekly-groups');
     if (listEl && Array.isArray(weeksData)) {
       const expandedIdx = state.calIssueExpandedWeekIdx;
-      const catOrder = ['감지기반', '유도등반', '수신기반(직접등록)', 'GT1일체', 'GT1일반', 'GT1벽부', 'F3P', '기타'];
+      const catOrder = ['감지기반', '유도등반', 'PBL류', '수신기반(직접등록)', 'GT1일체', 'GT1일반', 'GT1벽부', 'F3P', '기타'];
       listEl.innerHTML = weeksData.map(w => {
         const isExpanded = w.weekIdx === expandedIdx;
         const sectionsHtml = catOrder.map(cat => {
@@ -33411,12 +34231,15 @@
             return a.label.localeCompare(b.label, 'ko');
           });
           const catTotal = rows.reduce((s, x) => s + x.qty, 0);
-          const rowsHtml = rows.map(it => `
+          const rowsHtml = rows.map(it => {
+            const lotBadge = it.lotNo ? `<span style="color:#2563eb; font-weight:700; margin-right:4px;">[${escapeHtmlPlan(it.lotNo)}]</span>` : '';
+            return `
             <div class="cal-week-group-row" style="padding-left:8px;">
-              <span>${it.hasSangbu ? '<span style="background:#fef3c7; color:#b45309; font-size:9px; font-weight:800; padding:0 4px; border-radius:3px; margin-right:4px;">상부</span>' : ''}${escapeHtmlPlan(it.label)}</span>
+              <span>${it.hasSangbu ? '<span style="background:#fef3c7; color:#b45309; font-size:9px; font-weight:800; padding:0 4px; border-radius:3px; margin-right:4px;">상부</span>' : ''}${lotBadge}${escapeHtmlPlan(it.label)}</span>
               <span class="cal-week-group-qty">${it.qty.toLocaleString()}개</span>
             </div>
-          `).join('');
+          `;
+          }).join('');
           return `
             <div style="margin-top:4px; padding-top:4px; border-top:1px dashed #e2e8f0;">
               <div class="cal-week-group-row" style="font-weight:700; color:#1e293b; font-size:11.5px;">
@@ -33428,7 +34251,7 @@
           `;
         }).filter(Boolean).join('');
 
-        const groupRowsHtml = sectionsHtml || `<div class="cal-week-group-row" style="color:#94a3b8;"><span>자재요청 없음</span><span>0개</span></div>`;
+        const groupRowsHtml = sectionsHtml || `<div class="cal-week-group-row" style="color:#94a3b8;"><span>일정 없음</span><span>0개</span></div>`;
 
         return `
           <div class="cal-week-summary-card ${isExpanded ? 'is-expanded' : ''}">
@@ -34168,7 +34991,15 @@
         const linePill = e.target.closest('[data-issue-line]');
         if (!linePill) return;
         const ln = linePill.dataset.issueLine;
-        state.calIssueLineFilter = (state.calIssueLineFilter === ln) ? 'ALL' : ln;
+        if (ln === 'ALL') {
+          state.calIssueLineFilters = [];
+        } else {
+          const cur = Array.isArray(state.calIssueLineFilters) ? [...state.calIssueLineFilters] : [];
+          const idx = cur.indexOf(ln);
+          if (idx >= 0) cur.splice(idx, 1);
+          else cur.push(ln);
+          state.calIssueLineFilters = cur;
+        }
         renderAttendanceModule();
         return;
       }
@@ -34226,8 +35057,402 @@
       }
     });
 
-    document.getElementById('btn-cal-goto-rp')?.addEventListener('click', () => {
-      activateTab('tab-receiver-plan');
+    async function exportIssueCalendarToExcel() {
+      if (!window.ExcelJS) {
+        if (typeof showToast === 'function') showToast('엑셀 내보내기 엔진(ExcelJS)이 아직 로드 중입니다. 잠시 후 다시 시도해 주세요.', 'warn');
+        return;
+      }
+      const monthStr = state.attendanceMonth || getTodayDateString().slice(0, 7);
+      const [yearNum, monthNum] = monthStr.split('-').map(Number);
+      const activeArr = getIssueActiveLineFilters();
+      const lineFilterLabel = activeArr.length > 0 ? activeArr.join(', ') : 'ALL';
+      const dateMap = collectIssueCalendarData();
+
+      const planMonthWeeks = generateYearWeeks(String(yearNum)).filter(w => w.month === monthNum);
+      let startSunday, endSaturday;
+      if (planMonthWeeks.length > 0) {
+        const w1Mon = getIsoWeek1Monday(yearNum);
+        const firstWNum = Number(planMonthWeeks[0].weekNum || 1);
+        const lastWNum = Number(planMonthWeeks[planMonthWeeks.length - 1].weekNum || firstWNum);
+        startSunday = new Date(w1Mon.getFullYear(), w1Mon.getMonth(), w1Mon.getDate() + (firstWNum - 1) * 7 - 1);
+        endSaturday = new Date(w1Mon.getFullYear(), w1Mon.getMonth(), w1Mon.getDate() + (lastWNum - 1) * 7 + 5);
+      } else {
+        const firstOfMonth = new Date(yearNum, monthNum - 1, 1);
+        const lastOfMonth = new Date(yearNum, monthNum, 0);
+        startSunday = new Date(firstOfMonth);
+        startSunday.setDate(firstOfMonth.getDate() - firstOfMonth.getDay());
+        endSaturday = new Date(lastOfMonth);
+        endSaturday.setDate(lastOfMonth.getDate() + (6 - lastOfMonth.getDay()));
+      }
+
+      const wb = new window.ExcelJS.Workbook();
+      const ws = wb.addWorksheet(`${yearNum}년 ${monthNum}월`, {
+        pageSetup: {
+          paperSize: 9,
+          orientation: 'landscape',
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 1,
+          margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.15, footer: 0.15 }
+        }
+      });
+
+      ws.columns = [
+        { width: 7.5 },
+        { width: 24 },
+        { width: 24 },
+        { width: 24 },
+        { width: 24 },
+        { width: 24 },
+        { width: 24 },
+        { width: 24 }
+      ];
+
+      const thinBorder = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+      };
+
+      const filterSuffix = lineFilterLabel !== 'ALL' ? ` (${lineFilterLabel})` : '';
+      const titleRow = ws.addRow([`${yearNum}년 ${monthNum}월 불출·코팅일정 캘린더${filterSuffix}`]);
+      titleRow.height = 30;
+      ws.mergeCells('A1:H1');
+      const titleCell = ws.getCell('A1');
+      titleCell.font = { name: '맑은 고딕', size: 14, bold: true, color: { argb: 'FF0F172A' } };
+      titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      titleCell.border = thinBorder;
+
+      const hdrLabels = ['주차', '일', '월', '화', '수', '목', '금', '토'];
+      const hdrRow = ws.addRow(hdrLabels);
+      hdrRow.height = 24;
+      hdrRow.eachCell((cell, colNum) => {
+        const isSun = colNum === 2;
+        const isSat = colNum === 8;
+        cell.font = {
+          name: '맑은 고딕',
+          size: 10.5,
+          bold: true,
+          color: { argb: isSun ? 'FFDC2626' : (isSat ? 'FF2563EB' : 'FF1E293B') }
+        };
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: isSun ? 'FFFEF2F2' : (isSat ? 'FFEFF6FF' : 'FFF8FAFC') }
+        };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.border = thinBorder;
+      });
+
+      const getLineTextColor = (ln) => {
+        if (ln === '감지기반') return 'FFB91C1C';
+        if (ln === '유도등반') return 'FF047857';
+        if (ln === 'PBL류') return 'FF6D28D9';
+        if (ln === '수신기반') return 'FF1D4ED8';
+        if (ln === 'PBA입고') return 'FF0E7490';
+        if (ln === 'PBA코팅') return 'FFB45309';
+        return 'FF1E293B';
+      };
+
+      const cursor = new Date(startSunday);
+      while (cursor <= endSaturday) {
+        const sundayStr = formatDateYMD(cursor);
+        const weekLabel = getPlanWeekLabelForSunday(sundayStr);
+
+        const dayHeaders = [weekLabel];
+        const dayRichTexts = [null];
+        const dayBgColors = ['FFF8FAFC'];
+        const dayHeaderColors = ['FF334155'];
+        let maxVisualLines = 2;
+
+        for (let d = 0; d < 7; d++) {
+          const ds = formatDateYMD(cursor);
+          const status = getAttendanceDayStatus(ds);
+          const isOther = cursor.getMonth() !== (monthNum - 1);
+          const dayNum = cursor.getDate();
+          const tag = status.holidayName ? ` (${status.holidayName})` : (status.closedReason ? ` (휴무: ${status.closedReason})` : '');
+          dayHeaders.push(`${dayNum}${tag}`);
+
+          let bgArgb = 'FFFFFFFF';
+          if (status.closedReason) bgArgb = 'FFF5F3FF';
+          else if (status.dow === 0 || status.holidayName) bgArgb = 'FFFEF2F2';
+          else if (status.dow === 6) bgArgb = 'FFEFF6FF';
+          else if (isOther) bgArgb = 'FFF8FAFC';
+          dayBgColors.push(bgArgb);
+
+          let hdrArgb = 'FF1E293B';
+          if (isOther) hdrArgb = 'FF94A3B8';
+          else if (status.dow === 0 || status.holidayName) hdrArgb = 'FFDC2626';
+          else if (status.dow === 6) hdrArgb = 'FF2563EB';
+          dayHeaderColors.push(hdrArgb);
+
+          const items = dateMap.get(ds) || [];
+          const runs = [];
+          let visualLines = 0;
+
+          items.forEach((it, idx) => {
+            if (idx > 0) runs.push({ text: '\n', font: { name: '맑은 고딕', size: 9.5 } });
+            let lineText = '';
+            let colorArgb = 'FF1E293B';
+            let isBold = false;
+            if (it.isCoating) {
+              const mark = it.isDone ? '☑ ' : '☐ ';
+              const qStr = it.hasQty ? `  ${it.qty.toLocaleString()}` : '';
+              lineText = `${mark}${it.label}${qStr}`;
+              colorArgb = it.isDone ? 'FF15803D' : getLineTextColor(it.coatingSide === 'pba' ? 'PBA입고' : 'PBA코팅');
+              isBold = !!it.isDone;
+            } else if (it.isCustom) {
+              if (it.isCustomGroup && Array.isArray(it.customItems)) {
+                lineText = it.customItems.map(sub => `${sub.name}${sub.hasQty ? ` ${sub.qty.toLocaleString()}` : ''}`).join(', ');
+              } else {
+                const isCoatTarget = (it.lineName === '감지기반' || it.lineName === '유도등반');
+                const mark = it.isCoatingDone ? '☑ ' : (isCoatTarget ? '☐ ' : '• ');
+                const qStr = it.hasQty ? `  ${it.qty.toLocaleString()}` : '';
+                const lotStr = it.lotNo ? ` (${it.lotNo})` : '';
+                lineText = `${mark}${it.chipLabel || it.label}${qStr}${lotStr}`;
+                isBold = !!it.isCoatingDone;
+              }
+              colorArgb = it.isCoatingDone ? 'FF15803D' : getLineTextColor(it.lineName);
+            } else {
+              const prefix = it.hasSangbu ? '[상부] ' : '';
+              lineText = `• ${prefix}${it.label}  ${it.qty.toLocaleString()}개`;
+              colorArgb = getLineTextColor('수신기반');
+            }
+            runs.push({
+              text: lineText,
+              font: { name: '맑은 고딕', size: 9.5, bold: isBold, color: { argb: colorArgb } }
+            });
+            visualLines += Math.max(1, Math.ceil(lineText.length / 21));
+          });
+
+          if (visualLines > maxVisualLines) maxVisualLines = visualLines;
+          dayRichTexts.push(runs.length > 0 ? { richText: runs } : '');
+          cursor.setDate(cursor.getDate() + 1);
+        }
+
+        const dateRow = ws.addRow(dayHeaders);
+        dateRow.height = 19;
+        const bodyRow = ws.addRow(dayRichTexts);
+        const STD_BODY_HEIGHT = 76;
+        const neededHeight = maxVisualLines * 14 + 10;
+        bodyRow.height = neededHeight > 82 ? neededHeight : STD_BODY_HEIGHT;
+
+        ws.mergeCells(dateRow.number, 1, bodyRow.number, 1);
+        const wkCell = ws.getCell(dateRow.number, 1);
+        wkCell.value = weekLabel;
+        wkCell.font = { name: '맑은 고딕', size: 10, bold: true, color: { argb: 'FF334155' } };
+        wkCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        wkCell.alignment = { vertical: 'middle', horizontal: 'center' };
+        wkCell.border = thinBorder;
+        ws.getCell(bodyRow.number, 1).border = thinBorder;
+
+        for (let c = 2; c <= 8; c++) {
+          const dCell = dateRow.getCell(c);
+          dCell.font = { name: '맑은 고딕', size: 9.5, bold: true, color: { argb: dayHeaderColors[c - 1] } };
+          dCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: dayBgColors[c - 1] } };
+          dCell.alignment = { vertical: 'middle', horizontal: 'left' };
+          dCell.border = {
+            top: thinBorder.top,
+            left: thinBorder.left,
+            right: thinBorder.right,
+            bottom: { style: 'dotted', color: { argb: 'FFE2E8F0' } }
+          };
+
+          const bCell = bodyRow.getCell(c);
+          bCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: dayBgColors[c - 1] } };
+          bCell.alignment = { vertical: 'top', horizontal: 'left', wrapText: true };
+          bCell.border = {
+            top: { style: 'dotted', color: { argb: 'FFE2E8F0' } },
+            left: thinBorder.left,
+            right: thinBorder.right,
+            bottom: thinBorder.bottom
+          };
+        }
+      }
+
+      const buf = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const fTag = activeArr.length > 0 ? `_${activeArr.join('_')}` : '';
+      a.download = `불출코팅일정_캘린더_${monthStr}${fTag}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 200);
+      if (typeof showToast === 'function') showToast(`${monthStr} 불출·코팅일정 캘린더 엑셀이 다운로드되었습니다.`);
+    }
+
+    const GSHEET_URL_KEY = 'pms_gsheet_webapp_url_v1';
+    const getGsheetWebAppUrl = async () => {
+      let url = '';
+      try { url = String(localStorage.getItem(GSHEET_URL_KEY) || '').trim(); } catch (e) {}
+      if (!url && isFirestoreActive && db) {
+        try {
+          const cfgDoc = await db.collection('pms_metadata').doc('gsheet_import_cfg').get();
+          if (cfgDoc.exists && cfgDoc.data()?.url) {
+            url = String(cfgDoc.data().url).trim();
+            try { localStorage.setItem(GSHEET_URL_KEY, url); } catch (e) {}
+          }
+        } catch (e) { /* ignore */ }
+      }
+      return url;
+    };
+    const saveGsheetWebAppUrl = async (url) => {
+      const clean = String(url || '').trim();
+      try { localStorage.setItem(GSHEET_URL_KEY, clean); } catch (e) {}
+      if (isFirestoreActive && db && !(typeof isGuestReadOnly === 'function' && isGuestReadOnly(false))) {
+        try {
+          await db.collection('pms_metadata').doc('gsheet_import_cfg').set({
+            url: clean,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        } catch (e) { /* ignore */ }
+      }
+      return clean;
+    };
+    const promptGsheetWebAppUrl = async (currentUrl = '') => {
+      const input = window.prompt('Google Apps Script 웹 앱 URL을 입력해 주세요.\n(시트에서 1회 배포한 /exec 주소를 입력하면 모든 PC에서 공유됩니다)', currentUrl || '');
+      if (input === null) return '';
+      const trimmed = input.trim();
+      if (trimmed && !/^https:\/\/script\.google\.com\//i.test(trimmed)) {
+        showToast('올바른 Google Apps Script URL(https://script.google.com/...)을 입력해 주세요.', 'warn');
+        return '';
+      }
+      await saveGsheetWebAppUrl(trimmed);
+      if (trimmed) showToast('구글 시트 연동 URL이 저장되었습니다.');
+      return trimmed;
+    };
+    const importFromGoogleSheetByLine = async (lineName) => {
+      if (isGuestReadOnly(true)) return;
+      let url = await getGsheetWebAppUrl();
+      if (!url) {
+        url = await promptGsheetWebAppUrl('');
+        if (!url) return;
+      }
+      const btn = document.getElementById('btn-cal-issue-import');
+      if (btn) btn.disabled = true;
+      setAppBusyCursor(true);
+      showToast(`${lineName} 구글 시트 데이터를 가져오는 중...`);
+      try {
+        const sep = url.includes('?') ? '&' : '?';
+        const res = await fetch(`${url}${sep}line=${encodeURIComponent(lineName)}&since=2026-12-01`, { method: 'GET' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        if (!payload || !payload.ok || !Array.isArray(payload.items)) {
+          throw new Error(payload?.error || '응답 형식이 올바르지 않습니다.');
+        }
+
+        if (!Array.isArray(state.calIssueCustomItems)) state.calIssueCustomItems = [];
+        const pblPattern = /중계기|발신기|경종|동조기|시각동기|시각비동기|표시등|혼앤스트로브|외작|표시면/;
+        const normKey = (l, d, n, q) => `${String(l || '').trim()}|${String(d || '').trim()}|${String(n || '').replace(/\s+/g, '').trim().toLowerCase()}|${Number(q) || 0}`;
+        const existingMap = new Map();
+        state.calIssueCustomItems.forEach(it => {
+          if (!it) return;
+          existingMap.set(normKey(it.lineName || it.line, it.dateStr || it.date, it.name, it.qty), it);
+        });
+
+        let addedCount = 0;
+        const doneKeySet = new Map();
+        const nowTs = Date.now();
+        payload.items.forEach((src, idx) => {
+          if (!src || !src.dateStr || src.dateStr < '2026-12-01' || !src.name) return;
+          const resolvedLine = pblPattern.test(String(src.name)) ? 'PBL류' : (src.lineName || lineName);
+          const qtyVal = parseSafeInt(src.qty);
+          if (qtyVal <= 0) return;
+          const k = normKey(resolvedLine, src.dateStr, src.name, qtyVal);
+          if (src.done) doneKeySet.set(k, src.dateStr);
+          if (existingMap.has(k)) return;
+          const newObj = {
+            id: `cissue_gs_${nowTs}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+            batchId: `cbatch_gs_${String(src.dateStr).replace(/-/g, '')}`,
+            lineName: resolvedLine,
+            inspectDate: String(src.inspectDate || '').trim(),
+            lotNo: String(src.lotNo || '').trim(),
+            name: String(src.name).trim(),
+            qty: qtyVal,
+            dateStr: src.dateStr,
+            sourceDate: src.dateStr,
+            createdAt: nowTs + idx
+          };
+          existingMap.set(k, newObj);
+          state.calIssueCustomItems.push(newObj);
+          addedCount += 1;
+        });
+
+        if (addedCount > 0) {
+          saveCalIssueCustomToDb();
+        }
+        let doneUpdated = 0;
+        if (window.CoatingPlanModule) {
+          if (typeof window.CoatingPlanModule.syncFromIssueItems === 'function') {
+            window.CoatingPlanModule.syncFromIssueItems(state.calIssueCustomItems || []);
+          }
+          const coatItems = window.CoatingPlanModule.getItems ? window.CoatingPlanModule.getItems() : [];
+          const reqIdToDoneDate = new Map();
+          state.calIssueCustomItems.forEach(it => {
+            if (!it || !it.id) return;
+            const k = normKey(it.lineName || it.line, it.dateStr || it.date, it.name, it.qty);
+            if (doneKeySet.has(k)) reqIdToDoneDate.set(String(it.id), doneKeySet.get(k));
+          });
+          coatItems.forEach(cItem => {
+            if (!cItem || cItem.done) return;
+            const matchDs = (cItem.requestId && reqIdToDoneDate.has(String(cItem.requestId))) ? reqIdToDoneDate.get(String(cItem.requestId)) : null;
+            if (matchDs !== null) {
+              cItem.pbaDone = true;
+              cItem.botDone = true;
+              if (cItem.sideMode === '양면') cItem.topDone = true;
+              cItem.done = true;
+              cItem.doneDate = cItem.doneDate || matchDs || cItem.date || '';
+              doneUpdated += 1;
+            }
+          });
+          if ((addedCount > 0 || doneUpdated > 0) && typeof window.CoatingPlanModule.saveToDb === 'function') {
+            window.CoatingPlanModule.saveToDb(true);
+          }
+        }
+        renderAttendanceModule();
+        showToast(`${lineName} 가져오기 완료: 신규 ${addedCount}건${doneUpdated > 0 ? `, 완료 반영 ${doneUpdated}건` : ''}`);
+      } catch (err) {
+        console.warn('구글 시트 가져오기 오류:', err);
+        showToast(`가져오기 실패: ${err.message || err}`, 'error');
+      } finally {
+        setAppBusyCursor(false);
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    const importMenu = document.getElementById('cal-issue-import-menu');
+    document.getElementById('btn-cal-issue-import')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!importMenu) return;
+      importMenu.style.display = importMenu.style.display === 'none' ? 'flex' : 'none';
+    });
+    importMenu?.addEventListener('click', async (e) => {
+      const itemBtn = e.target.closest('.cal-issue-import-item');
+      if (!itemBtn) return;
+      importMenu.style.display = 'none';
+      const targetLine = itemBtn.dataset.importLine;
+      if (targetLine === '__config__') {
+        const cur = await getGsheetWebAppUrl();
+        await promptGsheetWebAppUrl(cur);
+      } else if (targetLine === '감지기반' || targetLine === '유도등반') {
+        await importFromGoogleSheetByLine(targetLine);
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (importMenu && importMenu.style.display !== 'none' && !e.target.closest('#cal-issue-import-wrap')) {
+        importMenu.style.display = 'none';
+      }
+    });
+
+    document.getElementById('btn-cal-issue-export-xlsx')?.addEventListener('click', () => {
+      exportIssueCalendarToExcel();
     });
 
     document.getElementById('cal-issue-search')?.addEventListener('input', (e) => {
@@ -34249,6 +35474,9 @@
         if (cid && Array.isArray(state.calIssueCustomItems)) {
           state.calIssueCustomItems = state.calIssueCustomItems.filter(x => x && x.id !== cid);
           saveCalIssueCustomToDb();
+          if (window.CoatingPlanModule && typeof window.CoatingPlanModule.syncFromIssueItems === 'function') {
+            window.CoatingPlanModule.syncFromIssueItems(state.calIssueCustomItems || []);
+          }
           renderAttendanceModule();
           showToast('자재요청 항목이 삭제되었습니다.');
         }
@@ -34729,7 +35957,14 @@
           const issueChip = e.target.closest('.cal-issue-chip');
           if (!issueChip) return;
           try {
-            if (issueChip.dataset.issueCustomIds) {
+            if (issueChip.dataset.coatingId) {
+              if (issueChip.dataset.coatingDone === '1') {
+                e.preventDefault();
+                if (typeof showToast === 'function') showToast('완료된 코팅 건은 이동할 수 없습니다.', 'warn');
+                return;
+              }
+              draggingCalIssue = { coatingId: issueChip.dataset.coatingId, coatingSide: issueChip.dataset.coatingSide || '', fromDate: issueChip.dataset.date };
+            } else if (issueChip.dataset.issueCustomIds) {
               const customIds = JSON.parse(issueChip.dataset.issueCustomIds || '[]');
               draggingCalIssue = { customIds, fromDate: issueChip.dataset.date };
             } else if (issueChip.dataset.issueCustomId) {
@@ -34822,7 +36057,11 @@
           draggingCalIssue = null;
           if (!cell || !cell.dataset.date) return;
           if (payload.fromDate && payload.fromDate === cell.dataset.date) return;
-          if (payload.customIds) {
+          if (payload.coatingId) {
+            if (window.CoatingPlanModule && window.CoatingPlanModule.moveItemDate(payload.coatingId, cell.dataset.date, payload.coatingSide || '')) {
+              renderAttendanceModule();
+            }
+          } else if (payload.customIds) {
             moveCalIssueCustomToDate(payload.customIds, cell.dataset.date, payload.fromDate);
           } else if (payload.customId) {
             moveCalIssueCustomToDate(payload.customId, cell.dataset.date, payload.fromDate);
@@ -34985,6 +36224,7 @@
       const issueCtxMenu = document.getElementById('cal-issue-context-menu');
       const issueAddModal = document.getElementById('cal-issue-add-modal');
       const issueAddInfo = document.getElementById('cal-issue-add-info');
+      const issueAddInspectDate = document.getElementById('cal-issue-add-inspect-date');
       const issueAddLot = document.getElementById('cal-issue-add-lot');
       const issueAddRowsWrap = document.getElementById('cal-issue-add-rows');
       const issueAddRowBtn = document.getElementById('btn-cal-issue-add-row');
@@ -34994,24 +36234,97 @@
       let issueCtxCustomId = null;
       let issueCtxGroupIds = [];
       let issueCtxGroupLot = '';
+      let issueCtxGroupInspect = '';
       let issueCtxGroupLine = '';
       let issueAddTarget = null; // { dateStr, lineName, editIds?: string[] }
 
-      const appendCalIssueInputRow = (focusText = false, presetName = '', presetQty = '') => {
+      const issueCatalogEditBtn = document.getElementById('btn-cal-issue-catalog-edit');
+      const issueCatalogEditor = document.getElementById('cal-issue-catalog-editor');
+      const issueCatalogEditorTitle = document.getElementById('cal-issue-catalog-editor-title');
+      const issueCatalogRowsWrap = document.getElementById('cal-issue-catalog-rows');
+      const issueCatalogAddBtn = document.getElementById('btn-cal-issue-catalog-add');
+      const issueCatalogSaveBtn = document.getElementById('btn-cal-issue-catalog-save');
+      const issueCatalogCloseBtn = document.getElementById('btn-cal-issue-catalog-close');
+
+      const buildCatalogSelectOptionsHtml = (catalog, selectedVal = '') => {
+        const opts = [
+          `<option value="" ${!selectedVal ? 'selected' : ''} hidden>품목 선택</option>`,
+          `<option value="__CUSTOM__">직접입력</option>`,
+          ...catalog.map(it => `<option value="${escapeHtmlPlan(it)}" ${selectedVal === it ? 'selected' : ''}>${escapeHtmlPlan(it)}</option>`)
+        ];
+        return opts.join('');
+      };
+
+      const appendCalIssueInputRow = (focusText = false, presetName = '', presetQty = '', isLockedDone = false, existingItemId = '') => {
         if (!issueAddRowsWrap) return null;
+        const activeLine = issueAddTarget?.lineName || '';
+        const catalog = getCalIssueCatalogForLine(activeLine);
+        const hasCatalog = catalog.length > 0;
+        const presetStr = String(presetName || '').trim();
+        const isCustomPreset = hasCatalog && presetStr !== '' && !catalog.includes(presetStr);
+
         const row = document.createElement('div');
         row.className = 'cal-issue-modal-row';
+        if (isLockedDone) row.dataset.lockedDone = '1';
+        if (existingItemId) row.dataset.itemId = existingItemId;
+        const donePillHtml = isLockedDone
+          ? `<span style="display:inline-flex; align-items:center; padding:2px 7px; border-radius:6px; background:#16a34a; color:#ffffff; font-size:11px; font-weight:700; white-space:nowrap; flex-shrink:0;">완료된 일정</span>`
+          : '';
         row.innerHTML = `
-          <input type="text" class="form-input cal-issue-row-text" autocomplete="off">
-          <input type="text" inputmode="numeric" pattern="[0-9]*" class="form-input cal-issue-row-qty" style="text-align:right;" autocomplete="off">
-          <button type="button" class="btn btn-sm btn-outline cal-issue-row-del" title="행 삭제">×</button>
+          <div style="display:flex; align-items:center; gap:4px; min-width:0; width:100%;">
+            ${hasCatalog ? `<select class="form-select form-select-sm cal-issue-row-select" ${isLockedDone ? 'disabled' : ''} style="width:100%; ${isCustomPreset ? 'display:none;' : ''}">${buildCatalogSelectOptionsHtml(catalog, isCustomPreset ? '__CUSTOM__' : presetStr)}</select>` : ''}
+            <input type="text" class="form-input cal-issue-row-text" autocomplete="off" placeholder="내용 입력" ${isLockedDone ? 'disabled' : ''} style="width:100%; flex:1; min-width:0; height:32px; box-sizing:border-box; ${(hasCatalog && !isCustomPreset) ? 'display:none;' : ''}">
+            ${hasCatalog ? `<button type="button" class="btn btn-xs btn-outline cal-issue-row-back-sel" ${isLockedDone ? 'disabled' : ''} title="목록에서 선택" style="height:32px; padding:0 6px; flex-shrink:0; ${isCustomPreset ? '' : 'display:none;'}">목록</button>` : ''}
+            ${donePillHtml}
+          </div>
+          <input type="text" inputmode="numeric" pattern="[0-9]*" class="form-input cal-issue-row-qty" ${isLockedDone ? 'disabled' : ''} style="text-align:right; width:100%; box-sizing:border-box;" autocomplete="off">
+          <button type="button" class="btn btn-sm btn-outline cal-issue-row-del" ${isLockedDone ? 'disabled style="opacity:0.4; cursor:not-allowed;" title="완료된 일정은 삭제할 수 없습니다"' : 'title="행 삭제"'}>×</button>
         `;
+        const selEl = row.querySelector('.cal-issue-row-select');
         const textInp = row.querySelector('.cal-issue-row-text');
+        const backBtn = row.querySelector('.cal-issue-row-back-sel');
         const qtyInp = row.querySelector('.cal-issue-row-qty');
         const delBtn = row.querySelector('.cal-issue-row-del');
-        if (presetName) textInp.value = String(presetName);
+        if (presetStr) textInp.value = presetStr;
         if (presetQty !== undefined && presetQty !== null && Number(presetQty) > 0) {
           qtyInp.value = String(Number(presetQty));
+        }
+
+        if (selEl) {
+          if (typeof enhanceSelectToCustomDropdown === 'function') {
+            enhanceSelectToCustomDropdown(selEl);
+          }
+          const getCustomWrap = () => (selEl.nextElementSibling && selEl.nextElementSibling.classList.contains('ui-custom-select-wrap')) ? selEl.nextElementSibling : null;
+          if (isCustomPreset && getCustomWrap()) {
+            getCustomWrap().style.display = 'none';
+          }
+          selEl.addEventListener('change', () => {
+            const cw = getCustomWrap();
+            if (selEl.value === '__CUSTOM__') {
+              if (cw) cw.style.display = 'none';
+              else selEl.style.display = 'none';
+              textInp.style.display = '';
+              if (backBtn) backBtn.style.display = '';
+              if (catalog.includes(textInp.value)) textInp.value = '';
+              textInp.focus();
+            } else {
+              textInp.value = selEl.value;
+              qtyInp.focus();
+            }
+          });
+        }
+        if (backBtn && selEl) {
+          backBtn.addEventListener('click', () => {
+            textInp.style.display = 'none';
+            backBtn.style.display = 'none';
+            const cw = (selEl.nextElementSibling && selEl.nextElementSibling.classList.contains('ui-custom-select-wrap')) ? selEl.nextElementSibling : null;
+            if (cw) cw.style.display = '';
+            else selEl.style.display = '';
+            const curCat = getCalIssueCatalogForLine(issueAddTarget?.lineName || '');
+            selEl.innerHTML = buildCatalogSelectOptionsHtml(curCat, curCat.includes(textInp.value) ? textInp.value : '');
+            if (typeof syncCustomSelect === 'function') syncCustomSelect(selEl);
+            (cw?.querySelector('.ui-custom-select-btn') || selEl).focus();
+          });
         }
 
         qtyInp.addEventListener('input', (e) => {
@@ -35043,7 +36356,18 @@
           if (issueAddRowsWrap.children.length <= 1) {
             textInp.value = '';
             qtyInp.value = '';
-            textInp.focus();
+            if (selEl) {
+              selEl.value = '';
+              const cw = (selEl.nextElementSibling && selEl.nextElementSibling.classList.contains('ui-custom-select-wrap')) ? selEl.nextElementSibling : null;
+              if (cw) cw.style.display = '';
+              else selEl.style.display = '';
+              if (typeof syncCustomSelect === 'function') syncCustomSelect(selEl);
+              textInp.style.display = 'none';
+              if (backBtn) backBtn.style.display = 'none';
+              (cw?.querySelector('.ui-custom-select-btn') || selEl).focus();
+            } else {
+              textInp.focus();
+            }
             return;
           }
           row.remove();
@@ -35051,9 +36375,51 @@
 
         issueAddRowsWrap.appendChild(row);
         if (focusText) {
-          setTimeout(() => textInp.focus(), 20);
+          setTimeout(() => {
+            if (selEl && selEl.style.display !== 'none') selEl.focus();
+            else textInp.focus();
+          }, 20);
         }
         return row;
+      };
+
+      const renderCatalogEditorRows = () => {
+        if (!issueCatalogRowsWrap) return;
+        const ln = issueAddTarget?.lineName || '';
+        const list = getCalIssueCatalogForLine(ln);
+        if (issueCatalogEditorTitle) issueCatalogEditorTitle.textContent = `[${ln}] 품목 목록 편집`;
+        issueCatalogRowsWrap.innerHTML = '';
+        const appendCatRow = (val = '') => {
+          const r = document.createElement('div');
+          r.style.cssText = 'display:flex; align-items:center; gap:5px;';
+          r.innerHTML = `
+            <input type="text" class="form-input form-input-sm cal-issue-cat-inp" value="${escapeHtmlPlan(val)}" placeholder="품목명" style="flex:1; height:28px;">
+            <button type="button" class="btn btn-xs btn-outline text-danger cal-issue-cat-del" style="height:28px; padding:0 8px;">×</button>
+          `;
+          r.querySelector('.cal-issue-cat-del')?.addEventListener('click', () => r.remove());
+          issueCatalogRowsWrap.appendChild(r);
+          return r;
+        };
+        list.forEach(item => appendCatRow(item));
+      };
+
+      const syncOpenRowSelectsWithCatalog = (lineName) => {
+        if (!issueAddRowsWrap) return;
+        const catalog = getCalIssueCatalogForLine(lineName);
+        issueAddRowsWrap.querySelectorAll('.cal-issue-modal-row').forEach(row => {
+          const selEl = row.querySelector('.cal-issue-row-select');
+          const textInp = row.querySelector('.cal-issue-row-text');
+          const backBtn = row.querySelector('.cal-issue-row-back-sel');
+          if (!selEl || !textInp) return;
+          const curVal = String(textInp.value || '').trim();
+          const inCat = curVal && catalog.includes(curVal);
+          selEl.innerHTML = buildCatalogSelectOptionsHtml(catalog, inCat ? curVal : '');
+          if (curVal && !inCat && textInp.style.display === 'none') {
+            selEl.style.display = 'none';
+            textInp.style.display = '';
+            if (backBtn) backBtn.style.display = '';
+          }
+        });
       };
 
       const closeCalIssueCtxMenu = () => {
@@ -35062,23 +36428,31 @@
         issueCtxCustomId = null;
         issueCtxGroupIds = [];
         issueCtxGroupLot = '';
+        issueCtxGroupInspect = '';
         issueCtxGroupLine = '';
       };
       const closeCalIssueAddModal = () => {
         if (!issueAddModal) return;
+        if (typeof closeUnifiedDatePicker === 'function') closeUnifiedDatePicker();
+        if (issueCatalogEditor) issueCatalogEditor.style.display = 'none';
         issueAddModal.classList.remove('is-open');
         issueAddModal.setAttribute('aria-hidden', 'true');
         issueAddTarget = null;
       };
-      const openCalIssueAddModal = (dateStr, lineName, presetLotNo = '') => {
+      const openCalIssueAddModal = (dateStr, lineName, presetLotNo = '', presetInspectDate = '') => {
         if (!issueAddModal) return;
         issueAddTarget = { dateStr, lineName, editIds: null };
-        if (issueAddModalTitle) issueAddModalTitle.textContent = '자재요청 등록';
+        if (issueCatalogEditor) issueCatalogEditor.style.display = 'none';
+        if (issueCatalogEditBtn) {
+          issueCatalogEditBtn.style.display = getCalIssueCatalogForLine(lineName).length > 0 ? '' : 'none';
+        }
+        if (issueAddModalTitle) issueAddModalTitle.textContent = '불출·코팅일정 등록';
         if (issueAddConfirmBtn) issueAddConfirmBtn.textContent = '등록';
         const lineCls = getCalSchedLineClass(lineName);
         if (issueAddInfo) {
           issueAddInfo.innerHTML = `<span class="att-legend-pill cal-line-chip ${lineCls}">${escapeHtmlPlan(lineName)}</span><span>대상 일자: <strong>${escapeHtmlPlan(dateStr)}</strong></span>`;
         }
+        if (issueAddInspectDate) issueAddInspectDate.value = presetInspectDate || '';
         if (issueAddLot) issueAddLot.value = presetLotNo || '';
         if (issueAddRowsWrap) {
           issueAddRowsWrap.innerHTML = '';
@@ -35087,10 +36461,10 @@
         issueAddModal.classList.add('is-open');
         issueAddModal.setAttribute('aria-hidden', 'false');
         setTimeout(() => {
-          if (presetLotNo && issueAddRowsWrap) {
-            issueAddRowsWrap.querySelector('.cal-issue-row-text')?.focus();
+          if (presetLotNo || presetInspectDate) {
+            issueAddRowsWrap?.querySelector('.cal-issue-row-text')?.focus();
           } else {
-            (issueAddLot || issueAddRowsWrap?.querySelector('.cal-issue-row-text'))?.focus();
+            (issueAddRowsWrap?.querySelector('.cal-issue-row-text') || issueAddLot)?.focus();
           }
         }, 30);
       };
@@ -35102,18 +36476,28 @@
         const first = matched[0];
         const lineName = String(first.lineName || '감지기반');
         const lotNo = String(first.lotNo || '').trim();
-        issueAddTarget = { dateStr: first.dateStr || dateStr, lineName, editIds: matched.map(x => x.id) };
-        if (issueAddModalTitle) issueAddModalTitle.textContent = '자재요청 수정';
+        const inspectDate = String(first.inspectDate || '').trim();
+        issueAddTarget = { dateStr: first.dateStr || dateStr, lineName, editIds: matched.map(x => x.id), batchId: first.batchId || '' };
+        if (issueCatalogEditor) issueCatalogEditor.style.display = 'none';
+        if (issueCatalogEditBtn) {
+          issueCatalogEditBtn.style.display = getCalIssueCatalogForLine(lineName).length > 0 ? '' : 'none';
+        }
+        if (issueAddModalTitle) issueAddModalTitle.textContent = '불출·코팅일정 수정';
         if (issueAddConfirmBtn) issueAddConfirmBtn.textContent = '저장';
         const lineCls = getCalSchedLineClass(lineName);
         if (issueAddInfo) {
           issueAddInfo.innerHTML = `<span class="att-legend-pill cal-line-chip ${lineCls}">${escapeHtmlPlan(lineName)}</span><span>대상 일자: <strong>${escapeHtmlPlan(issueAddTarget.dateStr)}</strong></span>`;
         }
+        if (issueAddInspectDate) issueAddInspectDate.value = inspectDate;
         if (issueAddLot) issueAddLot.value = lotNo;
         if (issueAddRowsWrap) {
           issueAddRowsWrap.innerHTML = '';
+          const isCoatingLine = (lineName === '감지기반' || lineName === '유도등반');
           matched.forEach(item => {
-            appendCalIssueInputRow(false, item.name || '', item.qty || 0);
+            const isLockedDone = isCoatingLine && window.CoatingPlanModule && typeof window.CoatingPlanModule.isRequestDone === 'function'
+              ? !!window.CoatingPlanModule.isRequestDone(item.id)
+              : false;
+            appendCalIssueInputRow(false, item.name || '', item.qty || 0, isLockedDone, item.id || '');
           });
         }
         issueAddModal.classList.add('is-open');
@@ -35124,34 +36508,53 @@
       };
       const submitCalIssueAddModal = () => {
         if (!issueAddTarget) return;
+        const inspectVal = String(issueAddInspectDate?.value || '').trim();
         const lotVal = String(issueAddLot?.value || '').trim();
         const rowEls = Array.from(issueAddRowsWrap?.querySelectorAll('.cal-issue-modal-row') || []);
-        const entries = rowEls.map(r => {
+        const lockedIds = new Set(
+          rowEls.filter(r => r.dataset.lockedDone === '1' && r.dataset.itemId).map(r => r.dataset.itemId)
+        );
+        const editableRows = rowEls.filter(r => r.dataset.lockedDone !== '1');
+        const entries = editableRows.map(r => {
           const name = String(r.querySelector('.cal-issue-row-text')?.value || '').trim();
           const qty = parseSafeInt(r.querySelector('.cal-issue-row-qty')?.value);
-          return { name, qty: qty > 0 ? qty : 0 };
+          return { name, qty: qty > 0 ? qty : 0, itemId: r.dataset.itemId || '' };
         }).filter(x => x.name || x.qty > 0);
 
-        if (entries.length === 0) {
+        if (entries.length === 0 && lockedIds.size === 0) {
           if (lotVal && !issueAddTarget.editIds) {
-            entries.push({ name: '', qty: 0 });
+            entries.push({ name: '', qty: 0, itemId: '' });
           } else {
             showToast('요청번호 또는 내용을 입력해 주세요.');
             (issueAddRowsWrap?.querySelector('.cal-issue-row-text') || issueAddLot)?.focus();
             return;
           }
         }
+        if (entries.length === 0 && lockedIds.size > 0) {
+          closeCalIssueAddModal();
+          showToast('완료된 일정은 수정할 수 없습니다.', 'warn');
+          return;
+        }
         if (!Array.isArray(state.calIssueCustomItems)) state.calIssueCustomItems = [];
         const isEdit = Array.isArray(issueAddTarget.editIds) && issueAddTarget.editIds.length > 0;
+        const prevEditableIds = isEdit
+          ? issueAddTarget.editIds.filter(id => !lockedIds.has(id))
+          : [];
         if (isEdit) {
-          const editSet = new Set(issueAddTarget.editIds);
+          const editSet = new Set(prevEditableIds);
           state.calIssueCustomItems = state.calIssueCustomItems.filter(x => x && !editSet.has(x.id));
         }
         const baseTs = Date.now();
+        const batchId = (isEdit && issueAddTarget.batchId)
+          ? issueAddTarget.batchId
+          : `cbatch_${baseTs}_${Math.random().toString(36).slice(2, 6)}`;
         entries.forEach((ent, idx) => {
+          const reuseId = ent.itemId || ((isEdit && prevEditableIds[idx]) ? prevEditableIds[idx] : `cissue_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`);
           state.calIssueCustomItems.push({
-            id: `cissue_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            id: reuseId,
+            batchId,
             lineName: issueAddTarget.lineName,
+            inspectDate: inspectVal,
             lotNo: lotVal,
             name: ent.name,
             qty: ent.qty,
@@ -35164,6 +36567,9 @@
         const savedDate = issueAddTarget.dateStr;
         closeCalIssueAddModal();
         saveCalIssueCustomToDb();
+        if (window.CoatingPlanModule && typeof window.CoatingPlanModule.syncFromIssueItems === 'function') {
+          window.CoatingPlanModule.syncFromIssueItems(state.calIssueCustomItems || []);
+        }
         renderAttendanceModule();
         showToast(isEdit
           ? `[${savedLine}] ${savedDate} 자재요청이 수정되었습니다.`
@@ -35188,10 +36594,12 @@
             : ((clickedChip && clickedChip.dataset.issueCustomId) ? clickedChip.dataset.issueCustomId : null);
           issueCtxGroupIds = [];
           issueCtxGroupLot = '';
+          issueCtxGroupInspect = '';
           issueCtxGroupLine = '';
           if (clickedChip && clickedChip.dataset.issueCustomIds) {
             try { issueCtxGroupIds = JSON.parse(clickedChip.dataset.issueCustomIds || '[]'); } catch (err) { issueCtxGroupIds = []; }
             issueCtxGroupLot = clickedChip.dataset.issueLot || '';
+            issueCtxGroupInspect = clickedChip.dataset.issueInspect || '';
             issueCtxGroupLine = clickedChip.dataset.issueLine || '';
           }
 
@@ -35204,7 +36612,7 @@
           const delGrpBtn = document.getElementById('btn-cal-issue-ctx-delete-group');
           if (delDiv) delDiv.style.display = hasTarget ? '' : 'none';
           if (editBtn) editBtn.style.display = hasTarget ? '' : 'none';
-          if (addToLotBtn) addToLotBtn.style.display = (issueCtxGroupLot && issueCtxGroupLine) ? '' : 'none';
+          if (addToLotBtn) addToLotBtn.style.display = ((issueCtxGroupLot || issueCtxGroupInspect) && issueCtxGroupLine) ? '' : 'none';
           if (delBtn) delBtn.style.display = issueCtxCustomId ? '' : 'none';
           if (delLbl) delLbl.textContent = issueCtxGroupIds.length > 1 ? '이 칩만 삭제' : '삭제';
           if (delGrpBtn) delGrpBtn.style.display = issueCtxGroupIds.length > 1 ? '' : 'none';
@@ -35226,9 +36634,19 @@
           const editBtn = e.target.closest('[data-issue-edit-chip]');
           if (editBtn) {
             const targetDate = issueCtxDate;
-            const editIds = issueCtxGroupIds.length > 0
-              ? [...issueCtxGroupIds]
-              : (issueCtxCustomId ? [issueCtxCustomId] : []);
+            let editIds = issueCtxGroupIds.length > 0 ? [...issueCtxGroupIds] : [];
+            if (editIds.length === 0 && issueCtxCustomId) {
+              const allItems = state.calIssueCustomItems || [];
+              const targetItem = allItems.find(x => x && x.id === issueCtxCustomId);
+              if (targetItem) {
+                const batchMatches = targetItem.batchId
+                  ? allItems.filter(x => x && x.batchId === targetItem.batchId)
+                  : allItems.filter(x => x && x.lineName === targetItem.lineName && x.dateStr === targetItem.dateStr && Math.abs((x.createdAt || 0) - (targetItem.createdAt || 0)) <= 50);
+                editIds = batchMatches.length > 0 ? batchMatches.map(x => x.id) : [issueCtxCustomId];
+              } else {
+                editIds = [issueCtxCustomId];
+              }
+            }
             closeCalIssueCtxMenu();
             if (editIds.length > 0) {
               openCalIssueEditModal(targetDate, editIds);
@@ -35236,12 +36654,13 @@
             return;
           }
           const addToLotBtn = e.target.closest('[data-issue-add-to-lot]');
-          if (addToLotBtn && issueCtxDate && issueCtxGroupLot && issueCtxGroupLine) {
+          if (addToLotBtn && issueCtxDate && (issueCtxGroupLot || issueCtxGroupInspect) && issueCtxGroupLine) {
             const targetDate = issueCtxDate;
             const lineName = issueCtxGroupLine;
             const lotNo = issueCtxGroupLot;
+            const inspectDate = issueCtxGroupInspect;
             closeCalIssueCtxMenu();
-            openCalIssueAddModal(targetDate, lineName, lotNo);
+            openCalIssueAddModal(targetDate, lineName, lotNo, inspectDate);
             return;
           }
           const delGrpBtn = e.target.closest('[data-issue-del-group]');
@@ -35251,8 +36670,11 @@
             if (Array.isArray(state.calIssueCustomItems)) {
               state.calIssueCustomItems = state.calIssueCustomItems.filter(x => x && !delSet.has(x.id));
               saveCalIssueCustomToDb();
+              if (window.CoatingPlanModule && typeof window.CoatingPlanModule.syncFromIssueItems === 'function') {
+                window.CoatingPlanModule.syncFromIssueItems(state.calIssueCustomItems || []);
+              }
               renderAttendanceModule();
-              showToast('요청번호 일정이 전체 삭제되었습니다.');
+              showToast('자재요청 그룹이 전체 삭제되었습니다.');
             }
             return;
           }
@@ -35263,6 +36685,9 @@
             if (Array.isArray(state.calIssueCustomItems)) {
               state.calIssueCustomItems = state.calIssueCustomItems.filter(x => x && x.id !== cid);
               saveCalIssueCustomToDb();
+              if (window.CoatingPlanModule && typeof window.CoatingPlanModule.syncFromIssueItems === 'function') {
+                window.CoatingPlanModule.syncFromIssueItems(state.calIssueCustomItems || []);
+              }
               renderAttendanceModule();
               showToast('자재요청 칩이 삭제되었습니다.');
             }
@@ -35285,6 +36710,65 @@
       document.getElementById('btn-cancel-cal-issue-add')?.addEventListener('click', closeCalIssueAddModal);
       document.getElementById('btn-confirm-cal-issue-add')?.addEventListener('click', submitCalIssueAddModal);
       issueAddRowBtn?.addEventListener('click', () => appendCalIssueInputRow(true));
+      issueCatalogEditBtn?.addEventListener('click', () => {
+        if (!issueCatalogEditor || !issueAddTarget) return;
+        const isOpen = issueCatalogEditor.style.display !== 'none';
+        if (isOpen) {
+          issueCatalogEditor.style.display = 'none';
+        } else {
+          renderCatalogEditorRows();
+          issueCatalogEditor.style.display = 'block';
+        }
+      });
+      issueCatalogAddBtn?.addEventListener('click', () => {
+        if (!issueCatalogRowsWrap) return;
+        const r = document.createElement('div');
+        r.style.cssText = 'display:flex; align-items:center; gap:5px;';
+        r.innerHTML = `
+          <input type="text" class="form-input form-input-sm cal-issue-cat-inp" value="" placeholder="새 품목명" style="flex:1; height:28px;">
+          <button type="button" class="btn btn-xs btn-outline text-danger cal-issue-cat-del" style="height:28px; padding:0 8px;">×</button>
+        `;
+        r.querySelector('.cal-issue-cat-del')?.addEventListener('click', () => r.remove());
+        issueCatalogRowsWrap.appendChild(r);
+        r.querySelector('.cal-issue-cat-inp')?.focus();
+      });
+      issueCatalogSaveBtn?.addEventListener('click', () => {
+        if (!issueCatalogRowsWrap || !issueAddTarget) return;
+        const ln = issueAddTarget.lineName;
+        const nextList = [];
+        const seen = new Set();
+        issueCatalogRowsWrap.querySelectorAll('.cal-issue-cat-inp').forEach(inp => {
+          const v = String(inp.value || '').trim();
+          if (v && !seen.has(v)) {
+            seen.add(v);
+            nextList.push(v);
+          }
+        });
+        if (!state.calIssueCatalog || typeof state.calIssueCatalog !== 'object') {
+          state.calIssueCatalog = {
+            '감지기반': [...DEFAULT_CAL_ISSUE_CATALOG['감지기반']],
+            '유도등반': [...DEFAULT_CAL_ISSUE_CATALOG['유도등반']],
+            'PBL류': [...DEFAULT_CAL_ISSUE_CATALOG['PBL류']]
+          };
+        }
+        state.calIssueCatalog[ln] = nextList;
+        saveCalIssueCatalogToDb(ln);
+        syncOpenRowSelectsWithCatalog(ln);
+        if (issueCatalogEditor) issueCatalogEditor.style.display = 'none';
+        showToast(`[${ln}] 품목 목록(${nextList.length}건)이 저장되었습니다.`);
+      });
+      issueCatalogCloseBtn?.addEventListener('click', () => {
+        if (issueCatalogEditor) issueCatalogEditor.style.display = 'none';
+      });
+      issueAddInspectDate?.addEventListener('click', () => {
+        if (typeof openUnifiedDatePicker === 'function') {
+          openUnifiedDatePicker({
+            anchorEl: issueAddInspectDate,
+            value: issueAddInspectDate.value || issueAddTarget?.dateStr || '',
+            onSelect: (ds) => { issueAddInspectDate.value = ds; }
+          });
+        }
+      });
       issueAddLot?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -36400,7 +37884,7 @@
     } else {
       dbSaved = true;
     }
-    markAsDirty(false);
+    if (dbSaved) markAsDirty(false);
     if (!silent) {
       showToast(dbSaved ? '수신기계획이 DB에 저장되었습니다.' : '로컬에 저장되었습니다. (DB 연결 확인 필요)');
     }
@@ -37463,31 +38947,70 @@
     }
 
     let datePickerPopup = null;
-    function closeRpDatePicker() {
+    let _unifiedDpCleanup = null;
+    function closeUnifiedDatePicker() {
+      if (_unifiedDpCleanup) {
+        _unifiedDpCleanup();
+        _unifiedDpCleanup = null;
+      }
       if (datePickerPopup) {
         datePickerPopup.remove();
         datePickerPopup = null;
       }
     }
+    const closeRpDatePicker = closeUnifiedDatePicker;
 
-    function openRpDatePicker(tdEl, r, c) {
-      closeRpDatePicker();
-      const row = rpGridState.rows[r];
-      const col = rpGridState.columns[c];
-      if (!tdEl || !row || !col || !col.isDate) return;
+    function parseUnifiedDateForPicker(rawVal, defaultYear) {
+      const s = String(rawVal || '').trim();
+      if (!s) return null;
+      let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/);
+      if (m) {
+        return {
+          y: Number(m[1]),
+          m: Number(m[2]),
+          d: Number(m[3]),
+          iso: `${m[1]}-${String(Number(m[2])).padStart(2, '0')}-${String(Number(m[3])).padStart(2, '0')}`
+        };
+      }
+      m = s.match(/^(\d{2})[-./](\d{1,2})[-./](\d{1,2})$/);
+      if (m) {
+        const y = 2000 + Number(m[1]);
+        return {
+          y,
+          m: Number(m[2]),
+          d: Number(m[3]),
+          iso: `${y}-${String(Number(m[2])).padStart(2, '0')}-${String(Number(m[3])).padStart(2, '0')}`
+        };
+      }
+      m = s.match(/^(\d{1,2})[-./](\d{1,2})$/);
+      if (m) {
+        const y = Number(defaultYear) || new Date().getFullYear();
+        return {
+          y,
+          m: Number(m[1]),
+          d: Number(m[2]),
+          iso: `${y}-${String(Number(m[1])).padStart(2, '0')}-${String(Number(m[2])).padStart(2, '0')}`
+        };
+      }
+      return null;
+    }
+
+    function openUnifiedDatePicker({ anchorEl, value = '', defaultYear = null, onSelect }) {
+      closeUnifiedDatePicker();
+      if (!anchorEl) return;
 
       const todayStr = getTodayDateString();
       const [todayY, todayM] = todayStr.split('-').map(Number);
-      const curVal = String(row[col.field] || '').trim();
-      const curMatch = curVal.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const parsed = parseUnifiedDateForPicker(value, defaultYear);
+      const selectedIso = parsed ? parsed.iso : '';
 
       let viewYear = todayY;
-      let viewMonth = todayM - 1; // 0-based
-      if (curMatch) {
-        viewYear = Number(curMatch[1]);
-        viewMonth = Number(curMatch[2]) - 1;
-      } else if (/^\d{4}$/.test(String(state.rpFilterYear || ''))) {
-        const fy = Number(state.rpFilterYear);
+      let viewMonth = todayM - 1;
+      if (parsed) {
+        viewYear = parsed.y;
+        viewMonth = Math.max(0, Math.min(11, parsed.m - 1));
+      } else if (/^\d{4}$/.test(String(defaultYear || ''))) {
+        const fy = Number(defaultYear);
         viewYear = fy;
         viewMonth = fy === todayY ? (todayM - 1) : 0;
       }
@@ -37496,22 +39019,9 @@
       popup.className = 'rp-date-picker-popup';
       datePickerPopup = popup;
 
-      const applyPickedDate = (dateStr) => {
-        if (rpGridState.editing && rpGridState.editing.r === r && rpGridState.editing.c === c) {
-          rpGridState.editing.inputEl.value = dateStr;
-          commitRpCellEdit(true);
-          focusRpGrid();
-        } else {
-          pushRpUndoSnapshot();
-          if (applyRpCellValue(row, col, dateStr)) {
-            saveLocalReceiverPlanData();
-            markAsDirty(true);
-            renderReceiverPlanModule();
-          } else {
-            state.rpUndoStack.pop();
-          }
-          closeRpDatePicker();
-        }
+      const applyPicked = (dateStr) => {
+        closeUnifiedDatePicker();
+        if (typeof onSelect === 'function') onSelect(dateStr);
       };
 
       const renderCalendar = () => {
@@ -37561,7 +39071,7 @@
                 cell.other ? 'is-other' : '',
                 cell.dow === 0 ? 'is-sun' : cell.dow === 6 ? 'is-sat' : '',
                 cell.iso === todayStr ? 'is-today' : '',
-                cell.iso === curVal ? 'is-selected' : ''
+                cell.iso === selectedIso ? 'is-selected' : ''
               ].filter(Boolean).join(' ');
               return `<button type="button" class="${cls}" data-dp-date="${cell.iso}">${cell.day}</button>`;
             }).join('')}
@@ -37576,6 +39086,7 @@
 
       popup.addEventListener('mousedown', (e) => {
         e.preventDefault();
+        e.stopPropagation();
         const navBtn = e.target.closest('[data-dp-nav]');
         if (navBtn) {
           const delta = Number(navBtn.dataset.dpNav || 0);
@@ -37587,22 +39098,22 @@
         }
         const dayBtn = e.target.closest('[data-dp-date]');
         if (dayBtn) {
-          applyPickedDate(dayBtn.dataset.dpDate);
+          applyPicked(dayBtn.dataset.dpDate);
           return;
         }
         const actionBtn = e.target.closest('[data-dp-action]');
         if (actionBtn) {
           const act = actionBtn.dataset.dpAction;
-          if (act === 'today') applyPickedDate(todayStr);
-          else if (act === 'clear') applyPickedDate('');
-          else if (act === 'close') closeRpDatePicker();
+          if (act === 'today') applyPicked(todayStr);
+          else if (act === 'clear') applyPicked('');
+          else if (act === 'close') closeUnifiedDatePicker();
         }
       });
 
       renderCalendar();
       document.body.appendChild(popup);
 
-      const rect = tdEl.getBoundingClientRect();
+      const rect = anchorEl.getBoundingClientRect();
       const popW = popup.offsetWidth || 244;
       const popH = popup.offsetHeight || 270;
       const left = Math.min(window.innerWidth - popW - 8, Math.max(8, rect.left));
@@ -37611,6 +39122,216 @@
         : Math.max(8, rect.top - popH - 2);
       popup.style.left = `${left}px`;
       popup.style.top = `${top}px`;
+
+      const onOutsideDown = (ev) => {
+        if (!popup.contains(ev.target) && ev.target !== anchorEl) {
+          closeUnifiedDatePicker();
+        }
+      };
+      const onKeyDown = (ev) => {
+        if (ev.key === 'Escape') {
+          closeUnifiedDatePicker();
+        } else if (ev.target === anchorEl && anchorEl.type === 'date' && /^\d$/.test(ev.key)) {
+          closeUnifiedDatePicker();
+        }
+      };
+      setTimeout(() => {
+        document.addEventListener('mousedown', onOutsideDown, true);
+        document.addEventListener('keydown', onKeyDown, true);
+      }, 0);
+      _unifiedDpCleanup = () => {
+        document.removeEventListener('mousedown', onOutsideDown, true);
+        document.removeEventListener('keydown', onKeyDown, true);
+      };
+    }
+
+    function openUnifiedMonthPicker({ anchorEl, value = '', onSelect }) {
+      closeUnifiedDatePicker();
+      if (!anchorEl) return;
+
+      const todayStr = getTodayDateString();
+      const [todayY, todayM] = todayStr.split('-').map(Number);
+      const todayYm = `${todayY}-${String(todayM).padStart(2, '0')}`;
+      const mMatch = String(value || '').trim().match(/^(\d{4})-(\d{2})$/);
+      const selectedYm = mMatch ? `${mMatch[1]}-${mMatch[2]}` : '';
+      let viewYear = mMatch ? Number(mMatch[1]) : todayY;
+
+      const popup = document.createElement('div');
+      popup.className = 'rp-date-picker-popup';
+      datePickerPopup = popup;
+
+      const applyPicked = (ymStr) => {
+        closeUnifiedDatePicker();
+        if (typeof onSelect === 'function') onSelect(ymStr);
+      };
+
+      const renderMonths = () => {
+        const monthsHtml = Array.from({ length: 12 }, (_, idx) => {
+          const mNum = idx + 1;
+          const ym = `${viewYear}-${String(mNum).padStart(2, '0')}`;
+          const cls = [
+            'rp-dp-month',
+            ym === todayYm ? 'is-today' : '',
+            ym === selectedYm ? 'is-selected' : ''
+          ].filter(Boolean).join(' ');
+          return `<button type="button" class="${cls}" data-dp-ym="${ym}">${mNum}월</button>`;
+        }).join('');
+
+        popup.innerHTML = `
+          <div class="rp-dp-header">
+            <div class="rp-dp-nav-group">
+              <button type="button" class="rp-dp-nav-btn" data-dp-ynav="-1" title="이전 해">‹</button>
+            </div>
+            <span class="rp-dp-title">${viewYear}년</span>
+            <div class="rp-dp-nav-group">
+              <button type="button" class="rp-dp-nav-btn" data-dp-ynav="1" title="다음 해">›</button>
+            </div>
+          </div>
+          <div class="rp-dp-months">${monthsHtml}</div>
+          <div class="rp-dp-footer">
+            <button type="button" class="rp-dp-action-btn" data-dp-action="this-month">이번 달</button>
+            <button type="button" class="rp-dp-action-btn" data-dp-action="close">닫기</button>
+          </div>
+        `;
+      };
+
+      popup.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const navBtn = e.target.closest('[data-dp-ynav]');
+        if (navBtn) {
+          viewYear += Number(navBtn.dataset.dpYnav || 0);
+          renderMonths();
+          return;
+        }
+        const mBtn = e.target.closest('[data-dp-ym]');
+        if (mBtn) {
+          applyPicked(mBtn.dataset.dpYm);
+          return;
+        }
+        const actBtn = e.target.closest('[data-dp-action]');
+        if (actBtn) {
+          const act = actBtn.dataset.dpAction;
+          if (act === 'this-month') applyPicked(todayYm);
+          else if (act === 'close') closeUnifiedDatePicker();
+        }
+      });
+
+      renderMonths();
+      document.body.appendChild(popup);
+
+      const rect = anchorEl.getBoundingClientRect();
+      const popW = popup.offsetWidth || 244;
+      const popH = popup.offsetHeight || 240;
+      const left = Math.min(window.innerWidth - popW - 8, Math.max(8, rect.left));
+      const top = (window.innerHeight - rect.bottom >= popH + 8)
+        ? rect.bottom + 2
+        : Math.max(8, rect.top - popH - 2);
+      popup.style.left = `${left}px`;
+      popup.style.top = `${top}px`;
+
+      const onOutsideDown = (ev) => {
+        if (!popup.contains(ev.target) && ev.target !== anchorEl) closeUnifiedDatePicker();
+      };
+      const onKeyDown = (ev) => {
+        if (ev.key === 'Escape') closeUnifiedDatePicker();
+        else if (ev.target === anchorEl && anchorEl.type === 'month' && /^\d$/.test(ev.key)) closeUnifiedDatePicker();
+      };
+      setTimeout(() => {
+        document.addEventListener('mousedown', onOutsideDown, true);
+        document.addEventListener('keydown', onKeyDown, true);
+      }, 0);
+      _unifiedDpCleanup = () => {
+        document.removeEventListener('mousedown', onOutsideDown, true);
+        document.removeEventListener('keydown', onKeyDown, true);
+      };
+    }
+
+    window.openUnifiedDatePicker = openUnifiedDatePicker;
+    window.openUnifiedMonthPicker = openUnifiedMonthPicker;
+    window.closeUnifiedDatePicker = closeUnifiedDatePicker;
+
+    if (!window._unifiedDatePickerBound) {
+      window._unifiedDatePickerBound = true;
+      const dispatchDateChange = (el, dateStr) => {
+        el.value = dateStr;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      document.addEventListener('click', (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLInputElement)) return;
+        if (target.disabled || target.readOnly) return;
+        if (target.type === 'date') {
+          e.preventDefault();
+          target.focus();
+          openUnifiedDatePicker({
+            anchorEl: target,
+            value: target.value,
+            onSelect: (dateStr) => dispatchDateChange(target, dateStr)
+          });
+        } else if (target.type === 'month') {
+          e.preventDefault();
+          target.focus();
+          openUnifiedMonthPicker({
+            anchorEl: target,
+            value: target.value,
+            onSelect: (ymStr) => dispatchDateChange(target, ymStr)
+          });
+        }
+      }, true);
+
+      document.addEventListener('dblclick', (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLInputElement)) return;
+        if (target.disabled || target.readOnly) return;
+        const isCertDate = target.classList.contains('cert-input-date');
+        const isDocDate = target.classList.contains('doc-date-input');
+        if (!isCertDate && !isDocDate) return;
+
+        let defaultYear = new Date().getFullYear();
+        if (isCertDate) {
+          const row = (state.certDraftRows || []).find(r => r.id === target.dataset.id);
+          if (row && target.dataset.field !== 'writeDate') {
+            defaultYear = Number(getCertRowYear(row)) || defaultYear;
+          }
+        }
+        openUnifiedDatePicker({
+          anchorEl: target,
+          value: target.value,
+          defaultYear,
+          onSelect: (dateStr) => dispatchDateChange(target, dateStr)
+        });
+      }, true);
+    }
+
+    function openRpDatePicker(tdEl, r, c) {
+      const row = rpGridState.rows[r];
+      const col = rpGridState.columns[c];
+      if (!tdEl || !row || !col || !col.isDate) return;
+
+      openUnifiedDatePicker({
+        anchorEl: tdEl,
+        value: String(row[col.field] || '').trim(),
+        defaultYear: /^\d{4}$/.test(String(state.rpFilterYear || '')) ? Number(state.rpFilterYear) : null,
+        onSelect: (dateStr) => {
+          if (rpGridState.editing && rpGridState.editing.r === r && rpGridState.editing.c === c) {
+            rpGridState.editing.inputEl.value = dateStr;
+            commitRpCellEdit(true);
+            focusRpGrid();
+          } else {
+            pushRpUndoSnapshot();
+            if (applyRpCellValue(row, col, dateStr)) {
+              saveLocalReceiverPlanData();
+              markAsDirty(true);
+              renderReceiverPlanModule();
+            } else {
+              state.rpUndoStack.pop();
+            }
+          }
+        }
+      });
     }
 
     // 검색/필터 이벤트
@@ -39660,6 +41381,8 @@
       'tab-biz-plan': bizPlanPerm,
       'tab-plan': (planPerm === 'none' && recvPerm === 'none') ? 'none' : (planPerm === 'edit' || recvPerm === 'edit' ? 'edit' : 'view'),
       'tab-receiver-plan': recvPerm,
+      'tab-smt-plan': planPerm,
+      'tab-coating-plan': planPerm,
       'tab-certification': isAdminRole ? 'edit' : (perms.cert || 'view'),
       'tab-cert-settlement': isAdminRole ? 'edit' : (perms.cert || 'view'),
       'tab-inspection': isAdminRole ? 'edit' : (perms.inspection || 'view'),
@@ -45025,7 +46748,7 @@
     } else if (tabId === 'tab-attendance' && (subMode === 'attendance' || subMode === 'schedule' || subMode === 'issue')) {
       state.calendarMode = subMode;
       const chip = document.getElementById('chip-cal-mode');
-      if (chip) chip.textContent = subMode === 'schedule' ? '생산일정' : (subMode === 'issue' ? '자재요청' : '근태관리');
+      if (chip) chip.textContent = subMode === 'schedule' ? '생산일정' : (subMode === 'issue' ? '불출·코팅일정' : '근태관리');
     }
     await activateTab(tabId);
     if (tabId === 'tab-settings' && subMode === 'auth') {
@@ -45321,17 +47044,12 @@
       } catch (e) { /* ignore */ }
     }
     const prodLines = ['감지기반', '유도등반', '수신기반'].filter(matchLine);
+    const prodDayWorkerHours = buildWorkerDayHoursMap(prodEntries);
     const prodStatusList = prodLines.map(ln => {
       const lineEntries = prodEntries.filter(ent => ent && String(ent.line || '').trim() === ln);
       let totalQty = 0;
       let totalHours = 0;
-      const done = lineEntries.some(ent => {
-        if (parseSafeInt(ent.qty) > 0) return true;
-        if (ent.workerHours && Object.values(ent.workerHours).some(v => parseFloat(v) > 0)) return true;
-        if (ent.isLoss && parseFloat(ent.lossHours || ent.hours || 0) > 0) return true;
-        if (String(ent.note || ent.itemName || '').trim()) return true;
-        return false;
-      });
+      const done = !isLineDailyReportIncomplete(ln, prodEntries, targetProdDate, prodDayWorkerHours);
       lineEntries.forEach(ent => {
         totalQty += parseSafeInt(ent.qty);
         if (ent.workerHours) {
@@ -49167,7 +50885,7 @@
       if (savedCalMode === 'schedule' || savedCalMode === 'attendance' || savedCalMode === 'issue') {
         state.calendarMode = savedCalMode;
         const calChip = document.getElementById('chip-cal-mode');
-        if (calChip) calChip.textContent = savedCalMode === 'schedule' ? '생산일정' : (savedCalMode === 'issue' ? '자재요청' : '근태관리');
+        if (calChip) calChip.textContent = savedCalMode === 'schedule' ? '생산일정' : (savedCalMode === 'issue' ? '불출·코팅일정' : '근태관리');
       }
       const savedDailyMode = bootPrefs?.global?.lastDailyMode || localStorage.getItem('pms_last_daily_mode');
       if (savedDailyMode === 'daily' || savedDailyMode === 'workhours' || savedDailyMode === 'st') {
@@ -49192,13 +50910,13 @@
       const savedTab = bootPrefs?.global?.lastActiveTab || localStorage.getItem('pms_last_active_tab');
       if (savedTab && document.getElementById(savedTab)) {
         savedTabToRestore = savedTab;
-        if (savedTab === 'tab-receiver-plan') {
+        if (savedTab === 'tab-receiver-plan' || savedTab === 'tab-smt-plan' || savedTab === 'tab-coating-plan') {
           const pChip = document.getElementById('chip-plan-mode');
-          if (pChip) pChip.textContent = '수신기계획';
-          const planMenu = document.querySelector('.nav-dropdown-item[data-parent-tab="tab-receiver-plan"]')?.closest('.nav-dropdown-menu');
+          if (pChip) pChip.textContent = savedTab === 'tab-smt-plan' ? 'SMT계획' : (savedTab === 'tab-coating-plan' ? '코팅계획' : '수신기계획');
+          const planMenu = document.querySelector(`.nav-dropdown-item[data-parent-tab="${savedTab}"]`)?.closest('.nav-dropdown-menu');
           if (planMenu) {
             planMenu.querySelectorAll('.nav-dropdown-item').forEach(el => el.classList.remove('active'));
-            planMenu.querySelector('.nav-dropdown-item[data-parent-tab="tab-receiver-plan"]')?.classList.add('active');
+            planMenu.querySelector(`.nav-dropdown-item[data-parent-tab="${savedTab}"]`)?.classList.add('active');
           }
         } else if (savedTab === 'tab-cert-settlement' || savedTab === 'tab-lot-shipment' || savedTab === 'tab-ncr-ledger') {
           const dChip = document.getElementById('chip-doc-mode');
