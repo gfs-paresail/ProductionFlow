@@ -162,10 +162,206 @@
     return /방수|정방|차방|BOT|TOP/i.test(s);
   }
 
+  const SMT_MODEL_ALIAS_ENTRIES = [
+    // 감지기반 (코팅)
+    { keys: ['정온식방수', '일반정온식방수형', '일반정온식(방수형)'], model: '일반 정온식(방수형)', code: '905-A010S' },
+    { keys: ['차동식방수', '일반차동식방수형', '일반차동식(방수형)'], model: '일반 차동식(방수형)', code: '905-A008S' },
+    { keys: ['차동식', '일반차동식', '일반감지기차동식'], model: '일반감지기 차동식', code: '905-A007S' },
+    { keys: ['정온식', '일반정온식', '일반감지기정온식'], model: '일반감지기 정온식', code: '905-A006S' },
+    { keys: ['광전식', '일반광전식', '일반감지기광전식'], model: '일반감지기 광전식', code: '905-A005S' },
+    { keys: ['an정방', 'an정온식방수', 'an정온식방수형', 'an정온식(방수형)'], model: 'AN정온식(방수형)', code: '905-A019S' },
+    { keys: ['an정온식', 'an정온식(s/wx)'], model: 'AN정온식(S/W X)', code: '905-A017S' },
+    { keys: ['an광전식', 'an광전식(s/wx)'], model: 'AN광전식(S/W X)', code: '905-A018S' },
+    { keys: ['an정온식,x2', 'an정온식x2'], model: 'AN정온식, X2', code: '905-A004S' },
+    { keys: ['an광전식,x2', 'an광전식x2'], model: 'AN광전식, X2', code: '905-A003S' },
+    { keys: ['주소형차동식'], model: '주소형 차동식', code: '905-A015S' },
+    { keys: ['주소형정온식'], model: '주소형 정온식', code: '905-A014S' },
+    { keys: ['주소형광전식'], model: '주소형 광전식', code: '905-A016S' },
+    { keys: ['isolator(base)', 'isolator', '아이솔레이터', 'dbi'], model: 'Isolator(Base)', code: '905-A009S' },
+    // 유도등반 (수삽)
+    { keys: ['피벽소', '유도등(피벽소)'], model: '유도등(피벽소)', code: '906-A026S' },
+    { keys: ['피벽중', '유도등(피벽중)'], model: '유도등(피벽중)', code: '906-A023S' },
+    { keys: ['피천중', '피천중단', '피천중-f', '유도등(피천중)', '유도등(피천중)-f'], model: '유도등(피천중)-F', code: '906-A040S' },
+    { keys: ['피천소', '피천소단', '유도등(피천소)'], model: '유도등(피천소)', code: '906-A031S' },
+    { keys: ['복벽소', '유도등(복벽소)'], model: '유도등(복벽소)', code: '906-A027S' },
+    { keys: ['계벽소', '유도등(계벽소)'], model: '유도등(계벽소)', code: '906-A024S' },
+    { keys: ['거벽중', '유도등(거벽중)'], model: '유도등(거벽중)', code: '906-A025S' },
+    { keys: ['중형음성가로', '음성(벽부중형)-main', '음성(벽부중형)'], model: '음성(벽부중형)-Main', code: '906-A038S' },
+    { keys: ['와이드유도등(main)', '와이드유도등main'], model: '와이드유도등(Main)', code: '906-A022S' },
+    { keys: ['와이드음성', '와이드유도등(음성점멸)'], model: '와이드유도등(음성점멸)', code: '906-A030S' }
+  ];
+
+  const normSmtMatchKey = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, '');
+
+  function resolveSmtModelMatch(rawName) {
+    const norm = normSmtMatchKey(rawName);
+    if (!norm) return null;
+
+    const smtModels = (window.SmtPlanModule && typeof window.SmtPlanModule.getModels === 'function')
+      ? window.SmtPlanModule.getModels()
+      : [];
+
+    // 1) SMT 마스터 모델명 직접 일치
+    const direct = smtModels.find(m => m && normSmtMatchKey(m.model) === norm);
+    if (direct) return { model: direct.model, code: direct.code || '' };
+
+    // 2) 약칭/별칭 테이블 매칭
+    for (const entry of SMT_MODEL_ALIAS_ENTRIES) {
+      if (entry.keys.includes(norm)) {
+        const targetNorm = normSmtMatchKey(entry.model);
+        const live = smtModels.find(m => m && normSmtMatchKey(m.model) === targetNorm);
+        return {
+          model: live ? live.model : entry.model,
+          code: (live && live.code) ? live.code : entry.code
+        };
+      }
+    }
+    return null;
+  }
+
   function parseNum(v) {
     if (v === '' || v === null || v === undefined) return 0;
     const n = Number(String(v).replace(/,/g, '').trim());
     return Number.isFinite(n) ? n : 0;
+  }
+
+  function buildPbaLotBalanceMap() {
+    const map = new Map();
+    const smtLots = (window.SmtSubViewModule && typeof window.SmtSubViewModule.getLotItems === 'function')
+      ? window.SmtSubViewModule.getLotItems()
+      : [];
+    const invItems = (window.SmtSubViewModule && typeof window.SmtSubViewModule.getInvItems === 'function')
+      ? window.SmtSubViewModule.getInvItems()
+      : [];
+    const extractYm = (window.SmtSubViewModule && typeof window.SmtSubViewModule.extractLotYm === 'function')
+      ? window.SmtSubViewModule.extractLotYm
+      : (() => '');
+
+    const lotsByAssy = new Map();
+    smtLots.forEach(l => {
+      if (!l) return;
+      const code = String(l.assyCode || '').trim();
+      const qty = parseNum(l.qty);
+      if (!code || qty <= 0) return;
+      if (!lotsByAssy.has(code)) lotsByAssy.set(code, []);
+      lotsByAssy.get(code).push({
+        id: String(l.id || ''),
+        lotNo: String(l.lotNo || '-').trim(),
+        prodDate: String(l.prodDate || '').trim(),
+        ym: extractYm(l),
+        qty
+      });
+    });
+
+    const invNovEndByAssy = new Map();
+    invItems.forEach(it => {
+      const code = String(it && it.assyCode || '').trim();
+      if (!code) return;
+      let stock = parseNum(it.baseStock);
+      for (let m = 1; m <= 11; m++) {
+        const ym = `2026-${String(m).padStart(2, '0')}`;
+        const lotSum = (lotsByAssy.get(code) || []).filter(l => l.ym === ym).reduce((a, b) => a + b.qty, 0);
+        const prod = lotSum > 0 ? lotSum : parseNum((it.smtProd || {})[ym]);
+        const ship = parseNum((it.ship || {})[ym]);
+        stock += prod - ship;
+      }
+      invNovEndByAssy.set(code, stock);
+    });
+
+    const coatDoneAllByAssy = new Map();
+    const coatDoneDecPlusByAssy = new Map();
+    const coatDoneItemsByAssy = new Map();
+    ((coatingData && coatingData.items) || []).forEach(c => {
+      if (!c || !c.done) return;
+      const matched = resolveSmtModelMatch(c.name);
+      const code = String(c.assyCode || (matched && matched.code) || '').trim();
+      if (!code) return;
+      const q = parseNum(c.qty);
+      if (q <= 0) return;
+      coatDoneAllByAssy.set(code, (coatDoneAllByAssy.get(code) || 0) + q);
+      const dt = String(c.topDate || c.botDate || c.insDate || c.date || '');
+      if (!dt || dt >= '2026-12-01') {
+        coatDoneDecPlusByAssy.set(code, (coatDoneDecPlusByAssy.get(code) || 0) + q);
+      }
+      if (!coatDoneItemsByAssy.has(code)) coatDoneItemsByAssy.set(code, []);
+      coatDoneItemsByAssy.get(code).push({
+        id: c.id,
+        qty: q,
+        dt: String(c.topDate || c.botDate || c.insDate || c.date || ''),
+        name: String(c.name || '')
+      });
+    });
+
+    const cutoffs = (coatingData && coatingData.pbaLotCutoffs) || {};
+    lotsByAssy.forEach((lots, code) => {
+      const totalCoatDone = coatDoneAllByAssy.get(code) || 0;
+      const cutoff = cutoffs[code] || null;
+      const cutoffIdx = cutoff ? lots.findIndex(l => l.id === cutoff.lotId) : -1;
+      const computedLots = lots.map(l => ({ ...l, remain: 0 }));
+
+      if (cutoff && cutoffIdx >= 0) {
+        let toConsume = Math.max(0, totalCoatDone - parseNum(cutoff.baselineDoneQty));
+        for (let i = cutoffIdx; i < computedLots.length; i++) {
+          const l = computedLots[i];
+          if (toConsume >= l.qty) {
+            l.remain = 0;
+            toConsume -= l.qty;
+          } else {
+            l.remain = l.qty - toConsume;
+            toConsume = 0;
+          }
+        }
+      } else {
+        const decPlusSmt = lots.filter(l => !l.ym || l.ym >= '2026-12').reduce((a, b) => a + b.qty, 0);
+        const decPlusDone = coatDoneDecPlusByAssy.get(code) || 0;
+        let totalAvail = invNovEndByAssy.has(code)
+          ? Math.max(0, invNovEndByAssy.get(code) + decPlusSmt - decPlusDone)
+          : Math.max(0, lots.reduce((a, b) => a + b.qty, 0) - totalCoatDone);
+
+        for (let i = computedLots.length - 1; i >= 0 && totalAvail > 0; i--) {
+          const take = Math.min(computedLots[i].qty, totalAvail);
+          computedLots[i].remain = take;
+          totalAvail -= take;
+        }
+      }
+
+      const activeLots = computedLots.filter(l => l.remain > 0);
+      const totalRemain = activeLots.reduce((a, b) => a + b.remain, 0);
+
+      // 각 완료 행별 당시(차감 전) 잔량 역산: 최신 완료 행부터 거꾸로 합산
+      const rowRemainById = new Map();
+      const doneList = (coatDoneItemsByAssy.get(code) || []).slice().sort((a, b) =>
+        b.dt.localeCompare(a.dt) || b.name.localeCompare(a.name)
+      );
+      let runningRemain = totalRemain;
+      if (cutoff && cutoffIdx >= 0) {
+        let refundableLimit = Math.max(0, totalCoatDone - parseNum(cutoff.baselineDoneQty));
+        doneList.forEach(d => {
+          const addBack = Math.min(d.qty, refundableLimit);
+          runningRemain += addBack;
+          refundableLimit -= addBack;
+          rowRemainById.set(d.id, runningRemain);
+        });
+      } else {
+        doneList.forEach(d => {
+          runningRemain += d.qty;
+          rowRemainById.set(d.id, runningRemain);
+        });
+      }
+
+      map.set(code, {
+        code,
+        totalRemain,
+        rowRemainById,
+        activeLots,
+        recentLots: computedLots.slice(-15).reverse(),
+        currentLot: activeLots[0] || null,
+        cutoff: cutoffIdx >= 0 ? cutoff : null,
+        totalCoatDone
+      });
+    });
+
+    return map;
   }
 
   function syncCoatingBaseSnapshot(items) {
@@ -207,12 +403,15 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.items)) {
-          coatingData = { items: parsed.items };
+          coatingData = {
+            items: parsed.items,
+            pbaLotCutoffs: (parsed.pbaLotCutoffs && typeof parsed.pbaLotCutoffs === 'object') ? parsed.pbaLotCutoffs : {}
+          };
           return coatingData;
         }
       }
     } catch (e) { /* ignore */ }
-    coatingData = { items: DEFAULT_COATING_ITEMS.map(x => ({ ...x })) };
+    coatingData = { items: DEFAULT_COATING_ITEMS.map(x => ({ ...x })), pbaLotCutoffs: {} };
     return coatingData;
   }
 
@@ -239,20 +438,25 @@
       const executeSave = async () => {
         const genAtStart = _coatSaveGen;
         const cleanLocal = JSON.parse(JSON.stringify(coatingData.items || []));
+        const cleanCutoffs = JSON.parse(JSON.stringify(coatingData.pbaLotCutoffs || {}));
         const docRef = db.collection('pms_data').doc('coating_plan');
         let finalItems = cleanLocal;
+        let finalCutoffs = cleanCutoffs;
         await db.runTransaction(async (tx) => {
           const snap = await tx.get(docRef);
-          const rItems = (snap.exists && Array.isArray(snap.data()?.items)) ? snap.data().items : [];
+          const snapData = snap.exists ? (snap.data() || {}) : {};
+          const rItems = Array.isArray(snapData.items) ? snapData.items : [];
           finalItems = mergeCoatingThreeWay(_coatBaseMap, cleanLocal, rItems);
+          finalCutoffs = { ...(snapData.pbaLotCutoffs || {}), ...cleanCutoffs };
           tx.set(docRef, {
             items: finalItems,
+            pbaLotCutoffs: finalCutoffs,
             updatedAt: Date.now(),
             updatedBy: (typeof state !== 'undefined' && state.currentUser) ? (state.currentUser.name || state.currentUser.username || '') : ''
           });
         });
         if (_coatSaveGen === genAtStart) {
-          coatingData = { items: finalItems };
+          coatingData = { items: finalItems, pbaLotCutoffs: finalCutoffs };
           syncCoatingBaseSnapshot(finalItems);
           saveLocalCoatingData();
         } else {
@@ -315,14 +519,17 @@
     if (!d || !Array.isArray(d.items)) return false;
     let nextJson = '', prevJson = '';
     try {
-      nextJson = JSON.stringify(d.items);
-      prevJson = JSON.stringify((coatingData && coatingData.items) || []);
+      nextJson = JSON.stringify({ items: d.items, pbaLotCutoffs: d.pbaLotCutoffs || {} });
+      prevJson = JSON.stringify({ items: (coatingData && coatingData.items) || [], pbaLotCutoffs: (coatingData && coatingData.pbaLotCutoffs) || {} });
     } catch (e) { /* ignore */ }
     if (nextJson && nextJson === prevJson) {
       syncCoatingBaseSnapshot(d.items);
       return false;
     }
-    coatingData = { items: d.items };
+    coatingData = {
+      items: d.items,
+      pbaLotCutoffs: (d.pbaLotCutoffs && typeof d.pbaLotCutoffs === 'object') ? d.pbaLotCutoffs : {}
+    };
     syncCoatingBaseSnapshot(d.items);
     saveLocalCoatingData();
     return true;
@@ -366,6 +573,12 @@
 
   function normalizeCoatingItem(it) {
     if (!it || typeof it !== 'object') return it;
+    const smtMatch = resolveSmtModelMatch(it.name);
+    if (smtMatch && smtMatch.code) {
+      it.assyCode = smtMatch.code;
+    } else if (it.assyCode === undefined) {
+      it.assyCode = '';
+    }
     if (it.line === '유도등반') {
       it.sideMode = '단면';
       if (it.insDate === undefined) {
@@ -448,7 +661,7 @@
     const isDouble = !isExit && isDoubleSideCoatingItem(name);
     const sideMode = isDouble ? '양면' : '단면';
     const ts = Date.now().toString(36);
-    coatingData.items.push({
+    coatingData.items.push(normalizeCoatingItem({
       id: `coat_${ts}`,
       date: coatDate,
       reqDate,
@@ -470,7 +683,7 @@
       doneDate: '',
       note: reqObj.note || '',
       requestId: String(reqObj.id)
-    });
+    }));
     scheduleSaveCoatingToDb();
     renderCoatingPlanModule();
     if (typeof showToast === 'function') showToast(`${isExit ? '수삽' : '코팅'}계획에 등록되었습니다.`);
@@ -1307,7 +1520,7 @@
               <button type="button" class="coat-week-nav-btn" id="btn-coat-insp-prev" ${coatingInspOffset <= 0 ? 'disabled style="opacity:0.4; cursor:default;"' : ''} title="이전 검정일">‹</button>
               <span class="coat-week-range-label" style="min-width:105px;">${escHtml(inspRangeText)}</span>
               <button type="button" class="coat-week-nav-btn" id="btn-coat-insp-next" ${coatingInspOffset >= maxOffset ? 'disabled style="opacity:0.4; cursor:default;"' : ''} title="다음 검정일">›</button>
-            ` : `<span class="coat-insp-section-desc">${isExitMode ? '검정일·품목별 수삽 완료 여부' : '검정일·품목별 코팅 완료 여부'}</span>`}
+            ` : ''}
           </div>
         </div>
         <div class="coat-insp-cards-list">
@@ -1480,7 +1693,7 @@
           if (!isWeekPba) return false;
         }
         if (coatingHideDone && it.done) return false;
-        if (q && !`${it.line || ''} ${it.name || ''} ${it.sideMode || ''} ${it.note || ''} ${it.inspectDate || ''} ${it.lotNo || ''}`.toLowerCase().includes(q)) return false;
+        if (q && !`${it.line || ''} ${it.name || ''} ${it.assyCode || ''} ${it.sideMode || ''} ${it.note || ''} ${it.inspectDate || ''} ${it.lotNo || ''}`.toLowerCase().includes(q)) return false;
         return true;
       })
       .sort((a, b) => {
@@ -1496,18 +1709,32 @@
     const pageStart = (coatingPage - 1) * coatingPageSize;
     const pagedItems = filtered.slice(pageStart, pageStart + coatingPageSize);
 
+    const pbaBalanceMap = buildPbaLotBalanceMap();
+
     const rowsHtml = pagedItems.map((it, idx) => {
       const rowNum = pageStart + idx + 1;
       const locked = !!it.done;
       const isExitLine = it.line === '유도등반';
+      const matchedMeta = resolveSmtModelMatch(it.name);
+      const displayAssyCode = String(it.assyCode || (matchedMeta && matchedMeta.code) || '').trim() || '-';
+      const pbaInfo = (displayAssyCode !== '-') ? pbaBalanceMap.get(displayAssyCode) : null;
+      const pbaCellHtml = (() => {
+        if (displayAssyCode === '-') return `<td style="text-align:center !important; color:#94a3b8;">-</td>`;
+        const displayRemain = pbaInfo
+          ? (it.done && pbaInfo.rowRemainById && pbaInfo.rowRemainById.has(it.id) ? pbaInfo.rowRemainById.get(it.id) : pbaInfo.totalRemain)
+          : 0;
+        return `<td class="coat-pba-cell" data-coat-assy="${escHtml(displayAssyCode)}" style="text-align:right !important; padding-right:10px !important; font-weight:600; cursor:pointer; color:${displayRemain > 0 ? 'inherit' : '#94a3b8'};">${displayRemain.toLocaleString()}</td>`;
+      })();
       if (isExitMode) {
         const insLocked = locked || !!it.insDone;
         return `
           <tr data-coat-id="${escHtml(it.id)}" class="${locked ? 'coat-row-done' : ''}">
             <td style="text-align:center !important;">${rowNum}</td>
             <td style="text-align:center !important;"><input type="checkbox" class="coat-done-chk" data-coat-id="${escHtml(it.id)}" ${locked ? 'checked' : ''} style="margin:0; vertical-align:middle;" title="전체 완료"></td>
-            <td style="text-align:center !important;"><span class="coat-line-text is-exit">유도등반</span></td>
+            <td style="text-align:center !important; white-space:nowrap;"><span class="coat-line-text is-exit">유도등반</span></td>
             <td class="coat-inspect-cell" style="text-align:center !important; font-weight:600; white-space:nowrap;">${escHtml(formatInspectYmd(it.inspectDate, it.reqDate || it.insDate || it.date) || '-')}</td>
+            <td style="text-align:center !important; font-family:monospace; font-weight:600; color:#2563eb; white-space:nowrap;">${escHtml(displayAssyCode)}</td>
+            ${pbaCellHtml}
             <td style="text-align:center !important; font-weight:700;">${escHtml(it.name || '')}</td>
             <td style="text-align:center !important;"><input type="number" class="form-input form-input-sm text-center coat-field-input" data-coat-id="${escHtml(it.id)}" data-field="qty" value="${parseNum(it.qty) || ''}" min="0" ${locked ? 'disabled' : ''} style="width:74px; margin:0 auto; padding:0 6px;"></td>
             <td style="text-align:center !important;">
@@ -1531,8 +1758,10 @@
         <tr data-coat-id="${escHtml(it.id)}" class="${locked ? 'coat-row-done' : ''}">
           <td style="text-align:center !important;">${rowNum}</td>
           <td style="text-align:center !important;"><input type="checkbox" class="coat-done-chk" data-coat-id="${escHtml(it.id)}" ${locked ? 'checked' : ''} style="margin:0; vertical-align:middle;" title="전체 완료"></td>
-          <td style="text-align:center !important;"><span class="coat-line-text ${isExitLine ? 'is-exit' : 'is-det'}">${escHtml(it.line || '감지기반')}</span></td>
+          <td style="text-align:center !important; white-space:nowrap;"><span class="coat-line-text ${isExitLine ? 'is-exit' : 'is-det'}">${escHtml(it.line || '감지기반')}</span></td>
           <td class="coat-inspect-cell" style="text-align:center !important; font-weight:600; white-space:nowrap;">${escHtml(formatInspectYmd(it.inspectDate, it.reqDate || it.topDate || it.botDate || it.pbaDate || it.date) || '-')}</td>
+          <td style="text-align:center !important; font-family:monospace; font-weight:600; color:#2563eb; white-space:nowrap;">${escHtml(displayAssyCode)}</td>
+          ${pbaCellHtml}
           <td style="text-align:center !important; font-weight:700;">${escHtml(it.name || '')}</td>
           <td style="text-align:center !important;">
             <select class="form-select form-select-sm coat-field-input coat-sidemode-select ${isDouble ? 'is-double' : ''}" data-coat-id="${escHtml(it.id)}" data-field="sideMode" ${locked ? 'disabled' : ''} style="width:66px; margin:0 auto; font-weight:700;">
@@ -1569,33 +1798,37 @@
     const theadHtml = isExitMode
       ? `
           <tr class="header-row-primary">
-            <th style="width:42px; text-align:center !important;">No</th>
-            <th style="width:46px; text-align:center !important;">완료</th>
-            <th style="width:78px; text-align:center !important;">구분</th>
-            <th style="width:96px; text-align:center !important;">검정일</th>
-            <th style="width:16%; min-width:150px; text-align:center !important;">품목명</th>
-            <th style="width:84px; text-align:center !important;">수량</th>
-            <th style="width:132px; text-align:center !important;">PBA수삽일</th>
-            <th style="width:94px; text-align:center !important;">불출일</th>
-            <th style="width:28%; min-width:200px; text-align:center !important;">비고</th>
-            <th style="width:46px; text-align:center !important;">삭제</th>
+            <th style="width:40px; text-align:center !important; white-space:nowrap;">No</th>
+            <th style="width:42px; text-align:center !important; white-space:nowrap;">완료</th>
+            <th style="width:72px; text-align:center !important; white-space:nowrap;">구분</th>
+            <th style="width:92px; text-align:center !important; white-space:nowrap;">검정일</th>
+            <th style="width:92px; text-align:center !important; white-space:nowrap;">ASSY CODE</th>
+            <th style="width:82px; text-align:center !important; white-space:nowrap;">PBA 잔량</th>
+            <th style="min-width:120px; text-align:center !important; white-space:nowrap;">품목명</th>
+            <th style="width:78px; text-align:center !important; white-space:nowrap;">수량</th>
+            <th style="width:126px; text-align:center !important; white-space:nowrap;">PBA수삽일</th>
+            <th style="width:90px; text-align:center !important; white-space:nowrap;">불출일</th>
+            <th style="min-width:90px; text-align:center !important; white-space:nowrap;">비고</th>
+            <th style="width:42px; text-align:center !important; white-space:nowrap;">삭제</th>
           </tr>
         `
       : `
           <tr class="header-row-primary">
-            <th style="width:42px; text-align:center !important;">No</th>
-            <th style="width:46px; text-align:center !important;">완료</th>
-            <th style="width:78px; text-align:center !important;">구분</th>
-            <th style="width:96px; text-align:center !important;">검정일</th>
-            <th style="width:14%; min-width:150px; text-align:center !important;">품목명</th>
-            <th style="width:76px; text-align:center !important;">구분(면)</th>
-            <th style="width:84px; text-align:center !important;">수량</th>
-            <th style="width:128px; text-align:center !important;">PBA입고일</th>
-            <th style="width:128px; text-align:center !important;">BOT 일자</th>
-            <th style="width:128px; text-align:center !important;">TOP 일자</th>
-            <th style="width:94px; text-align:center !important;">불출일</th>
-            <th style="width:22%; min-width:180px; text-align:center !important;">비고</th>
-            <th style="width:46px; text-align:center !important;">삭제</th>
+            <th style="width:40px; text-align:center !important; white-space:nowrap;">No</th>
+            <th style="width:42px; text-align:center !important; white-space:nowrap;">완료</th>
+            <th style="width:72px; text-align:center !important; white-space:nowrap;">구분</th>
+            <th style="width:92px; text-align:center !important; white-space:nowrap;">검정일</th>
+            <th style="width:92px; text-align:center !important; white-space:nowrap;">ASSY CODE</th>
+            <th style="width:82px; text-align:center !important; white-space:nowrap;">PBA 잔량</th>
+            <th style="min-width:115px; text-align:center !important; white-space:nowrap;">품목명</th>
+            <th style="width:72px; text-align:center !important; white-space:nowrap;">구분(면)</th>
+            <th style="width:78px; text-align:center !important; white-space:nowrap;">수량</th>
+            <th style="width:124px; text-align:center !important; white-space:nowrap;">PBA입고일</th>
+            <th style="width:124px; text-align:center !important; white-space:nowrap;">BOT 일자</th>
+            <th style="width:124px; text-align:center !important; white-space:nowrap;">TOP 일자</th>
+            <th style="width:90px; text-align:center !important; white-space:nowrap;">불출일</th>
+            <th style="min-width:90px; text-align:center !important; white-space:nowrap;">비고</th>
+            <th style="width:42px; text-align:center !important; white-space:nowrap;">삭제</th>
           </tr>
         `;
 
@@ -1634,7 +1867,7 @@
       <table class="grid-table coating-grid-table" style="width:100%; font-size:12px;">
         <thead>${theadHtml}</thead>
         <tbody>
-          ${rowsHtml || `<tr><td colspan="${isExitMode ? 10 : 13}" class="text-center" style="padding:28px; color:#64748b;">해당 월에 등록된 ${isExitMode ? '수삽' : '코팅'} 일정이 없습니다.</td></tr>`}
+          ${rowsHtml || `<tr><td colspan="${isExitMode ? 12 : 15}" class="text-center" style="padding:28px; color:#64748b;">해당 월에 등록된 ${isExitMode ? '수삽' : '코팅'} 일정이 없습니다.</td></tr>`}
         </tbody>
       </table>
       ${paginationHtml}
@@ -1909,7 +2142,7 @@
       const isExit = line === '유도등반';
       const isDouble = !isExit && isDoubleSideCoatingItem(name);
       const sideMode = isDouble ? '양면' : '단면';
-      coatingData.items.push({
+      coatingData.items.push(normalizeCoatingItem({
         id: `coat_${ts}`,
         date,
         pbaDate: '',
@@ -1930,7 +2163,7 @@
         doneDate: '',
         note,
         requestId: ''
-      });
+      }));
       scheduleSaveCoatingToDb();
       closeCoatingAddModal();
       renderCoatingPlanModule();
@@ -2043,6 +2276,157 @@
         }
       });
 
+      let activePbaPopCleanup = null;
+      let pbaHoverCloseTimer = null;
+      let activePbaAnchorCell = null;
+      const cancelPbaHoverClose = () => {
+        if (pbaHoverCloseTimer) {
+          clearTimeout(pbaHoverCloseTimer);
+          pbaHoverCloseTimer = null;
+        }
+      };
+      const closePbaLotPopover = () => {
+        cancelPbaHoverClose();
+        if (activePbaPopCleanup) {
+          activePbaPopCleanup();
+          activePbaPopCleanup = null;
+        }
+        activePbaAnchorCell = null;
+        document.querySelectorAll('.coat-pba-popover').forEach(el => el.remove());
+      };
+      const schedulePbaHoverClose = () => {
+        cancelPbaHoverClose();
+        pbaHoverCloseTimer = setTimeout(() => {
+          closePbaLotPopover();
+        }, 220);
+      };
+
+      const openPbaLotPopover = (cell, assyCode, isHover = false) => {
+        cancelPbaHoverClose();
+        if (isHover && activePbaAnchorCell === cell && document.querySelector('.coat-pba-popover')) return;
+        closePbaLotPopover();
+        const info = buildPbaLotBalanceMap().get(assyCode);
+        if (!info) {
+          if (!isHover && typeof showToast === 'function') showToast(`${assyCode}에 등록된 SMT LOT가 없습니다.`, 'warn');
+          return;
+        }
+        activePbaAnchorCell = cell;
+
+        const pop = document.createElement('div');
+        pop.className = 'smt-lot-assy-popover coat-pba-popover';
+        pop.style.zIndex = '9850';
+        pop.style.width = '320px';
+        pop.style.maxHeight = 'none';
+        pop.style.overflow = 'visible';
+
+        const listHtml = info.recentLots.map(l => {
+          const isCutoff = info.cutoff && info.cutoff.lotId === l.id;
+          return `
+            <div class="coat-pba-pop-row ${l.remain > 0 ? 'is-active' : 'is-done'}">
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <strong style="font-size:12px;">${escHtml(l.lotNo)}</strong>
+                  <span style="font-size:11px;color:#64748b;">${escHtml(l.prodDate || '-')}</span>
+                  ${isCutoff ? '<span class="coat-pba-cutoff-badge">현재 기준</span>' : ''}
+                </div>
+                <div style="font-size:11px;color:${l.remain > 0 ? '#0369a1' : '#94a3b8'};font-weight:600;">
+                  잔량 ${l.remain.toLocaleString()} / 생산 ${l.qty.toLocaleString()}EA
+                </div>
+              </div>
+              <button type="button" class="btn btn-xs ${isCutoff ? 'btn-primary' : 'btn-outline'}" data-pba-cutoff="${escHtml(l.id)}" data-pba-lotno="${escHtml(l.lotNo)}" style="white-space:nowrap;font-size:11px;">
+                이전 완료·이 로트부터
+              </button>
+            </div>
+          `;
+        }).join('');
+
+        pop.innerHTML = `
+          <div style="padding:6px 10px;border-bottom:1px solid var(--border-light,#e2e8f0);display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;">
+            <span>${escHtml(assyCode)} · 총 잔량 ${info.totalRemain.toLocaleString()}EA</span>
+            ${info.cutoff ? `<button type="button" class="btn btn-xs btn-outline text-danger" data-pba-reset="1" style="font-size:10.5px;">기준 초기화</button>` : ''}
+          </div>
+          <div style="max-height:240px;overflow-y:auto;padding:4px;">${listHtml || '<div class="smt-lot-assy-pop-empty">SMT LOT 이력이 없습니다.</div>'}</div>
+        `;
+        document.body.appendChild(pop);
+
+        const rect = cell.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const pw = pop.offsetWidth || 320;
+        const ph = pop.offsetHeight || 260;
+        const left = (rect.right + pw + 10 <= vw) ? rect.right + 2 : Math.max(8, rect.left - pw - 2);
+        const top = Math.min(rect.top, Math.max(8, vh - ph - 8));
+        pop.style.left = `${Math.max(8, left)}px`;
+        pop.style.top = `${Math.max(8, top)}px`;
+
+        pop.addEventListener('mouseenter', cancelPbaHoverClose);
+        pop.addEventListener('mouseleave', schedulePbaHoverClose);
+
+        pop.addEventListener('click', (ev) => {
+          const cutBtn = ev.target.closest('[data-pba-cutoff]');
+          if (cutBtn) {
+            ev.preventDefault();
+            if (!coatingData) loadLocalCoatingData();
+            if (!coatingData.pbaLotCutoffs || typeof coatingData.pbaLotCutoffs !== 'object') {
+              coatingData.pbaLotCutoffs = {};
+            }
+            const lotId = cutBtn.dataset.pbaCutoff;
+            const lotNo = cutBtn.dataset.pbaLotno || '';
+            coatingData.pbaLotCutoffs[assyCode] = {
+              lotId,
+              lotNo,
+              baselineDoneQty: info.totalCoatDone,
+              updatedAt: Date.now()
+            };
+            closePbaLotPopover();
+            scheduleSaveCoatingToDb();
+            renderCoatingPlanModule();
+            if (typeof showToast === 'function') showToast(`${assyCode}: 이전 로트 완료처리 (${lotNo}부터 카운트)`);
+            return;
+          }
+          const resetBtn = ev.target.closest('[data-pba-reset]');
+          if (resetBtn) {
+            ev.preventDefault();
+            if (coatingData && coatingData.pbaLotCutoffs) {
+              delete coatingData.pbaLotCutoffs[assyCode];
+            }
+            closePbaLotPopover();
+            scheduleSaveCoatingToDb();
+            renderCoatingPlanModule();
+            if (typeof showToast === 'function') showToast(`${assyCode}: 로트 기준이 초기화되었습니다.`);
+          }
+        });
+
+        const onDocDown = (ev) => {
+          if (cell.contains(ev.target) || pop.contains(ev.target)) return;
+          closePbaLotPopover();
+        };
+        const onKey = (ev) => {
+          if (ev.key === 'Escape') closePbaLotPopover();
+        };
+        document.addEventListener('mousedown', onDocDown);
+        document.addEventListener('keydown', onKey);
+        activePbaPopCleanup = () => {
+          document.removeEventListener('mousedown', onDocDown);
+          document.removeEventListener('keydown', onKey);
+        };
+      };
+
+      wrap.addEventListener('mouseover', (e) => {
+        const cell = e.target.closest('.coat-pba-cell');
+        if (!cell) return;
+        if (e.relatedTarget && cell.contains(e.relatedTarget)) return;
+        const assyCode = String(cell.dataset.coatAssy || '').trim();
+        if (assyCode) openPbaLotPopover(cell, assyCode, true);
+      });
+
+      wrap.addEventListener('mouseout', (e) => {
+        const cell = e.target.closest('.coat-pba-cell');
+        if (!cell) return;
+        if (e.relatedTarget && (cell.contains(e.relatedTarget) || (e.relatedTarget.closest && e.relatedTarget.closest('.coat-pba-popover')))) return;
+        schedulePbaHoverClose();
+      });
+
       wrap.addEventListener('click', (e) => {
         if (e.target.closest('.btn-coat-page-prev')) {
           if (coatingPage > 1) {
@@ -2060,6 +2444,12 @@
         if (pageNumBtn) {
           coatingPage = Number(pageNumBtn.dataset.page) || 1;
           renderCoatingPlanModule();
+          return;
+        }
+        const pbaCell = e.target.closest('.coat-pba-cell');
+        if (pbaCell) {
+          const assyCode = String(pbaCell.dataset.coatAssy || '').trim();
+          if (assyCode) openPbaLotPopover(pbaCell, assyCode);
           return;
         }
         const datePick = e.target.closest('.coat-date-pick');
@@ -2194,6 +2584,8 @@
     validIssue.forEach(it => {
       const nameStr = String(it.name || '').trim();
       if (!nameStr) return;
+      const smtMatch = resolveSmtModelMatch(nameStr);
+      const assyCodeStr = smtMatch ? smtMatch.code : '';
       const isExit = it.lineName === '유도등반';
       const isDouble = !isExit && isDoubleSideCoatingItem(nameStr);
       const sideMode = isDouble ? '양면' : '단면';
@@ -2219,6 +2611,7 @@
         if (!unified.done) {
           if (unified.line !== it.lineName) { unified.line = it.lineName; changed = true; }
           if (unified.name !== nameStr) { unified.name = nameStr; changed = true; }
+          if ((unified.assyCode || '') !== assyCodeStr) { unified.assyCode = assyCodeStr; changed = true; }
           if (parseNum(unified.qty) !== qtyVal) { unified.qty = qtyVal; changed = true; }
           if ((unified.inspectDate || '') !== inspStr) { unified.inspectDate = inspStr; changed = true; }
           if ((unified.lotNo || '') !== lotStr) { unified.lotNo = lotStr; changed = true; }
@@ -2277,6 +2670,7 @@
             sourceCoatDate: calcCoatDate,
             line: it.lineName,
             name: nameStr,
+            assyCode: assyCodeStr,
             qty: qtyVal,
             inspectDate: inspStr,
             lotNo: lotStr,

@@ -371,7 +371,7 @@
 
     // 품질검사 상태 (검정현황 연동)
     qualityRows: [],
-    qualityViewMode: 'pending', // 'pending' | 'passed'
+    qualityViewMode: localStorage.getItem('pms_last_quality_sub_mode') || 'pending', // 'pending' | 'passed'
     qualityFilterDate: localStorage.getItem(STORAGE_KEYS.QUALITY_FILTER_DATE) || '',
 
     // 생산계획 상태
@@ -1192,7 +1192,10 @@
       if (att.calSchedStatusFilter) state.calSchedStatusFilter = att.calSchedStatusFilter;
 
       const q = prefs.quality || {};
-      if (q.qualityViewMode === 'passed' || q.qualityViewMode === 'pending') state.qualityViewMode = q.qualityViewMode;
+      if (q.qualityViewMode === 'passed' || q.qualityViewMode === 'pending') {
+        state.qualityViewMode = q.qualityViewMode;
+        if (typeof window.applyTabSubMode === 'function') window.applyTabSubMode('tab-quality', state.qualityViewMode);
+      }
       if (q.qualityFilterDate !== undefined) state.qualityFilterDate = q.qualityFilterDate;
       if (q.qualityPassedPageSize !== undefined && q.qualityPassedPageSize !== null && q.qualityPassedPageSize !== '') {
         if (q.qualityPassedPageSize === 'ALL' || Number(q.qualityPassedPageSize) === 0) {
@@ -1460,6 +1463,9 @@
   function getCertSavedRowColVal(row, colKey, masterNameMap) {
     if (!row) return '';
     if (colKey === 'status') {
+      if (typeof getEffectiveCertRowStatus === 'function') {
+        return getEffectiveCertRowStatus(row);
+      }
       const st = String(row.status || '등록완료').trim();
       return (st === '검정신청' || st === '품검요청') ? '검정신청' : (st || '등록완료');
     }
@@ -1501,6 +1507,8 @@
     });
   }
 
+  window.getCertMasterItems = () => (Array.isArray(state.certMasterItems) ? state.certMasterItems : []);
+
   function getCertMasterNameMap() {
     const map = new Map();
     (state.certMasterItems || []).forEach(it => {
@@ -1526,19 +1534,30 @@
     const hideCompletedEl = document.getElementById('chk-cert-hide-completed');
     const hideCompleted = hideCompletedEl ? hideCompletedEl.checked : true;
 
+    const completedMap = (filterStatus !== 'ALL' && typeof aggregateCompletedByCertRow === 'function')
+      ? aggregateCompletedByCertRow()
+      : null;
+
     return allSaved.filter(row => {
-      const st = String(row.status || '등록완료').trim();
+      const rawSt = String(row.status || '등록완료').trim();
+      const st = (filterStatus !== 'ALL' && typeof getEffectiveCertRowStatus === 'function')
+        ? getEffectiveCertRowStatus(row, completedMap)
+        : rawSt;
       if (hideCompleted && filterStatus !== '일정완료' && (st === '일정완료' || st === '검정완료')) {
         return false;
       }
       if (filterYear !== 'ALL' && typeof getCertRowYear === 'function' && getCertRowYear(row) !== filterYear) return false;
       if (filterLine !== 'ALL' && (row.group || '').trim() !== filterLine) return false;
-      if (filterWeek !== 'ALL' && String(row.weekDate || '').trim() !== filterWeek) return false;
+      if (filterWeek !== 'ALL') {
+        const rowFri = typeof getCertWeekFridayYmd === 'function' ? getCertWeekFridayYmd(row.weekDate) : String(row.weekDate || '').trim();
+        const targetFri = typeof getCertWeekFridayYmd === 'function' ? getCertWeekFridayYmd(filterWeek) : filterWeek;
+        if (rowFri !== targetFri) return false;
+      }
       if (filterStatus !== 'ALL') {
         if (filterStatus === '일정완료') {
           if (st !== '일정완료' && st !== '검정완료') return false;
         } else if (filterStatus === '검정신청') {
-          if (st !== '검정신청' && st !== '품검요청') return false;
+          if (st !== '검정신청') return false;
         } else if (st !== filterStatus) {
           return false;
         }
@@ -2240,7 +2259,66 @@
       badge.classList.toggle('is-connected', isConnected);
       badge.style.backgroundColor = '';
       badge.style.borderColor = '';
+      bindDbUsagePopover(badge);
     }
+  }
+
+  function renderDbUsagePopoverContent() {
+    const pop = document.getElementById('db-usage-popover');
+    if (!pop || typeof getEstimatedDailyFirestoreUsage !== 'function') return;
+    const u = getEstimatedDailyFirestoreUsage();
+    const readPct = Math.min(100, (u.totalReads / u.readLimit) * 100);
+    const writePct = Math.min(100, (u.totalWrites / u.writeLimit) * 100);
+    const estReadPct = (u.estReads / u.readLimit) * 100;
+    const estWritePct = (u.estWrites / u.writeLimit) * 100;
+    const fmtN = (n) => (Number(n) || 0).toLocaleString('ko-KR');
+
+    pop.innerHTML = `
+      <div class="db-up-head">
+        <strong>일일 Firestore DB 사용량</strong>
+        <span class="db-up-badge ${u.isGlobal ? 'is-global' : 'is-local'}">${u.isGlobal ? '전체 합산' : '로컬 기준'}</span>
+      </div>
+      <div class="db-up-metric">
+        <div class="db-up-row">
+          <span>읽기 (Read)</span>
+          <strong>${fmtN(u.totalReads)} / 50,000 (${readPct.toFixed(1)}%)</strong>
+        </div>
+        <div class="db-up-bar"><div class="db-up-fill is-read ${readPct >= 80 ? 'is-warn' : ''}" style="width:${readPct.toFixed(1)}%;"></div></div>
+        <div class="db-up-sub">24시간 추정: <span class="${estReadPct >= 80 ? 'is-danger' : ''}">${fmtN(u.estReads)}</span></div>
+      </div>
+      <div class="db-up-metric">
+        <div class="db-up-row">
+          <span>쓰기 (Write)</span>
+          <strong>${fmtN(u.totalWrites)} / 20,000 (${writePct.toFixed(1)}%)</strong>
+        </div>
+        <div class="db-up-bar"><div class="db-up-fill is-write ${writePct >= 80 ? 'is-warn' : ''}" style="width:${writePct.toFixed(1)}%;"></div></div>
+        <div class="db-up-sub">24시간 추정: <span class="${estWritePct >= 80 ? 'is-danger' : ''}">${fmtN(u.estWrites)}</span></div>
+      </div>
+      <div class="db-up-foot">
+        <span>현재 세션: 읽기 ${fmtN(u.sessionReads)} · 쓰기 ${fmtN(u.sessionWrites)}</span>
+        <span>Spark 무료 한도</span>
+      </div>
+    `;
+  }
+
+  function bindDbUsagePopover(badge) {
+    if (!badge || badge.dataset.usageHoverBound) return;
+    badge.dataset.usageHoverBound = '1';
+    badge.addEventListener('mouseenter', () => {
+      renderDbUsagePopoverContent();
+      const pop = document.getElementById('db-usage-popover');
+      if (pop) {
+        pop.hidden = false;
+        requestAnimationFrame(() => pop.classList.add('is-open'));
+      }
+    });
+    badge.addEventListener('mouseleave', () => {
+      const pop = document.getElementById('db-usage-popover');
+      if (pop) {
+        pop.classList.remove('is-open');
+        pop.hidden = true;
+      }
+    });
   }
 
   let _globalSaveHideTimer = null;
@@ -5497,6 +5575,9 @@
       if (tabId === 'tab-certification') {
         return state.certSubMode || 'status';
       }
+      if (tabId === 'tab-quality') {
+        return state.qualityViewMode === 'passed' ? 'passed' : 'pending';
+      }
       return '';
     }
 
@@ -5578,6 +5659,21 @@
         const verifyPane = document.getElementById('cert-sub-verify');
         if (statusPane) statusPane.style.display = validSub === 'status' ? '' : 'none';
         if (verifyPane) verifyPane.style.display = validSub === 'verify' ? '' : 'none';
+      } else if (tabId === 'tab-quality') {
+        const validSub = subMode === 'passed' ? 'passed' : 'pending';
+        state.qualityViewMode = validSub;
+        state.qualityPassedPage = 1;
+        try { localStorage.setItem('pms_last_quality_sub_mode', validSub); } catch (e) {}
+        const item = document.querySelector(`.nav-dropdown-item[data-parent-tab="tab-quality"][data-quality-sub="${validSub}"]`);
+        const menu = item?.closest('.nav-dropdown-menu');
+        if (menu) {
+          menu.querySelectorAll('.nav-dropdown-item').forEach(el => el.classList.remove('active'));
+          item.classList.add('active');
+        }
+        const chip = document.getElementById('chip-quality-mode');
+        if (chip) chip.textContent = item?.getAttribute('data-line-name') || (validSub === 'passed' ? '합격완료' : '검사대기');
+        const secTitle = document.getElementById('quality-section-title');
+        if (secTitle) secTitle.textContent = validSub === 'passed' ? '품질검사 합격완료 목록' : '품질검사 검사대기 목록';
       }
     }
     window.getTabSubMode = getTabSubMode;
@@ -5705,6 +5801,9 @@
       // 4) 탭별 데이터 렌더링 (예외 발생 시에도 화면 전환 상태는 유지)
       try {
         if (tabId === 'tab-dashboard') {
+          if (window.DashboardV2 && typeof window.DashboardV2.invalidateCache === 'function') {
+            window.DashboardV2.invalidateCache();
+          }
           renderDashboardModule();
         } else if (tabId === 'tab-plan') {
           renderPlanModule();
@@ -6048,6 +6147,10 @@
         } else if (parentTabId === 'tab-certification') {
           const certSub = item.getAttribute('data-cert-sub') === 'verify' ? 'verify' : 'status';
           applyTabSubMode('tab-certification', certSub);
+        } else if (parentTabId === 'tab-quality') {
+          const qSub = item.getAttribute('data-quality-sub') === 'passed' ? 'passed' : 'pending';
+          applyTabSubMode('tab-quality', qSub);
+          scheduleUserPrefsSave();
         }
 
         const menu = item.closest('.nav-dropdown-menu');
@@ -8587,9 +8690,7 @@
     return wd;
   }
 
-  function renderCertSavedFilterYears() {
-    const yearSel = document.getElementById('cert-filter-year');
-    if (!yearSel) return;
+  function getCertSavedAvailableYears() {
     const allSaved = state.certSavedRows || [];
     const currentYear = String(new Date().getFullYear());
     const nextYear = String(Number(currentYear) + 1);
@@ -8598,78 +8699,90 @@
       const yr = getCertRowYear(row);
       if (/^\d{4}$/.test(yr)) yearSet.add(yr);
     });
-    const sortedYears = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
-
-    const prevVal = state.certFilterYear || currentYear;
-    yearSel.innerHTML = '<option value="ALL">전체 연도</option>';
-    sortedYears.forEach(yr => {
-      const opt = document.createElement('option');
-      opt.value = yr;
-      opt.textContent = `${yr}년`;
-      yearSel.appendChild(opt);
-    });
-
-    if (prevVal === 'ALL' || yearSet.has(prevVal)) {
-      yearSel.value = prevVal;
-    } else {
-      yearSel.value = currentYear;
-      state.certFilterYear = currentYear;
-    }
-    syncCustomSelect('cert-filter-year');
+    return Array.from(yearSet).sort((a, b) => a.localeCompare(b));
   }
 
-  function renderCertSavedFilterWeeks() {
-    const weekSel = document.getElementById('cert-filter-week');
-    if (!weekSel) return;
-    const filterYear = state.certFilterYear || 'ALL';
-    const filterLine = state.certFilterLine || 'ALL';
-    const allSaved = state.certSavedRows || [];
+  function getCertWeekFridayYmd(dateStr) {
+    const s = String(dateStr || '').trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return s;
+    const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (Number.isNaN(dt.getTime())) return s;
+    const dow = dt.getDay(); // 0:일, 1:월..5:금, 6:토
+    const offset = dow === 0 ? -2 : (5 - dow);
+    dt.setDate(dt.getDate() + offset);
+    const y = dt.getFullYear();
+    const mo = String(dt.getMonth() + 1).padStart(2, '0');
+    const da = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${mo}-${da}`;
+  }
 
+  function getCertSavedWeeksForYear(filterYear, filterLine = 'ALL') {
+    const allSaved = state.certSavedRows || [];
     const weekMap = new Map();
     allSaved.forEach(row => {
       if (filterYear !== 'ALL' && getCertRowYear(row) !== filterYear) return;
       if (filterLine !== 'ALL' && (row.group || '').trim() !== filterLine) return;
-      const wd = String(row.weekDate || '').trim();
-      if (!wd) return;
-      if (!weekMap.has(wd)) {
-        weekMap.set(wd, {
-          label: formatCertWeekOptionLabel(wd, row.sourceWeekId),
+      const rawWd = String(row.weekDate || '').trim();
+      if (!rawWd) return;
+      const friWd = getCertWeekFridayYmd(rawWd);
+      if (!weekMap.has(friWd)) {
+        weekMap.set(friWd, {
+          wd: friWd,
+          label: formatCertWeekOptionLabel(friWd, row.sourceWeekId),
           unapplied: 0,
           incomplete: 0
         });
       }
-      const entry = weekMap.get(wd);
+      const entry = weekMap.get(friWd);
       const st = String(row.status || '등록완료').trim();
       if (st === '등록완료') entry.unapplied += 1;
       if (st !== '일정완료') entry.incomplete += 1;
     });
-
     const sortedWeeks = Array.from(weekMap.keys()).sort((a, b) => b.localeCompare(a));
+    return sortedWeeks.map(wd => weekMap.get(wd));
+  }
+
+  function updateCertYearWeekPickerLabel() {
+    const btn = document.getElementById('btn-cert-year-week-picker');
+    if (!btn) return;
+    const textEl = document.getElementById('cert-yw-picker-text') || btn;
+    const yr = state.certFilterYear || String(new Date().getFullYear());
+    const wk = state.certFilterWeek || 'ALL';
+    if (yr === 'ALL') {
+      textEl.textContent = wk === 'ALL' ? '전체 연도 · 전체' : `전체 · ${wk}`;
+      return;
+    }
+    if (wk === 'ALL') {
+      textEl.textContent = `${yr}년 · 전체`;
+      return;
+    }
+    const list = getCertSavedWeeksForYear(yr, state.certFilterLine || 'ALL');
+    const found = list.find(w => w.wd === wk);
+    const shortLabel = found ? String(found.label || '').replace(/\s*\([^)]*\)/g, '').trim() : wk;
+    textEl.textContent = `${yr}년 · ${shortLabel}`;
+  }
+
+  function renderCertSavedFilterYears() {
+    const currentYear = String(new Date().getFullYear());
+    const years = getCertSavedAvailableYears();
+    const prevVal = state.certFilterYear || currentYear;
+    if (prevVal !== 'ALL' && !years.includes(prevVal)) {
+      state.certFilterYear = currentYear;
+    }
+    state.certFilterStatus = 'ALL';
+    updateCertYearWeekPickerLabel();
+  }
+
+  function renderCertSavedFilterWeeks() {
+    const filterYear = state.certFilterYear || 'ALL';
+    const filterLine = state.certFilterLine || 'ALL';
+    const weeks = getCertSavedWeeksForYear(filterYear, filterLine);
     const currentVal = state.certFilterWeek || 'ALL';
-
-    weekSel.innerHTML = '<option value="ALL">생산주차</option>';
-    sortedWeeks.forEach(wd => {
-      const info = weekMap.get(wd);
-      const opt = document.createElement('option');
-      opt.value = wd;
-      opt.textContent = info.label;
-      if (info.unapplied === 0 && info.incomplete === 0) {
-        opt.dataset.meta = '완료';
-        opt.dataset.metaTone = 'done';
-      } else {
-        opt.dataset.meta = `미신청 ${info.unapplied} · 미완료 ${info.incomplete}`;
-        opt.dataset.metaTone = info.unapplied > 0 ? 'pending' : 'muted';
-      }
-      weekSel.appendChild(opt);
-    });
-
-    if (currentVal !== 'ALL' && weekMap.has(currentVal)) {
-      weekSel.value = currentVal;
-    } else {
-      weekSel.value = 'ALL';
+    if (currentVal !== 'ALL' && !weeks.some(w => w.wd === currentVal)) {
       state.certFilterWeek = 'ALL';
     }
-    syncCustomSelect('cert-filter-week');
+    updateCertYearWeekPickerLabel();
   }
 
   function renderCertSavedFilterDates() {
@@ -8933,14 +9046,18 @@
         if (c && !masterNameMap.has(c)) masterNameMap.set(c, getDisplayItemName(it));
       });
 
+      const completedMap = typeof aggregateCompletedByCertRow === 'function' ? aggregateCompletedByCertRow() : {};
       tbody.innerHTML = displayRows.map((row, idx) => {
         const qtyNum = parseSafeInt(row.qty);
-        const status = row.status || '등록완료';
+        const status = getEffectiveCertRowStatus(row, completedMap);
         const isCompleted = (status === '일정완료');
 
         let statusBadge = '';
         let rowClass = '';
-        if (status === '검정신청' || status === '품검요청') {
+        if (status === '실적완료') {
+          statusBadge = `<span class="cert-status-badge status-prod-done">실적완료</span>`;
+          rowClass = 'row-status-perf';
+        } else if (status === '검정신청') {
           const reqCnt = parseSafeInt(row.requestCount);
           const reqLabel = reqCnt > 1 ? `검정신청 (${reqCnt})` : '검정신청';
           statusBadge = `<span class="cert-status-badge status-applied">${reqLabel}</span>`;
@@ -8955,9 +9072,13 @@
           statusBadge = `<span class="cert-status-badge status-registered">등록완료</span>`;
         }
 
-        const autoChecked = (!isCompleted && isFocusedByIds && state.certFilterIds.has(row.id)) ? 'checked' : '';
+        const isRowLocked = status === '품검요청' || status === '일정완료' || status === '검정신청';
+        const isEditing = (state.certEditingIds instanceof Set) && state.certEditingIds.has(row.id) && !isRowLocked;
+        if (isEditing) rowClass = `${rowClass} is-cert-editing`.trim();
+        const autoChecked = (!isCompleted && ((isFocusedByIds && state.certFilterIds.has(row.id)) || isEditing)) ? 'checked' : '';
         const checkCell = `<input type="checkbox" class="check-cert-saved-row" data-id="${row.id}" ${autoChecked} ${isCompleted ? 'disabled title="일정완료된 일정은 선택 불가"' : ''}>`;
         const dispName = (row.code && masterNameMap.get(String(row.code).trim())) || row.name || '-';
+        const escC = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
         return `<tr data-id="${row.id}" class="${rowClass}">
           <td class="col-cert-check" style="text-align: center;">${checkCell}</td>
@@ -8969,14 +9090,14 @@
           <td class="col-cert-format text-center">${row.formatNo || '-'}</td>
           <td class="col-cert-type text-center" style="text-align: center;">${row.type || '-'}</td>
           <td class="col-cert-date text-center">${row.writeDate || '-'}</td>
-          <td class="col-cert-date text-center">${row.inspectDate || '-'}</td>
-          <td class="col-cert-date text-center">${row.weekDate || '-'}</td>
-          <td class="col-cert-qty num-cell text-right font-bold text-primary" style="text-align: right; padding-right: 8px;">${formatNumberDisplay(qtyNum)}</td>
-          <td class="col-cert-lot text-center font-bold text-slate-800">${row.lotNo || '-'}</td>
-          <td class="col-cert-from num-cell text-right" style="text-align: right; padding-right: 8px;">${row.from ? formatNumberDisplay(row.from) : '-'}</td>
+          <td class="col-cert-date text-center">${isEditing ? `<input type="date" class="cert-inline-inp" data-cert-id="${row.id}" data-cert-field="inspectDate" value="${escC(row.inspectDate || '')}">` : (row.inspectDate || '-')}</td>
+          <td class="col-cert-date text-center">${isEditing ? `<input type="date" class="cert-inline-inp" data-cert-id="${row.id}" data-cert-field="weekDate" value="${escC(row.weekDate || '')}">` : (row.weekDate || '-')}</td>
+          <td class="col-cert-qty num-cell text-right font-bold text-primary" style="text-align: right; padding-right: 8px;">${isEditing ? `<input type="number" class="cert-inline-inp text-right font-bold" data-cert-id="${row.id}" data-cert-field="qty" min="1" value="${qtyNum}">` : formatNumberDisplay(qtyNum)}</td>
+          <td class="col-cert-lot text-center font-bold text-slate-800">${isEditing ? `<input type="text" class="cert-inline-inp text-center" data-cert-id="${row.id}" data-cert-field="lotNo" value="${escC(row.lotNo || '')}">` : (row.lotNo || '-')}</td>
+          <td class="col-cert-from num-cell text-right" style="text-align: right; padding-right: 8px;">${isEditing ? `<input type="text" class="cert-inline-inp text-right" data-cert-id="${row.id}" data-cert-field="from" value="${escC(row.from || '')}">` : (row.from ? formatNumberDisplay(row.from) : '-')}</td>
           <td class="col-cert-to num-cell text-right" style="text-align: right; padding-right: 8px;">${row.to ? formatNumberDisplay(row.to) : '-'}</td>
-          <td class="col-cert-passno font-bold text-emerald-700">${row.passNo || '-'}</td>
-          <td class="col-cert-site text-slate-700" title="${row.site || ''}">${row.site || '-'}</td>
+          <td class="col-cert-passno font-bold text-emerald-700">${isEditing ? `<input type="text" class="cert-inline-inp" data-cert-id="${row.id}" data-cert-field="passNo" value="${escC(row.passNo || '')}">` : (row.passNo || '-')}</td>
+          <td class="col-cert-site text-slate-700" title="${row.site || ''}">${isEditing ? `<input type="text" class="cert-inline-inp" data-cert-id="${row.id}" data-cert-field="site" value="${escC(row.site || '')}">` : (row.site || '-')}</td>
           <td class="col-cert-color text-center">${row.color || '-'}</td>
           <td class="col-cert-dept text-center" style="text-align: center;">${row.dept || '-'}</td>
           <td class="col-cert-sensor text-center">${row.sensor || '-'}</td>
@@ -9003,6 +9124,11 @@
     updateCertBadgeCounts();
     renderCertSavedFilterWeeks();
     syncGridHeaderIndicators('certSaved');
+    const doneEditBtn = document.getElementById('btn-cert-inline-edit-done');
+    if (doneEditBtn) {
+      const hasEdits = (state.certEditingIds instanceof Set) && state.certEditingIds.size > 0;
+      doneEditBtn.style.display = hasEdits ? '' : 'none';
+    }
   }
 
   // (8-B) [품질검사] 그리드 렌더링 (검정현황 품검요청 연동)
@@ -9013,15 +9139,25 @@
 
     tbody.innerHTML = '';
     const viewMode = state.qualityViewMode === 'passed' ? 'passed' : 'pending';
-    document.querySelectorAll('#quality-view-mode-group .plan-seg-btn').forEach(b => {
-      b.classList.toggle('active', b.dataset.qmode === viewMode);
+    const qChip = document.getElementById('chip-quality-mode');
+    if (qChip) qChip.textContent = viewMode === 'passed' ? '합격완료' : '검사대기';
+    const qTitle = document.getElementById('quality-section-title');
+    if (qTitle) qTitle.textContent = viewMode === 'passed' ? '품질검사 합격완료 목록' : '품질검사 검사대기 목록';
+    document.querySelectorAll('.nav-dropdown-item[data-parent-tab="tab-quality"]').forEach(it => {
+      it.classList.toggle('active', it.getAttribute('data-quality-sub') === viewMode);
     });
     const btnPass = document.getElementById('btn-quality-pass');
     const btnFail = document.getElementById('btn-quality-fail');
     const btnCancelPass = document.getElementById('btn-quality-cancel-pass');
+    const btnExportXlsx = document.getElementById('btn-quality-export-xlsx');
+    const btnReqChange = document.getElementById('btn-quality-req-change');
+    const btnChangeReqs = document.getElementById('btn-quality-change-requests');
     if (btnPass) btnPass.style.display = viewMode === 'pending' ? '' : 'none';
     if (btnFail) btnFail.style.display = viewMode === 'pending' ? '' : 'none';
     if (btnCancelPass) btnCancelPass.style.display = viewMode === 'passed' ? '' : 'none';
+    if (btnExportXlsx) btnExportXlsx.style.display = viewMode === 'passed' ? 'inline-flex' : 'none';
+    if (btnReqChange) btnReqChange.style.display = viewMode === 'passed' ? 'none' : '';
+    if (btnChangeReqs) btnChangeReqs.style.display = viewMode === 'passed' ? 'none' : 'inline-flex';
 
     const statusPill = document.getElementById('quality-filter-status-pill');
     if (statusPill) {
@@ -9037,6 +9173,49 @@
           .sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0))
       : (state.qualityRows || []);
     const filterDate = state.qualityFilterDate || '';
+
+    const getQualityRowYear = (row) => {
+      const wd = String((row && row.weekDate) || '').trim();
+      const m = wd.match(/^(\d{4})/);
+      if (m) return m[1];
+      const pd = String((row && row.passDate) || '').trim();
+      const pm = pd.match(/^(\d{4})/);
+      return pm ? pm[1] : '';
+    };
+
+    // 합격완료: 생산주차 앞 연도 드롭다운 구성 (검사대기에서는 숨김)
+    const yearSel = document.getElementById('quality-filter-year');
+    let filterYear = state.qualityFilterYear || 'ALL';
+    if (yearSel) {
+      if (viewMode === 'passed') {
+        const yearSet = new Set();
+        allQuality.forEach(r => {
+          const y = getQualityRowYear(r);
+          if (y) yearSet.add(y);
+        });
+        const sortedYears = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+        yearSel.innerHTML = '<option value="ALL">전체 연도</option>';
+        sortedYears.forEach(y => {
+          const opt = document.createElement('option');
+          opt.value = y;
+          opt.textContent = `${y}년`;
+          yearSel.appendChild(opt);
+        });
+        if (filterYear !== 'ALL' && !yearSet.has(filterYear)) {
+          filterYear = 'ALL';
+          state.qualityFilterYear = 'ALL';
+        }
+        yearSel.value = filterYear;
+      }
+      yearSel.disabled = viewMode !== 'passed';
+      if (typeof syncCustomSelect === 'function') syncCustomSelect('quality-filter-year');
+      const yearWrap = yearSel.nextElementSibling;
+      if (yearWrap && yearWrap.classList.contains('ui-custom-select-wrap')) {
+        yearWrap.style.display = viewMode === 'passed' ? '' : 'none';
+      } else {
+        yearSel.style.display = viewMode === 'passed' ? '' : 'none';
+      }
+    }
 
     // 생산주차 필터 드롭다운 옵션 구성
     const weekSel = document.getElementById('quality-filter-week');
@@ -9062,20 +9241,48 @@
       };
       const weekLabelMap = new Map();
       allQuality.forEach(r => {
+        if (viewMode === 'passed' && filterYear !== 'ALL' && getQualityRowYear(r) !== filterYear) return;
         const wd = String(r.weekDate || '').trim();
         if (!wd) return;
         if (!weekLabelMap.has(wd)) {
           weekLabelMap.set(wd, formatQualityWeekLabel(wd, r.sourceWeekId));
         }
       });
-      const sortedWeeks = Array.from(weekLabelMap.keys()).sort();
       weekSel.innerHTML = '<option value="ALL">전체 주차</option>';
-      sortedWeeks.forEach(wd => {
-        const opt = document.createElement('option');
-        opt.value = wd;
-        opt.textContent = weekLabelMap.get(wd);
-        weekSel.appendChild(opt);
-      });
+      if (viewMode === 'pending') {
+        const byYear = new Map();
+        Array.from(weekLabelMap.keys()).forEach(wd => {
+          const ym = wd.match(/^(\d{4})/);
+          const yr = ym ? ym[1] : '기타';
+          if (!byYear.has(yr)) byYear.set(yr, []);
+          byYear.get(yr).push(wd);
+        });
+        const sortedYears = Array.from(byYear.keys()).sort((a, b) => {
+          if (a === '기타') return 1;
+          if (b === '기타') return -1;
+          return b.localeCompare(a);
+        });
+        sortedYears.forEach(yr => {
+          const grp = document.createElement('optgroup');
+          grp.label = yr === '기타' ? '기타' : `${yr}년`;
+          const weeksDesc = byYear.get(yr).slice().sort((a, b) => b.localeCompare(a));
+          weeksDesc.forEach(wd => {
+            const opt = document.createElement('option');
+            opt.value = wd;
+            opt.textContent = weekLabelMap.get(wd);
+            grp.appendChild(opt);
+          });
+          weekSel.appendChild(grp);
+        });
+      } else {
+        const sortedWeeks = Array.from(weekLabelMap.keys()).sort((a, b) => b.localeCompare(a));
+        sortedWeeks.forEach(wd => {
+          const opt = document.createElement('option');
+          opt.value = wd;
+          opt.textContent = weekLabelMap.get(wd);
+          weekSel.appendChild(opt);
+        });
+      }
       if (filterWeek !== 'ALL' && !weekLabelMap.has(filterWeek)) {
         filterWeek = 'ALL';
         state.qualityFilterWeek = 'ALL';
@@ -9107,6 +9314,12 @@
       statusSelEl.value = filterStatus;
       statusSelEl.disabled = viewMode === 'passed';
       if (typeof syncCustomSelect === 'function') syncCustomSelect('quality-filter-status');
+      const statusWrap = statusSelEl.nextElementSibling;
+      if (statusWrap && statusWrap.classList.contains('ui-custom-select-wrap')) {
+        statusWrap.style.display = viewMode === 'passed' ? 'none' : '';
+      } else {
+        statusSelEl.style.display = viewMode === 'passed' ? 'none' : '';
+      }
     }
     const groupSelEl = document.getElementById('quality-filter-group');
     if (groupSelEl) {
@@ -9116,6 +9329,9 @@
 
     const filterSearch = (state.qualityFilterSearch || '').trim().toLowerCase();
     const filtered = allQuality.filter(row => {
+      if (viewMode === 'passed' && filterYear && filterYear !== 'ALL' && getQualityRowYear(row) !== filterYear) {
+        return false;
+      }
       if (filterWeek && filterWeek !== 'ALL' && String(row.weekDate || '').trim() !== filterWeek) {
         return false;
       }
@@ -9166,6 +9382,7 @@
     const curPage = pagInfo.curPage;
     const startIdx = pagInfo.startIdx;
     state.qualityPassedPage = curPage;
+    state._lastQualityPassedFiltered = viewMode === 'passed' ? filtered : [];
     const displayRows = pageSize === 0 ? filtered : filtered.slice(startIdx, startIdx + pageSize);
 
     const pagBar = document.getElementById('quality-pagination-bar');
@@ -9434,6 +9651,52 @@
   }
 
   // (9) 설정 탭: 품목정보 그리드 렌더링
+  function normalizeCertYmInput(raw, fallback = '') {
+    const s = String(raw || '').trim();
+    if (!s) return fallback;
+    let m = s.match(/^(\d{4})[-./]?(\d{2})$/);
+    if (m) {
+      const mo = Number(m[2]);
+      if (mo >= 1 && mo <= 12) return `${m[1]}-${m[2]}`;
+    }
+    m = s.match(/^(\d{2})[-./]?(\d{2})$/);
+    if (m) {
+      const mo = Number(m[2]);
+      if (mo >= 1 && mo <= 12) return `20${m[1]}-${m[2]}`;
+    }
+    m = s.match(/^(\d{4})[-./](\d{1,2})$/);
+    if (m) {
+      const mo = Number(m[2]);
+      if (mo >= 1 && mo <= 12) return `${m[1]}-${String(mo).padStart(2, '0')}`;
+    }
+    m = s.match(/^(\d{2})[-./](\d{1,2})$/);
+    if (m) {
+      const mo = Number(m[2]);
+      if (mo >= 1 && mo <= 12) return `20${m[1]}-${String(mo).padStart(2, '0')}`;
+    }
+    return fallback || s;
+  }
+
+  function getCertMasterCurrentYm() {
+    const t = typeof getTodayDateString === 'function' ? getTodayDateString() : new Date().toISOString().slice(0, 10);
+    return t.slice(0, 7);
+  }
+
+  function isCertMasterItemActiveInYm(item, ymKey) {
+    if (!item) return false;
+    const s = String(item.startYm || '2026-01').trim() || '2026-01';
+    const e = String(item.endYm || '2099-12').trim() || '2099-12';
+    return ymKey >= s && ymKey <= e;
+  }
+
+  function isCertMasterItemActiveInYear(item, yearStr) {
+    if (!item) return false;
+    const y = String(yearStr || '2026').trim();
+    const s = String(item.startYm || '2026-01').trim() || '2026-01';
+    const e = String(item.endYm || '2099-12').trim() || '2099-12';
+    return s <= `${y}-12` && e >= `${y}-01`;
+  }
+
   function renderCertMasterTable() {
     const tbody = document.getElementById('master-cert-items-tbody');
     if (!tbody) return;
@@ -9443,10 +9706,17 @@
     const filterGroup = state.certMasterFilterGroup || 'ALL';
     const mainGroups = ['유도등반', '수신기반', '감지기반'];
 
+    const curYm = getCertMasterCurrentYm();
+    const showDiscChk = document.getElementById('chk-cert-master-show-disc');
+    const showDisc = showDiscChk ? showDiscChk.checked : true;
+
     // 작업반별 및 검색 필터링
     const searchQ = (document.getElementById('cert-master-search')?.value || '').trim().toLowerCase();
     const filtered = masterItems.filter(item => {
+      if (!item.startYm) item.startYm = '2026-01';
+      if (!item.endYm) item.endYm = '2099-12';
       if (item._isNewDraft) return true;
+      if (!showDisc && String(item.endYm) < curYm) return false;
       if (filterGroup === '기타' && mainGroups.includes(item.group)) return false;
       if (filterGroup !== 'ALL' && filterGroup !== '기타' && item.group !== filterGroup) return false;
       if (searchQ) {
@@ -9508,7 +9778,7 @@
     const displayItems = [...draftItems, ...pagedRegular];
 
     if (displayItems.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; padding: 25px; color: #94a3b8;">등록된 품목이 없습니다. 상단 [편집] 또는 [엑셀 업로드]를 이용하세요.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="19" style="text-align: center; padding: 25px; color: #94a3b8;">등록된 품목이 없습니다. 상단 [편집] 또는 [엑셀 업로드]를 이용하세요.</td></tr>`;
       return;
     }
 
@@ -9547,10 +9817,15 @@
           <td><input type="text" class="cert-inline-edit-input text-center" data-f="sensor" value="${esc(item.sensor)}"></td>
           <td><input type="text" class="cert-inline-edit-input text-center" data-f="ctrl" value="${esc(item.ctrl)}"></td>
           <td><input type="text" class="cert-inline-edit-input text-center" data-f="gas" value="${esc(item.gas)}"></td>
+          <td><input type="text" class="cert-inline-edit-input text-center" data-f="startYm" value="${esc(item.startYm || '2026-01')}" placeholder="2601" maxlength="7" title="예: 2601 → 2026-01"></td>
+          <td><input type="text" class="cert-inline-edit-input text-center" data-f="endYm" value="${esc(item.endYm || '2099-12')}" placeholder="2612" maxlength="7" title="예: 2612 → 2026-12"></td>
         `;
       } else {
         const applyTypeVal = getDefaultItemApplyType(item);
         const viewSeq = item._isNewDraft ? '<span class="cert-new-badge">신규</span>' : String(++existingSeq);
+        const sYm = esc(item.startYm || '2026-01');
+        const eYm = esc(item.endYm || '2099-12');
+        const isDisc = eYm < curYm;
         tr.innerHTML = `
           <td style="text-align: center; color: #cbd5e1;">·</td>
           <td style="text-align: center; color: #94a3b8;">${viewSeq}</td>
@@ -9569,6 +9844,8 @@
           <td style="text-align: center;">${item.sensor || '-'}</td>
           <td style="text-align: center;">${item.ctrl || '-'}</td>
           <td style="text-align: center;">${item.gas || '-'}</td>
+          <td style="text-align: center; font-variant-numeric:tabular-nums;">${sYm}</td>
+          <td style="text-align: center; font-variant-numeric:tabular-nums; ${isDisc ? 'color:#dc2626;font-weight:700;' : ''}">${eYm}</td>
         `;
       }
 
@@ -9669,7 +9946,10 @@
     const cleanQ = (query || '').toLowerCase().trim();
     const items = state.certMasterItems || [];
 
+    const curYm = getCertMasterCurrentYm();
     const filtered = items.filter(it => {
+      if ((it.useYn || '사용') !== '사용') return false;
+      if (!isCertMasterItemActiveInYm(it, curYm)) return false;
       if (groupFilter !== 'ALL' && it.group !== groupFilter) return false;
       if (!cleanQ) return true;
       const matchCode = (it.code || '').toLowerCase().includes(cleanQ);
@@ -9940,10 +10220,8 @@
     // 검정현황 드롭다운 커스텀 스타일 적용
     enhanceSelectToCustomDropdown('cert-plan-week-select');
     enhanceSelectToCustomDropdown('cert-auto-line-filter');
-    enhanceSelectToCustomDropdown('cert-filter-year');
     enhanceSelectToCustomDropdown('cert-filter-line');
-    enhanceSelectToCustomDropdown('cert-filter-status');
-    enhanceSelectToCustomDropdown('cert-filter-week');
+    enhanceSelectToCustomDropdown('quality-filter-year');
     enhanceSelectToCustomDropdown('quality-filter-week');
     enhanceSelectToCustomDropdown('quality-filter-status');
     enhanceSelectToCustomDropdown('quality-filter-group');
@@ -10365,28 +10643,127 @@
       showToast(`기존 로트(${targetRow.lotNo || '미입력'})에 ${addQty.toLocaleString()}개가 합산되었습니다 (총 ${newQty.toLocaleString()}개).`);
     });
 
-    // 1. [표 2] 연도 / 상태 / 생산주차 / 통합검색 / 초기화 필터
-    document.getElementById('cert-filter-year')?.addEventListener('change', (e) => {
-      state.certFilterYear = e.target.value || 'ALL';
-      state.certFilterWeek = 'ALL';
-      state.certSavedPage = 1;
-      scheduleUserPrefsSave();
-      renderCertSavedFilterWeeks();
-      renderCertSavedTable();
-    });
+    // 1. [표 2] 통합 연도·생산주차 피커 / 통합검색 / 초기화 필터
+    const closeCertYwPopover = () => {
+      document.getElementById('wrap-cert-yw-picker')?.classList.remove('is-open');
+      document.querySelectorAll('.cert-yw-popover').forEach(el => el.remove());
+    };
 
-    document.getElementById('cert-filter-status')?.addEventListener('change', (e) => {
-      state.certFilterStatus = e.target.value || 'ALL';
-      state.certSavedPage = 1;
-      scheduleUserPrefsSave();
-      renderCertSavedTable();
-    });
+    document.getElementById('btn-cert-year-week-picker')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = e.currentTarget;
+      const wrapEl = document.getElementById('wrap-cert-yw-picker');
+      const existingPop = document.querySelector('.cert-yw-popover');
+      if (existingPop) {
+        closeCertYwPopover();
+        return;
+      }
+      if (wrapEl) wrapEl.classList.add('is-open');
 
-    document.getElementById('cert-filter-week')?.addEventListener('change', (e) => {
-      state.certFilterWeek = e.target.value || 'ALL';
-      state.certSavedPage = 1;
-      scheduleUserPrefsSave();
-      renderCertSavedTable();
+      const years = getCertSavedAvailableYears();
+      let browseYear = (state.certFilterYear && state.certFilterYear !== 'ALL')
+        ? state.certFilterYear
+        : String(new Date().getFullYear());
+      if (!years.includes(browseYear) && years.length > 0) browseYear = years[years.length - 1];
+
+      const pop = document.createElement('div');
+      pop.className = 'smt-lot-assy-popover cert-yw-popover';
+      pop.style.width = '290px';
+      pop.style.maxHeight = 'none';
+      pop.style.overflow = 'visible';
+
+      const escYw = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+      const renderPop = () => {
+        const yrIdx = years.indexOf(browseYear);
+        const canPrev = yrIdx > 0;
+        const canNext = yrIdx >= 0 && yrIdx < years.length - 1;
+        const weeks = getCertSavedWeeksForYear(browseYear, state.certFilterLine || 'ALL');
+        const isAllYearsSel = state.certFilterYear === 'ALL';
+        const isYearAllWeeksSel = state.certFilterYear === browseYear && (state.certFilterWeek || 'ALL') === 'ALL';
+
+        const weeksHtml = weeks.map(w => {
+          const isSel = state.certFilterYear === browseYear && state.certFilterWeek === w.wd;
+          const metaTxt = (w.unapplied === 0 && w.incomplete === 0) ? '완료' : `미신청 ${w.unapplied} · 미완료 ${w.incomplete}`;
+          const metaCls = (w.unapplied === 0 && w.incomplete === 0) ? 'is-done' : (w.unapplied > 0 ? 'is-pending' : 'is-muted');
+          return `
+            <button type="button" class="cert-yw-item ${isSel ? 'is-active' : ''}" data-yw-year="${browseYear}" data-yw-week="${escYw(w.wd)}">
+              <span class="cert-yw-label">${escYw(w.label)}</span>
+              <span class="cert-yw-meta ${metaCls}">${metaTxt}</span>
+            </button>
+          `;
+        }).join('');
+
+        pop.innerHTML = `
+          <div class="cert-yw-head">
+            <button type="button" class="cert-yw-nav-btn" data-yw-nav="-1" ${canPrev ? '' : 'disabled'}>◀</button>
+            <strong class="cert-yw-year-title">${browseYear}년</strong>
+            <button type="button" class="cert-yw-nav-btn" data-yw-nav="1" ${canNext ? '' : 'disabled'}>▶</button>
+          </div>
+          <div class="cert-yw-list">
+            <button type="button" class="cert-yw-item ${isAllYearsSel ? 'is-active' : ''}" data-yw-year="ALL" data-yw-week="ALL">
+              <span class="cert-yw-label">전체 연도</span>
+              <span class="cert-yw-meta is-muted">전체</span>
+            </button>
+            <button type="button" class="cert-yw-item ${isYearAllWeeksSel ? 'is-active' : ''}" data-yw-year="${browseYear}" data-yw-week="ALL">
+              <span class="cert-yw-label">${browseYear}년 전체 주차</span>
+              <span class="cert-yw-meta is-muted">${weeks.length}주</span>
+            </button>
+            ${weeksHtml || '<div class="smt-lot-assy-pop-empty">등록된 주차가 없습니다.</div>'}
+          </div>
+        `;
+      };
+
+      renderPop();
+      document.body.appendChild(pop);
+
+      const rect = btn.getBoundingClientRect();
+      const pw = pop.offsetWidth || 290;
+      const ph = pop.offsetHeight || 280;
+      const left = Math.min(rect.left, window.innerWidth - pw - 10);
+      const top = (rect.bottom + ph + 8 <= window.innerHeight) ? rect.bottom + 4 : Math.max(8, rect.top - ph - 4);
+      pop.style.left = `${Math.max(8, left)}px`;
+      pop.style.top = `${top}px`;
+
+      pop.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const navBtn = ev.target.closest('[data-yw-nav]');
+        if (navBtn && !navBtn.disabled) {
+          const delta = Number(navBtn.dataset.ywNav);
+          const nextIdx = years.indexOf(browseYear) + delta;
+          if (nextIdx >= 0 && nextIdx < years.length) {
+            browseYear = years[nextIdx];
+            renderPop();
+          }
+          return;
+        }
+        const itemBtn = ev.target.closest('[data-yw-week]');
+        if (itemBtn) {
+          state.certFilterYear = itemBtn.dataset.ywYear || 'ALL';
+          state.certFilterWeek = itemBtn.dataset.ywWeek || 'ALL';
+          state.certSavedPage = 1;
+          closeCertYwPopover();
+          updateCertYearWeekPickerLabel();
+          scheduleUserPrefsSave();
+          renderCertSavedTable();
+        }
+      });
+
+      const onDocDown = (ev) => {
+        if (btn.contains(ev.target) || pop.contains(ev.target)) return;
+        closeCertYwPopover();
+        document.removeEventListener('mousedown', onDocDown);
+        document.removeEventListener('keydown', onKey);
+      };
+      const onKey = (ev) => {
+        if (ev.key === 'Escape') {
+          closeCertYwPopover();
+          document.removeEventListener('mousedown', onDocDown);
+          document.removeEventListener('keydown', onKey);
+        }
+      };
+      document.addEventListener('mousedown', onDocDown);
+      document.addEventListener('keydown', onKey);
     });
 
     let certSearchTimer = null;
@@ -10877,19 +11254,202 @@
     };
     window.openCertSavedEditModalById = openCertSavedEditModalById;
 
-    if (btnEditSaved) {
-      btnEditSaved.addEventListener('click', () => {
-        const checkedBoxes = Array.from(document.querySelectorAll('#cert-saved-tbody .check-cert-saved-row:checked'));
-        if (checkedBoxes.length === 0) {
-          alert('수정할 내역을 1건 선택해 주세요.');
-          return;
+    const startCertSavedInlineEdit = () => {
+      const checkedBoxes = Array.from(document.querySelectorAll('#cert-saved-tbody .check-cert-saved-row:checked'));
+      if (checkedBoxes.length === 0) {
+        alert('수정할 내역을 1건 이상 선택해 주세요.');
+        return;
+      }
+      const checkedIds = checkedBoxes.map(cb => cb.dataset.id);
+      const targetRows = (state.certSavedRows || []).filter(r => checkedIds.includes(r.id));
+      const editableRows = targetRows.filter(r => !isCertSavedLocked(r));
+      const lockedCnt = targetRows.length - editableRows.length;
+      if (editableRows.length === 0) {
+        alert('선택한 항목이 모두 수정할 수 없는 상태입니다.\n(\'등록완료\' 상태인 건만 수정 가능합니다.)');
+        return;
+      }
+      if (!(state.certEditingIds instanceof Set)) state.certEditingIds = new Set();
+      editableRows.forEach(r => state.certEditingIds.add(r.id));
+      renderCertSavedTable();
+      if (lockedCnt > 0) showToast(`등록완료 ${editableRows.length}건 인라인 수정 모드 (잠긴 ${lockedCnt}건 제외)`);
+      const firstInp = document.querySelector(`#cert-saved-tbody input.cert-inline-inp[data-cert-id="${editableRows[0].id}"]`);
+      firstInp?.focus();
+    };
+
+    document.getElementById('btn-cert-inline-edit-done')?.addEventListener('click', () => {
+      if (state.certEditingIds instanceof Set) state.certEditingIds.clear();
+      renderCertSavedTable();
+    });
+
+    const certSavedTbody = document.getElementById('cert-saved-tbody');
+    if (certSavedTbody) {
+      const commitCertInlineField = (inp) => {
+        const id = inp.dataset.certId;
+        const field = inp.dataset.certField;
+        const row = (state.certSavedRows || []).find(r => r && r.id === id);
+        if (!row || !field || isCertSavedLocked(row)) return;
+
+        if (field === 'qty') {
+          const q = parseSafeInt(inp.value);
+          if (q <= 0) {
+            inp.value = row.qty || 1;
+            return;
+          }
+          row.qty = q;
+        } else if (field === 'from') {
+          row.from = String(inp.value || '').trim();
+        } else {
+          row[field] = String(inp.value || '').trim();
         }
-        if (checkedBoxes.length > 1) {
-          alert('수정은 1건씩 선택하여 진행해 주세요.');
-          return;
+
+        if (field === 'qty' || field === 'from') {
+          const qVal = parseSafeInt(row.qty);
+          const fVal = parseSafeInt(row.from);
+          if (qVal > 0 && fVal > 0) {
+            const nextTo = fVal + qVal - 1;
+            if (checkSerialRangeOverlap(row.formatNo, fVal, nextTo, row.id, row.code, row)) {
+              showToast(`⚠ 제조번호(${fVal}~${nextTo})가 기존 번호와 중복되어 제조번호 TO를 유지합니다.`);
+            } else {
+              row.to = String(nextTo);
+              const toCell = inp.closest('tr')?.querySelector('.col-cert-to');
+              if (toCell) toCell.textContent = formatNumberDisplay(row.to);
+            }
+          }
         }
-        openCertSavedEditModalById(checkedBoxes[0].dataset.id);
+
+        saveLocalCertData();
+        markAsDirty(true);
+        if (typeof saveCertDataToDb === 'function') saveCertDataToDb(true);
+      };
+
+      certSavedTbody.addEventListener('change', (e) => {
+        const inp = e.target.closest('input.cert-inline-inp');
+        if (!inp) return;
+        commitCertInlineField(inp);
       });
+
+      certSavedTbody.addEventListener('keydown', (e) => {
+        const inp = e.target.closest('input.cert-inline-inp');
+        if (!inp) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitCertInlineField(inp);
+          if (state.certEditingIds instanceof Set) {
+            state.certEditingIds.delete(inp.dataset.certId);
+          }
+          renderCertSavedTable();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          if (state.certEditingIds instanceof Set) {
+            state.certEditingIds.delete(inp.dataset.certId);
+          }
+          renderCertSavedTable();
+        }
+      });
+
+      let activeCertCtxCleanup = null;
+      const closeCertCtxMenu = () => {
+        if (activeCertCtxCleanup) {
+          activeCertCtxCleanup();
+          activeCertCtxCleanup = null;
+        }
+        document.querySelectorAll('.cert-saved-context-menu').forEach(el => el.remove());
+      };
+
+      certSavedTbody.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('input.cert-inline-inp')) return;
+        const tr = e.target.closest('tr[data-id]');
+        if (!tr) return;
+        e.preventDefault();
+        closeCertCtxMenu();
+
+        const rowId = tr.dataset.id;
+        let checkedBoxes = Array.from(certSavedTbody.querySelectorAll('.check-cert-saved-row:checked'));
+        if (checkedBoxes.length === 0) {
+          const cb = tr.querySelector('.check-cert-saved-row');
+          if (cb && !cb.disabled) {
+            cb.checked = true;
+            checkedBoxes = [cb];
+          }
+        }
+        if (checkedBoxes.length === 0) {
+          showToast('선택할 수 있는 항목이 없습니다. (일정완료 건 제외)');
+          return;
+        }
+
+        const checkedIds = checkedBoxes.map(cb => cb.dataset.id);
+        const isAnyEditing = (state.certEditingIds instanceof Set) && checkedIds.some(id => state.certEditingIds.has(id));
+
+        const iconEdit = isAnyEditing
+          ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
+          : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
+        const iconPrint = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`;
+        const iconDel = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+
+        const menu = document.createElement('div');
+        menu.className = 'plan-context-palette cert-saved-context-menu';
+        menu.style.zIndex = '9999';
+        menu.innerHTML = `
+          <div class="plan-palette-header">선택 항목 (${checkedIds.length}건)</div>
+          <div class="plan-palette-colors">
+            <button type="button" class="plan-color-item" data-cert-ctx="edit">
+              ${iconEdit}<span>${isAnyEditing ? '수정 완료' : '수정'}</span>
+            </button>
+            <button type="button" class="plan-color-item" data-cert-ctx="sticker">
+              ${iconPrint}<span>스티커 출력</span>
+            </button>
+            <button type="button" class="plan-color-item" data-cert-ctx="delete" style="color:#dc2626;">
+              ${iconDel}<span>삭제</span>
+            </button>
+          </div>
+        `;
+        document.body.appendChild(menu);
+
+        const pw = menu.offsetWidth || 196;
+        const ph = menu.offsetHeight || 130;
+        let left = e.clientX + 12;
+        if (left + pw > window.innerWidth - 8) left = Math.max(8, e.clientX - pw - 8);
+        const top = Math.min(e.clientY, window.innerHeight - ph - 8);
+        menu.style.left = `${Math.max(8, left)}px`;
+        menu.style.top = `${Math.max(8, top)}px`;
+        requestAnimationFrame(() => menu.classList.add('is-visible'));
+
+        menu.addEventListener('click', (ev) => {
+          const btn = ev.target.closest('[data-cert-ctx]');
+          if (!btn) return;
+          const act = btn.dataset.certCtx;
+          closeCertCtxMenu();
+          if (act === 'edit') {
+            if (isAnyEditing) {
+              checkedIds.forEach(id => state.certEditingIds.delete(id));
+              renderCertSavedTable();
+            } else {
+              startCertSavedInlineEdit();
+            }
+          } else if (act === 'delete') {
+            runCertSavedDelete();
+          } else if (act === 'sticker') {
+            if (typeof window.runCertSavedStickerPrint === 'function') window.runCertSavedStickerPrint();
+          }
+        });
+
+        const onDocDown = (ev) => {
+          if (!menu.contains(ev.target)) closeCertCtxMenu();
+        };
+        const onKey = (ev) => {
+          if (ev.key === 'Escape') closeCertCtxMenu();
+        };
+        document.addEventListener('mousedown', onDocDown);
+        document.addEventListener('keydown', onKey);
+        activeCertCtxCleanup = () => {
+          document.removeEventListener('mousedown', onDocDown);
+          document.removeEventListener('keydown', onKey);
+        };
+      });
+    }
+
+    if (btnEditSaved) {
+      btnEditSaved.addEventListener('click', startCertSavedInlineEdit);
     }
 
     const syncCertEditModalTo = () => {
@@ -11095,6 +11655,7 @@
 
       // 년도 + 형식번호(없으면 품목코드) 단위로 로트 순번 및 제조번호 연속성 분석
       const bySeriesGroup = new Map();
+      const cvCompletedMap = typeof aggregateCompletedByCertRow === 'function' ? aggregateCompletedByCertRow() : {};
       allRows.forEach(r => {
         if (!r || !r.id) return;
         const { gk } = getCvSeriesGroupKey(r);
@@ -11196,7 +11757,7 @@
         }
       });
 
-      return { rowIssuesMap, groupMetaMap };
+      return { rowIssuesMap, groupMetaMap, cvCompletedMap };
     };
 
     const getCvCatalogItems = () => {
@@ -11307,7 +11868,7 @@
       const chkAllEl = document.getElementById('cv-check-all');
       if (pillItems) pillItems.textContent = items.length ? `${items.length}개` : '전체';
 
-      const { rowIssuesMap, groupMetaMap } = analyzeCvAllRows();
+      const { rowIssuesMap, groupMetaMap, cvCompletedMap } = analyzeCvAllRows();
       const anomCounts = { ALL: 0, ANY: 0, OVERDUE: 0, NO_PASS: 0, LOT: 0, SERIAL: 0, FAILED: 0 };
 
       // 1) 기본 필터(연도/작업반/상태/선택품목) 적용
@@ -11319,7 +11880,12 @@
           const rLine = String(r.line || r.group || '').trim();
           if (rLine && rLine !== cvState.line) return;
         }
-        if (cvState.status !== 'ALL' && (r.status || '등록완료') !== cvState.status) return;
+        if (cvState.status !== 'ALL') {
+          const effSt = typeof getEffectiveCertRowStatus === 'function'
+            ? getEffectiveCertRowStatus(r, cvCompletedMap)
+            : (r.status || '등록완료');
+          if (effSt !== cvState.status) return;
+        }
         if (items.length > 0 && !items.some(it => rowMatchesCvItem(r, it))) return;
 
         const issues = rowIssuesMap.get(r.id) || [];
@@ -11389,10 +11955,13 @@
       const renderRowHtml = ({ row, issues, sugSerial }) => {
         rowSeq += 1;
         const qtyNum = parseSafeInt(row.qty);
-        const status = row.status || '등록완료';
+        const status = getEffectiveCertRowStatus(row, cvCompletedMap);
         let statusBadge = '';
         let rowClass = '';
-        if (status === '검정신청' || status === '품검요청') {
+        if (status === '실적완료') {
+          statusBadge = `<span class="cert-status-badge status-prod-done">실적완료</span>`;
+          rowClass = 'row-status-perf';
+        } else if (status === '검정신청') {
           const reqCnt = parseSafeInt(row.requestCount);
           const reqLabel = reqCnt > 1 ? `검정신청 (${reqCnt})` : '검정신청';
           statusBadge = `<span class="cert-status-badge status-applied">${reqLabel}</span>`;
@@ -12340,49 +12909,54 @@
       });
     }
 
-    // 3-E. 저장 내역 [선택 삭제] 버튼 (품검요청 및 일정완료 삭제 불가)
+    // 3-E. 저장 내역 [선택 삭제] 함수 (품검요청 및 일정완료 삭제 불가)
+    const runCertSavedDelete = async () => {
+      const checkedBoxes = Array.from(document.querySelectorAll('#cert-saved-tbody .check-cert-saved-row:checked'));
+      if (checkedBoxes.length === 0) {
+        alert('삭제할 일정을 1건 이상 선택해 주세요.');
+        return;
+      }
+
+      const checkedIds = checkedBoxes.map(cb => cb.dataset.id);
+      const targetRows = state.certSavedRows.filter(r => checkedIds.includes(r.id));
+      const isLockedStatus = (st) => st === '일정완료' || st === '검정신청' || st === '품검요청';
+      const validRows = targetRows.filter(r => !isLockedStatus(r.status));
+      const lockedRows = targetRows.filter(r => isLockedStatus(r.status));
+
+      if (validRows.length === 0) {
+        alert('선택한 항목이 모두 [검정신청/일정완료] 상태이므로 삭제할 수 없습니다.');
+        return;
+      }
+
+      let confirmMsg = `선택한 ${validRows.length}건을 삭제하시겠습니까?`;
+      if (lockedRows.length > 0) {
+        confirmMsg += `\n(※ 검정신청·일정완료된 ${lockedRows.length}건은 삭제 대상에서 제외됩니다.)`;
+      }
+      if (!confirm(confirmMsg)) return;
+
+      const validIds = validRows.map(r => r.id);
+      state.certSavedRows = state.certSavedRows.filter(r => !validIds.includes(r.id));
+      state.qualityRows = (state.qualityRows || []).filter(q => !validIds.includes(q.certRowId || q.id));
+      if (state.certEditingIds instanceof Set) {
+        validIds.forEach(id => state.certEditingIds.delete(id));
+      }
+
+      saveLocalCertData();
+      await Promise.all([saveCertDataToDb(true), saveQualityRowsToDb()]);
+      if (typeof window.appendAdminAuditLog === 'function') {
+        window.appendAdminAuditLog('행 삭제', '검정현황', `${validRows.length}건 삭제`);
+      }
+      renderCertSavedTable();
+      renderQualityTable();
+      if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
+      showToast(`${validRows.length}건이 삭제되었습니다.`);
+      if (checkAllCertSaved) checkAllCertSaved.checked = false;
+    };
+
     const btnDelSavedSelected = document.getElementById('btn-cert-del-saved-selected');
     if (btnDelSavedSelected) {
-      btnDelSavedSelected.addEventListener('click', async () => {
-        const checkedBoxes = Array.from(document.querySelectorAll('#cert-saved-tbody .check-cert-saved-row:checked'));
-        if (checkedBoxes.length === 0) {
-          alert('삭제할 일정을 1건 이상 선택해 주세요.');
-          return;
-        }
-
-        const checkedIds = checkedBoxes.map(cb => cb.dataset.id);
-        const targetRows = state.certSavedRows.filter(r => checkedIds.includes(r.id));
-        const isLockedStatus = (st) => st === '일정완료' || st === '검정신청' || st === '품검요청';
-        const validRows = targetRows.filter(r => !isLockedStatus(r.status));
-        const lockedRows = targetRows.filter(r => isLockedStatus(r.status));
-
-        if (validRows.length === 0) {
-          alert('선택한 항목이 모두 [검정신청/일정완료] 상태이므로 삭제할 수 없습니다.');
-          return;
-        }
-
-        let confirmMsg = `선택한 ${validRows.length}건을 삭제하시겠습니까?`;
-        if (lockedRows.length > 0) {
-          confirmMsg += `\n(※ 검정신청·일정완료된 ${lockedRows.length}건은 삭제 대상에서 제외됩니다.)`;
-        }
-        if (!confirm(confirmMsg)) return;
-
-        await withButtonLoading(btnDelSavedSelected, '삭제 중...', async () => {
-          const validIds = validRows.map(r => r.id);
-          state.certSavedRows = state.certSavedRows.filter(r => !validIds.includes(r.id));
-          state.qualityRows = (state.qualityRows || []).filter(q => !validIds.includes(q.certRowId || q.id));
-
-          saveLocalCertData();
-          await Promise.all([saveCertDataToDb(true), saveQualityRowsToDb()]);
-          if (typeof window.appendAdminAuditLog === 'function') {
-            window.appendAdminAuditLog('행 삭제', '검정현황', `${validRows.length}건 삭제`);
-          }
-          renderCertSavedTable();
-          renderQualityTable();
-          if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
-          showToast(`${validRows.length}건이 삭제되었습니다.`);
-          if (checkAllCertSaved) checkAllCertSaved.checked = false;
-        });
+      btnDelSavedSelected.addEventListener('click', () => {
+        withButtonLoading(btnDelSavedSelected, '삭제 중...', runCertSavedDelete);
       });
     }
 
@@ -12417,6 +12991,209 @@
         renderQualityTable();
       });
     });
+
+    const btnQualityExportXlsx = document.getElementById('btn-quality-export-xlsx');
+    if (btnQualityExportXlsx) {
+      btnQualityExportXlsx.addEventListener('click', async () => {
+        const rows = Array.isArray(state._lastQualityPassedFiltered) ? state._lastQualityPassedFiltered : [];
+        if (rows.length === 0) {
+          alert('내려받을 합격완료 내역이 없습니다.');
+          return;
+        }
+        if (typeof ExcelJS === 'undefined') {
+          alert('엑셀 생성 라이브러리(ExcelJS)가 아직 로드되지 않았습니다. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
+        try {
+          const wb = new ExcelJS.Workbook();
+          wb.creator = '생산관리 시스템';
+          wb.created = new Date();
+          const ws = wb.addWorksheet('품질검사_합격완료', {
+            views: [{ state: 'frozen', ySplit: 3 }]
+          });
+
+          const headers = [
+            'No', '상태', '검사일자', '검사자', '구분', '작업반',
+            '품목코드', '품명', '규격', '형식번호', '작성일자', '수검일자',
+            '생산주차', '신청수량', '로트번호', '제조번호 FROM', '제조번호 TO',
+            '합격표시번호', '현장명 (비고)', '외함색상', '요청부서',
+            '감지', '제어', '가스'
+          ];
+          const colWidths = [
+            6, 11, 13, 11, 8, 11,
+            15, 24, 22, 13, 13, 13,
+            13, 11, 13, 13, 13,
+            18, 22, 12, 12,
+            8, 8, 8
+          ];
+          ws.columns = colWidths.map(w => ({ width: w }));
+
+          // 1행: 제목 배너
+          ws.mergeCells(1, 1, 1, headers.length);
+          const titleCell = ws.getCell(1, 1);
+          titleCell.value = '품질검사 합격완료 목록';
+          titleCell.font = { name: '맑은 고딕', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+          titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF065F46' } };
+          titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+          ws.getRow(1).height = 28;
+
+          // 2행: 출력 메타 정보
+          const now = new Date();
+          const pad2 = n => String(n).padStart(2, '0');
+          const stamp = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+          const sumQtyAll = rows.reduce((a, r) => a + parseSafeInt(r.qty), 0);
+          ws.mergeCells(2, 1, 2, headers.length);
+          const metaCell = ws.getCell(2, 1);
+          metaCell.value = `출력일시: ${stamp}   |   총 ${rows.length.toLocaleString()}건   |   신청수량 합계: ${sumQtyAll.toLocaleString()} EA`;
+          metaCell.font = { name: '맑은 고딕', size: 9.5, italic: true, color: { argb: 'FF334155' } };
+          metaCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+          metaCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+          ws.getRow(2).height = 20;
+
+          // 3행: 헤더
+          const hdrRow = ws.getRow(3);
+          hdrRow.height = 24;
+          headers.forEach((h, i) => {
+            const c = hdrRow.getCell(i + 1);
+            c.value = h;
+            c.font = { name: '맑은 고딕', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+            c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+            c.border = {
+              top: { style: 'thin', color: { argb: 'FF475569' } },
+              bottom: { style: 'medium', color: { argb: 'FF0F172A' } },
+              left: { style: 'thin', color: { argb: 'FF475569' } },
+              right: { style: 'thin', color: { argb: 'FF475569' } }
+            };
+          });
+          ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: headers.length } };
+
+          const thinBorder = {
+            top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+          };
+
+          let ttlSensor = 0, ttlCtrl = 0, ttlGas = 0;
+          rows.forEach((row, idx) => {
+            const rNum = 4 + idx;
+            const qtyNum = parseSafeInt(row.qty);
+            const fromNum = row.from ? parseSafeInt(row.from) : '';
+            const toNum = row.to ? parseSafeInt(row.to) : '';
+            const sNum = row.sensor !== undefined && row.sensor !== '' ? parseSafeInt(row.sensor) : '';
+            const cNum = row.ctrl !== undefined && row.ctrl !== '' ? parseSafeInt(row.ctrl) : '';
+            const gNum = row.gas !== undefined && row.gas !== '' ? parseSafeInt(row.gas) : '';
+            if (typeof sNum === 'number') ttlSensor += sNum;
+            if (typeof cNum === 'number') ttlCtrl += cNum;
+            if (typeof gNum === 'number') ttlGas += gNum;
+
+            const passDateStr = row.qualityPassDate || (row.completedAt ? formatDateYMD(new Date(Number(row.completedAt))) : '-');
+            const inspectorStr = row.qualityInspector || '-';
+            const dispName = getDisplayNameByCode(row.code, row.name) || '-';
+
+            const vals = [
+              idx + 1,
+              '합격완료',
+              passDateStr,
+              inspectorStr,
+              row.type || '품질',
+              row.group || '-',
+              row.code || '-',
+              dispName,
+              row.spec || '-',
+              row.formatNo || '-',
+              row.writeDate || '-',
+              row.inspectDate || '-',
+              row.weekDate || '-',
+              qtyNum,
+              row.lotNo || '-',
+              fromNum === '' ? '-' : fromNum,
+              toNum === '' ? '-' : toNum,
+              row.passNo || '-',
+              row.site || '-',
+              row.color || '-',
+              row.dept || '-',
+              sNum === '' ? '-' : sNum,
+              cNum === '' ? '-' : cNum,
+              gNum === '' ? '-' : gNum
+            ];
+
+            const xlRow = ws.getRow(rNum);
+            xlRow.height = 20;
+            const isEven = idx % 2 === 1;
+            vals.forEach((v, colIdx) => {
+              const cell = xlRow.getCell(colIdx + 1);
+              cell.value = v;
+              cell.font = { name: '맑은 고딕', size: 9.5, color: { argb: 'FF1E293B' } };
+              cell.border = thinBorder;
+              if (isEven) {
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+              }
+              if (colIdx === 1) {
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+                cell.font = { name: '맑은 고딕', size: 9.5, bold: true, color: { argb: 'FF065F46' } };
+                cell.alignment = { vertical: 'middle', horizontal: 'center' };
+              } else if ([13, 15, 16, 21, 22, 23].includes(colIdx) && typeof v === 'number') {
+                cell.numFmt = '#,##0';
+                cell.alignment = { vertical: 'middle', horizontal: 'right' };
+                if (colIdx === 13) cell.font = { name: '맑은 고딕', size: 9.5, bold: true, color: { argb: 'FF1D4ED8' } };
+              } else if ([7, 8, 17, 18].includes(colIdx)) {
+                cell.alignment = { vertical: 'middle', horizontal: 'left' };
+              } else {
+                cell.alignment = { vertical: 'middle', horizontal: 'center' };
+              }
+            });
+          });
+
+          // 마지막 행: 합계
+          const sumRowNum = 4 + rows.length;
+          const sumRow = ws.getRow(sumRowNum);
+          sumRow.height = 23;
+          ws.mergeCells(sumRowNum, 1, sumRowNum, 13);
+          for (let c = 1; c <= headers.length; c++) {
+            const cell = sumRow.getCell(c);
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+            cell.font = { name: '맑은 고딕', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+            cell.border = {
+              top: { style: 'medium', color: { argb: 'FF64748B' } },
+              bottom: { style: 'medium', color: { argb: 'FF0F172A' } },
+              left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+              right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+            };
+          }
+          sumRow.getCell(1).value = `합계 (총 ${rows.length.toLocaleString()}건)`;
+          sumRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'right', indent: 1 };
+          sumRow.getCell(14).value = sumQtyAll;
+          sumRow.getCell(14).numFmt = '#,##0';
+          sumRow.getCell(14).alignment = { vertical: 'middle', horizontal: 'right' };
+          sumRow.getCell(22).value = ttlSensor;
+          sumRow.getCell(22).numFmt = '#,##0';
+          sumRow.getCell(22).alignment = { vertical: 'middle', horizontal: 'right' };
+          sumRow.getCell(23).value = ttlCtrl;
+          sumRow.getCell(23).numFmt = '#,##0';
+          sumRow.getCell(23).alignment = { vertical: 'middle', horizontal: 'right' };
+          sumRow.getCell(24).value = ttlGas;
+          sumRow.getCell(24).numFmt = '#,##0';
+          sumRow.getCell(24).alignment = { vertical: 'middle', horizontal: 'right' };
+
+          const buf = await wb.xlsx.writeBuffer();
+          const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `품질검사_합격완료목록_${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.xlsx`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast(`합격완료 ${rows.length}건을 서식 포함 엑셀(.xlsx)로 내려받았습니다.`);
+        } catch (err) {
+          console.error('[QualityExportXlsx]', err);
+          alert('엑셀 파일 생성 중 오류가 발생했습니다: ' + (err?.message || err));
+        }
+      });
+    }
 
     const btnQualityPass = document.getElementById('btn-quality-pass');
     if (btnQualityPass) {
@@ -12567,6 +13344,16 @@
       });
     }
 
+    const qualFilterYearSel = document.getElementById('quality-filter-year');
+    if (qualFilterYearSel) {
+      qualFilterYearSel.addEventListener('change', (e) => {
+        state.qualityFilterYear = e.target.value || 'ALL';
+        state.qualityPassedPage = 1;
+        renderQualityTable();
+        updateQualityFilterPill();
+      });
+    }
+
     const qualFilterWeekSel = document.getElementById('quality-filter-week');
     if (qualFilterWeekSel) {
       qualFilterWeekSel.addEventListener('change', (e) => {
@@ -12638,6 +13425,9 @@
       const pill = document.getElementById('quality-filter-status-pill');
       if (!pill) return;
       const parts = [];
+      if (state.qualityViewMode === 'passed' && state.qualityFilterYear && state.qualityFilterYear !== 'ALL') {
+        parts.push(`연도: ${state.qualityFilterYear}년`);
+      }
       if (state.qualityFilterWeek && state.qualityFilterWeek !== 'ALL') parts.push(`주차: ${state.qualityFilterWeek}`);
       if (state.qualityFilterStatus && state.qualityFilterStatus !== 'ALL') {
         parts.push(`상태: ${state.qualityFilterStatus === 'done' ? '실적완료' : '검사대기'}`);
@@ -13375,7 +14165,7 @@
         if (modal) modal.style.display = 'none';
       };
 
-      document.getElementById('btn-cert-sticker-print')?.addEventListener('click', () => {
+      const runCertSavedStickerPrint = () => {
         const checkedBoxes = Array.from(document.querySelectorAll('#cert-saved-tbody .check-cert-saved-row:checked'));
         if (checkedBoxes.length === 0) {
           alert('스티커를 출력할 내역을 1건 이상 선택해 주세요.');
@@ -13385,7 +14175,10 @@
           .map(chk => (state.certSavedRows || []).find(r => r && r.id === chk.dataset.id))
           .filter(Boolean);
         if (rows.length) openCertStickerModal(rows);
-      });
+      };
+      window.runCertSavedStickerPrint = runCertSavedStickerPrint;
+
+      document.getElementById('btn-cert-sticker-print')?.addEventListener('click', runCertSavedStickerPrint);
 
       $('cs-queue-list')?.addEventListener('click', (e) => {
         const chip = e.target.closest('[data-cs-qidx]');
@@ -17839,6 +18632,7 @@
     const hiddenSet = new Set(pd.hiddenItemGroups || []);
     const computedRows = masterItems
       .filter(item => (item.useYn || '사용') === '사용')
+      .filter(item => isCertMasterItemActiveInYear(item, pd.year || '2026'))
       .filter(item => {
         const ig = (item.itemGroup || '').trim();
         if (ig && hiddenSet.has(ig)) return false;
@@ -18834,7 +19628,7 @@
         const addW53BtnHtml = (gh.id === 'W52' && canAddW53)
           ? `<button type="button" class="plan-add-w53-btn" data-add-w53="1" title="53주차(W53) 열 추가">+</button>`
           : '';
-        headRow1 += `<th colspan="${gh.colspan}" class="plan-week-header-cell" data-week-id="${gh.id}" title="클릭하여 주차/날짜 라벨 수정">${escapeHtmlPlan(gh.label)}${addW53BtnHtml}</th>`;
+        headRow1 += `<th colspan="${gh.colspan}" class="plan-week-header-cell" data-week-id="${gh.id}">${escapeHtmlPlan(gh.label)}${addW53BtnHtml}</th>`;
       }
     });
     headRow1 += '</tr>';
@@ -18893,9 +19687,11 @@
 
     const unitDivisor = pd.stockAmountUnit === '천만원' ? 10000000 : (pd.stockAmountUnit === '백만원' ? 1000000 : 10000);
     const certStatusMap = {};
+    const planCompletedMap = typeof aggregateCompletedByCertRow === 'function' ? aggregateCompletedByCertRow() : {};
     const getCertStageRank = (st) => {
-      if (st === '일정완료') return 3;
-      if (st === '검정신청' || st === '품검요청') return 2;
+      if (st === '일정완료') return 4;
+      if (st === '실적완료' || st === '품검요청') return 3;
+      if (st === '검정신청') return 2;
       return 1; // 등록완료 / 부적합 등
     };
     (state.certSavedRows || []).forEach(r => {
@@ -18906,14 +19702,14 @@
       if (pd.year && rYear && rYear !== String(pd.year)) return;
       const key = `${code}__${wId}`;
       const qty = parseSafeInt(r.qty);
-      const st = r.status || '등록완료';
+      const st = getEffectiveCertRowStatus(r, planCompletedMap);
       const rank = getCertStageRank(st);
       if (!certStatusMap[key]) {
         certStatusMap[key] = { totalQty: 0, doneQty: 0, minRank: rank, statusQty: {} };
       }
       const entry = certStatusMap[key];
       entry.totalQty += qty;
-      if (st === '일정완료') entry.doneQty += qty;
+      if (st === '일정완료' || st === '실적완료') entry.doneQty += qty;
       if (rank < entry.minRank) entry.minRank = rank;
       entry.statusQty[st] = (entry.statusQty[st] || 0) + qty;
     });
@@ -19005,18 +19801,19 @@
           const stInfo = certStatusMap[`${row.code}__${col.weekId}`];
           if (pQty > 0 && stInfo && stInfo.totalQty > 0) {
             let effRank = stInfo.minRank;
-            if (effRank === 3 && stInfo.doneQty < pQty) {
+            if (effRank >= 3 && stInfo.doneQty < pQty) {
               effRank = 1; // 일부 수량만 등록·완료된 경우 아직 미등록 잔량이 있으므로 등록완료(회색)로 표시
             }
             const stageMeta = {
               1: { cls: ' plan-cert-reg', label: '등록완료' },
               2: { cls: ' plan-cert-apply', label: '검정신청' },
-              3: { cls: ' plan-cert-done', label: '생산완료' }
+              3: { cls: ' plan-cert-perf', label: '실적완료' },
+              4: { cls: ' plan-cert-done', label: '일정완료' }
             }[effRank];
             certCls = stageMeta.cls;
             const statusParts = Object.entries(stInfo.statusQty)
               .filter(([, q]) => q > 0)
-              .map(([s, q]) => `${s === '일정완료' ? '생산완료' : (s === '품검요청' ? '검정신청' : s)} ${q.toLocaleString()}`);
+              .map(([s, q]) => `${s === '품검요청' ? '실적완료' : s} ${q.toLocaleString()}`);
             const detailStr = statusParts.length > 1 ? ` [${statusParts.join(' · ')}]` : '';
             titleText = `${stageMeta.label} (${stInfo.totalQty.toLocaleString()} / ${pQty.toLocaleString()})${detailStr}`;
           } else if (pQty > 0) {
@@ -19050,7 +19847,10 @@
           ? `<span class="plan-split-mark" aria-hidden="true">÷${splitParts.length}</span>`
           : '';
         const titleAttr = titleText ? ` title="${escapeHtmlPlan(titleText)}"` : '';
-        let cellContentHtml = `${disp}${splitMarkHtml}`;
+        const valHtml = cellColor
+          ? `<span class="plan-val-pill is-${cellColor}">${disp || '-'}</span>`
+          : disp;
+        let cellContentHtml = `${valHtml}${splitMarkHtml}`;
         if (row.isGroupRow && col.key === 'name') {
           const escG = escapeHtmlPlan(row.itemGroup);
           const arrow = row.isExpanded ? '▼' : '▶';
@@ -19085,9 +19885,24 @@
     return { r1, r2, c1, c2 };
   }
 
+  function positionPlanMemoPopover(td) {
+    const pop = document.getElementById('plan-memo-popover');
+    if (!pop || !td) return;
+    const rect = td.getBoundingClientRect();
+    const pw = pop.offsetWidth || 250;
+    const ph = pop.offsetHeight || 170;
+    let left = rect.right + 8;
+    let top = rect.top - 4;
+    if (left + pw + 10 > window.innerWidth) left = Math.max(10, rect.left - pw - 8);
+    if (top + ph + 10 > window.innerHeight) top = Math.max(10, window.innerHeight - ph - 12);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  }
+
   function showPlanMemoPopoverForActiveCell() {
     const pop = document.getElementById('plan-memo-popover');
     const body = document.getElementById('plan-memo-popover-body');
+    const editBtn = document.getElementById('btn-plan-memo-edit');
     if (!pop || !body) return;
 
     const act = planGridState.anchor;
@@ -19109,16 +19924,10 @@
       return;
     }
 
+    if (editBtn) editBtn.style.display = '';
     body.textContent = row.memos[col.key];
-    const rect = td.getBoundingClientRect();
-    let left = rect.right + 8;
-    let top = rect.top - 4;
-    if (left + 240 > window.innerWidth) left = Math.max(10, rect.left - 238);
-    if (top + 150 > window.innerHeight) top = Math.max(10, window.innerHeight - 160);
-
-    pop.style.left = `${left}px`;
-    pop.style.top = `${top}px`;
     pop.classList.add('is-visible');
+    positionPlanMemoPopover(td);
   }
 
   function hidePlanMemoPopover() {
@@ -20082,14 +20891,67 @@
     const row = planGridState.rows[act.r];
     const col = planGridState.columns[act.c];
     if (!row || !col) return;
+
+    const pop = document.getElementById('plan-memo-popover');
+    const body = document.getElementById('plan-memo-popover-body');
+    const editBtn = document.getElementById('btn-plan-memo-edit');
+    const tbody = document.getElementById('plan-grid-tbody');
+    const td = tbody?.querySelector(`td[data-r="${act.r}"][data-c="${act.c}"]`);
+    if (!pop || !body || !td) return;
+
     const existing = (row.memos && row.memos[col.key]) || '';
-    const nextMemo = prompt(`[${row.code} · ${col.label.replace(/<[^>]*>/g, ' ')}] 메모 내용을 입력하세요:`, existing);
-    if (nextMemo === null) return;
-    pushPlanUndoSnapshot();
-    setPlanCellMemo(row.code, col.key, nextMemo);
-    saveLocalPlanData();
-    markAsDirty(true);
-    renderPlanModule();
+    if (editBtn) editBtn.style.display = 'none';
+    body.innerHTML = `
+      <textarea class="plan-memo-textarea" id="plan-memo-inline-ta" placeholder="메모 내용을 입력하세요 (비우고 저장 시 삭제)"></textarea>
+      <div class="plan-memo-edit-actions">
+        <button type="button" class="plan-memo-act-cancel" id="btn-plan-memo-cancel">취소</button>
+        <button type="button" class="plan-memo-act-save" id="btn-plan-memo-save">저장</button>
+      </div>
+    `;
+    const ta = document.getElementById('plan-memo-inline-ta');
+    if (ta) ta.value = existing;
+
+    pop.classList.add('is-visible');
+    positionPlanMemoPopover(td);
+
+    if (ta) {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }
+
+    const commitMemo = () => {
+      const nextMemo = ta ? ta.value : '';
+      pushPlanUndoSnapshot();
+      setPlanCellMemo(row.code, col.key, nextMemo);
+      saveLocalPlanData();
+      markAsDirty(true);
+      renderPlanModule();
+    };
+
+    const cancelMemo = () => {
+      if (existing) showPlanMemoPopoverForActiveCell();
+      else hidePlanMemoPopover();
+    };
+
+    document.getElementById('btn-plan-memo-save')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      commitMemo();
+    });
+    document.getElementById('btn-plan-memo-cancel')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      cancelMemo();
+    });
+    ta?.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' && !ev.shiftKey) {
+        ev.preventDefault();
+        commitMemo();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cancelMemo();
+      }
+    });
+    ta?.addEventListener('mousedown', (ev) => ev.stopPropagation());
   }
 
   function initPlanEventListeners() {
@@ -20573,18 +21435,6 @@
         return;
       }
 
-      const th = e.target.closest('.plan-week-header-cell');
-      if (!th) return;
-      const weekId = th.dataset.weekId;
-      const week = (state.planData?.weeks || []).find(w => w.id === weekId);
-      if (!week) return;
-      const nextLabel = prompt(`${weekId} 주차 헤더명을 수정하세요:`, week.label);
-      if (nextLabel !== null && nextLabel.trim() !== '') {
-        week.label = nextLabel.trim();
-        saveLocalPlanData();
-        markAsDirty(true);
-        renderPlanModule();
-      }
     });
 
     // 기초·최소·최대재고 업로드 공통 함수
@@ -21348,7 +22198,15 @@
         : '분할이 해제(병합)되었습니다.');
     });
 
-    document.getElementById('btn-plan-memo-edit')?.addEventListener('click', promptMemoForActiveCell);
+    document.getElementById('btn-plan-memo-edit')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      promptMemoForActiveCell();
+    });
+    document.getElementById('plan-memo-popover-body')?.addEventListener('dblclick', (ev) => {
+      if (ev.target.closest('textarea, button')) return;
+      ev.stopPropagation();
+      promptMemoForActiveCell();
+    });
     document.getElementById('btn-plan-memo-close')?.addEventListener('click', hidePlanMemoPopover);
 
     // 마우스 선택, 범위 드래그 & ALT + 드래그 주차 이동
@@ -29774,6 +30632,8 @@
         sensor: '',
         ctrl: '',
         gas: '',
+        startYm: '2026-01',
+        endYm: '2099-12',
         _isNewDraft: true
       };
     };
@@ -29845,6 +30705,10 @@
       enterCertMasterEditMode(false);
     });
 
+    document.getElementById('chk-cert-master-show-disc')?.addEventListener('change', () => {
+      state.certMasterPage = 1;
+      renderCertMasterTable();
+    });
     document.getElementById('btn-cert-inline-add-row')?.addEventListener('click', () => {
       if (!state.certMasterEditMode) return;
       const newItem = insertNewCertDraftRowAtTop();
@@ -29883,7 +30747,11 @@
         seenCodes.add(normCode);
       }
 
-      cleaned.forEach(item => { delete item._isNewDraft; });
+      cleaned.forEach(item => {
+        delete item._isNewDraft;
+        item.startYm = normalizeCertYmInput(item.startYm, '2026-01');
+        item.endYm = normalizeCertYmInput(item.endYm, '2099-12');
+      });
       state.certMasterItems = cleaned;
 
       saveLocalCertData();
@@ -29913,7 +30781,13 @@
         if (!el || !tr) return;
         const item = (state.certMasterItems || []).find(i => i.id === tr.dataset.id);
         if (!item) return;
-        item[el.dataset.f] = el.value.trim();
+        const f = el.dataset.f;
+        let val = el.value.trim();
+        if (e.type === 'change' && (f === 'startYm' || f === 'endYm')) {
+          val = normalizeCertYmInput(val, f === 'startYm' ? '2026-01' : '2099-12');
+          el.value = val;
+        }
+        item[f] = val;
       };
       masterTbody.addEventListener('input', syncMasterEditField);
       masterTbody.addEventListener('change', syncMasterEditField);
@@ -31952,6 +32826,37 @@
     return '등록완료';
   }
 
+  function getEffectiveCertRowStatus(cRow, completedMap) {
+    if (!cRow) return '등록완료';
+    const raw = String(cRow.status || '등록완료').trim();
+    if (raw === '일정완료' || raw === '검정완료') return '일정완료';
+    if (raw === '부적합') return '부적합';
+    if (raw === '품검요청' || raw === '실적완료') return '실적완료';
+    const lotQty = parseSafeInt(cRow.qty);
+    if (lotQty > 0 && typeof aggregateCompletedByCertRow === 'function') {
+      const cMap = completedMap || aggregateCompletedByCertRow();
+      const comp = cMap[cRow.id] || { assembly: 0, inspect: 0, pack: 0 };
+      const lineName = String(cRow.group || '').trim();
+      const itemState = typeof getInspItemState === 'function' ? getInspItemState(cRow) : null;
+      const itemCfg = typeof getInspItemLinkConfig === 'function'
+        ? getInspItemLinkConfig(cRow.code, lineName)
+        : { excludedProcs: {}, groups: [] };
+      const excl = typeof getEffectiveExcludedProcs === 'function'
+        ? getEffectiveExcludedProcs(cRow, itemState, itemCfg)
+        : {};
+      const activeGroups = typeof getEffectiveProcGroups === 'function'
+        ? getEffectiveProcGroups(itemCfg, excl)
+        : [['assembly'], ['inspect', 'pack']];
+      const perfGroups = typeof getInspPerfCompletionGroups === 'function'
+        ? getInspPerfCompletionGroups(cRow, itemCfg, excl)
+        : activeGroups;
+      const activeTotals = perfGroups.map(grp => Math.max(...grp.map(p => comp[p] || 0)));
+      const lotTotalActual = activeTotals.length > 0 ? Math.min(...activeTotals) : Math.max(comp.inspect || 0, comp.pack || 0, comp.assembly || 0);
+      if (lotTotalActual >= lotQty) return '실적완료';
+    }
+    return raw === '검정신청' ? '검정신청' : '등록완료';
+  }
+
   function getCalSchedStatusMeta(status) {
     switch (status) {
       case '일정완료': return { label: '일정완료', dotCls: 'st-done' };
@@ -32076,9 +32981,8 @@
       const activeTotals = perfGroups.map(grp => Math.max(...grp.map(p => sumsObj[p] || 0)));
       const lotTotalActual = activeTotals.length > 0 ? Math.min(...activeTotals) : Math.max(sumInspect, sumPack, sumAssembly);
       const lotRemainQty = Math.max(0, lotQty - lotTotalActual);
-      const isQualityItem = String(cRow.type || '').trim() === '품질';
       const effectiveStatus = (status !== '일정완료' && ((lotQty > 0 && lotTotalActual >= lotQty) || String(cRow.status || '').trim() === '품검요청'))
-        ? (isQualityItem ? '실적완료' : '일정완료')
+        ? '실적완료'
         : status;
 
       const allDates = new Set([...Object.keys(effectiveGoals), ...Object.keys(dailyPlans), ...Object.keys(actualDates)]);
@@ -37996,12 +38900,14 @@
       }
       return { label: '미신청', normStatus: '미신청', cls: 'is-none', dotCls: 'rp-dot-none', rowCls: '', isSent: false, isEditableInCert: false, isLocked: false };
     }
-    const raw = String(match.status || '').trim();
-    const st = raw === '검정완료' ? '일정완료' : (typeof normalizeCalSchedStatus === 'function' ? normalizeCalSchedStatus(raw) : (raw || '등록완료'));
+    const st = getEffectiveCertRowStatus(match);
     if (st === '일정완료') {
       return { label: '일정완료', normStatus: '일정완료', cls: 'is-applied', dotCls: 'rp-dot-done', rowCls: 'is-rp-row-completed is-rp-row-locked', isSent: true, isEditableInCert: false, isLocked: true };
     }
-    if (st === '검정신청' || st === '품검요청') {
+    if (st === '실적완료') {
+      return { label: '실적완료', normStatus: '실적완료', cls: 'is-applied', dotCls: 'rp-dot-perf', rowCls: 'is-rp-row-applied is-rp-row-locked', isSent: true, isEditableInCert: false, isLocked: true };
+    }
+    if (st === '검정신청') {
       return { label: '검정신청', normStatus: '검정신청', cls: 'is-applied', dotCls: 'rp-dot-apply', rowCls: 'is-rp-row-applied is-rp-row-locked', isSent: true, isEditableInCert: false, isLocked: true };
     }
     return { label: '검정등록', normStatus: '등록완료', cls: 'is-registered', dotCls: 'rp-dot-reg', rowCls: 'is-rp-row-registered', isSent: true, isEditableInCert: true, isLocked: false };
@@ -38550,8 +39456,7 @@
       if (col.key === '_no') {
         return `<th class="${fixedCls}${col.cls}"${styleAttr}>NO</th>`;
       }
-      const dragAttr = canEdit ? ' draggable="true" title="드래그하여 열 순서 변경"' : '';
-      return `<th class="${fixedCls}${col.cls}"${styleAttr} data-col-key="${col.key}"${dragAttr}>${esc(col.label)}</th>`;
+      return `<th class="${fixedCls}${col.cls}"${styleAttr} data-col-key="${col.key}">${esc(col.label)}</th>`;
     }).join('');
   }
 
@@ -38727,82 +39632,7 @@
   }
 
   function initReceiverPlanEvents() {
-    // 수신기계획 열 헤더 드래그 순서 변경 (수정 권한 있는 사용자만 가능)
-    const rpThead = document.querySelector('#rp-excel-table thead');
-    if (rpThead) {
-      let draggingColKey = null;
-
-      const clearColDragVisuals = () => {
-        rpThead.querySelectorAll('th').forEach(th => {
-          th.classList.remove('rp-col-dragging', 'rp-col-drop-left', 'rp-col-drop-right');
-        });
-      };
-
-      rpThead.addEventListener('dragstart', (e) => {
-        const th = e.target.closest('th[data-col-key]');
-        if (!th || !canEditReceiverPlan()) {
-          e.preventDefault();
-          return;
-        }
-        draggingColKey = th.dataset.colKey;
-        th.classList.add('rp-col-dragging');
-        if (e.dataTransfer) {
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', draggingColKey);
-        }
-      });
-
-      rpThead.addEventListener('dragover', (e) => {
-        if (!draggingColKey || !canEditReceiverPlan()) return;
-        const targetTh = e.target.closest('th[data-col-key]');
-        if (!targetTh || targetTh.dataset.colKey === draggingColKey) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-
-        rpThead.querySelectorAll('th').forEach(th => th.classList.remove('rp-col-drop-left', 'rp-col-drop-right'));
-        const rect = targetTh.getBoundingClientRect();
-        const isLeft = e.clientX < rect.left + rect.width / 2;
-        targetTh.classList.add(isLeft ? 'rp-col-drop-left' : 'rp-col-drop-right');
-      });
-
-      rpThead.addEventListener('drop', (e) => {
-        if (!draggingColKey || !canEditReceiverPlan()) return;
-        e.preventDefault();
-        const targetTh = e.target.closest('th[data-col-key]');
-        const draggedKey = draggingColKey;
-        draggingColKey = null;
-        const wasLeft = targetTh && targetTh.classList.contains('rp-col-drop-left');
-        clearColDragVisuals();
-
-        if (!targetTh || targetTh.dataset.colKey === draggedKey) return;
-        const targetKey = targetTh.dataset.colKey;
-        const cols = rpGridState.columns;
-        const fromIdx = cols.findIndex(c => c.key === draggedKey);
-        if (fromIdx < 2) return;
-
-        const [moved] = cols.splice(fromIdx, 1);
-        let toIdx = cols.findIndex(c => c.key === targetKey);
-        if (toIdx < 2) {
-          cols.splice(fromIdx, 0, moved);
-          return;
-        }
-        if (!wasLeft) toIdx += 1;
-        cols.splice(toIdx, 0, moved);
-
-        recalcRpFixedCols(cols);
-        saveRpColumnOrder(cols);
-        scheduleUserPrefsSave();
-        rpGridState.anchor = null;
-        rpGridState.focus = null;
-        renderReceiverPlanModule();
-        showToast('열 순서가 내 화면 설정으로 저장되었습니다.');
-      });
-
-      rpThead.addEventListener('dragend', () => {
-        draggingColKey = null;
-        clearColDragVisuals();
-      });
-    }
+    // 수신기계획 열 헤더 순서 고정 (드래그 이동 비활성화)
 
     // 수신기계획 행 드래그 순서 변경 (수정 권한 있는 사용자만 가능)
     const rpTbody = document.getElementById('rp-excel-tbody');
@@ -41149,30 +41979,20 @@
         expiresAt: Number(obj.expiresAt) || (Date.now() + AUTH_SESSION_DURATION_MS),
         storage: obj.storage === 'local' ? 'local' : 'session'
       };
-      // 새 창에 세션 복사 (로그인 유지 해제/게스트 포함)
+      // 새 창에 세션 복사 (항상 sessionStorage만 사용, 1회성 핸드오프 소비)
+      safeLocalRemoveItem(AUTH_HANDOFF_KEY);
       const payload = JSON.stringify({ loginId: nextSess.loginId, expiresAt: nextSess.expiresAt });
-      if (nextSess.storage === 'local') {
-        if (!safeLocalSetItem(STORAGE_KEYS.AUTH_SESSION, payload)) {
-          safeSessionSetItem(STORAGE_KEYS.AUTH_SESSION, payload);
-        }
-      } else {
-        safeSessionSetItem(STORAGE_KEYS.AUTH_SESSION, payload);
-      }
-      inMemoryAuthSession = { ...nextSess };
-      return nextSess;
+      safeSessionSetItem(STORAGE_KEYS.AUTH_SESSION, payload);
+      inMemoryAuthSession = { ...nextSess, storage: 'session' };
+      return inMemoryAuthSession;
     } catch (e) {
       return null;
     }
   }
 
   function getSavedAuthSession() {
-    try {
-      const localRaw = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
-      if (localRaw) {
-        const parsed = parseAuthSessionRaw(localRaw);
-        if (parsed) return { ...parsed, storage: 'local' };
-      }
-    } catch (e) { /* ignore */ }
+    // 창/브라우저 종료 시 항상 재로그인하도록 localStorage 세션은 사용하지 않음
+    safeLocalRemoveItem(STORAGE_KEYS.AUTH_SESSION);
     try {
       const sessRaw = sessionStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
       if (sessRaw) {
@@ -41191,15 +42011,9 @@
   function saveAuthSession(loginId, keepLogin, expiresAt = Date.now() + AUTH_SESSION_DURATION_MS) {
     safeLocalRemoveItem(STORAGE_KEYS.AUTH_SESSION);
     safeSessionRemoveItem(STORAGE_KEYS.AUTH_SESSION);
-    inMemoryAuthSession = { loginId, expiresAt, storage: keepLogin ? 'local' : 'session' };
+    inMemoryAuthSession = { loginId, expiresAt, storage: 'session' };
     const payload = JSON.stringify({ loginId, expiresAt });
-    if (keepLogin) {
-      if (!safeLocalSetItem(STORAGE_KEYS.AUTH_SESSION, payload)) {
-        safeSessionSetItem(STORAGE_KEYS.AUTH_SESSION, payload);
-      }
-    } else {
-      safeSessionSetItem(STORAGE_KEYS.AUTH_SESSION, payload);
-    }
+    safeSessionSetItem(STORAGE_KEYS.AUTH_SESSION, payload);
   }
 
   function extendAuthSession(extraMs = AUTH_EXTEND_DURATION_MS, accumulate = false) {
@@ -42138,7 +42952,7 @@
       const idVal = (document.getElementById('auth-login-id')?.value || '').trim();
       const pwVal = document.getElementById('auth-login-pw')?.value || '';
       const saveId = !!document.getElementById('auth-save-id')?.checked;
-      const keepLogin = !!document.getElementById('auth-keep-login')?.checked;
+      const keepLogin = false;
 
       const idEl = document.getElementById('auth-login-id');
       const pwEl = document.getElementById('auth-login-pw');
@@ -45316,17 +46130,143 @@
       } catch (e) { /* ignore */ }
     };
 
-    const downloadAdminFullBackupJson = () => {
-      const inspV2Map = {};
-      getLocalPrefixKeys(STORAGE_KEYS.INSP_V2_PREFIX).forEach(k => {
-        try { inspV2Map[k.slice(STORAGE_KEYS.INSP_V2_PREFIX.length)] = JSON.parse(localStorage.getItem(k)); } catch (e) { /* ignore */ }
-      });
-      const dailyV2Map = {};
-      getLocalPrefixKeys(STORAGE_KEYS.DAILY_V2_PREFIX).forEach(k => {
-        try { dailyV2Map[k.slice(STORAGE_KEYS.DAILY_V2_PREFIX.length)] = JSON.parse(localStorage.getItem(k)); } catch (e) { /* ignore */ }
-      });
+    const safeJsonGet = (key, fallback = null) => {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) { return fallback; }
+    };
+
+    const safeJsonSet = (key, val) => {
+      try {
+        if (val === null || val === undefined) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(val));
+      } catch (e) { /* ignore */ }
+    };
+
+    const ADMIN_MODULE_DEFS = [
+      { key: 'biz_plan', name: '사업계획', desc: '사업물량 집계 · 단가 · 공수 데이터' },
+      { key: 'plan', name: '생산계획', desc: '연간/월간/주차별 생산계획 그리드' },
+      { key: 'receiver', name: '수신기계획', desc: '수신기 수주 및 납품·검정 연계 일정' },
+      { key: 'smt', name: 'SMT계획', desc: 'SMT 월간계획 · 모델 · LOT 관리 · 재고현황' },
+      { key: 'coating', name: '코팅·수삽계획', desc: '감지기 코팅 · 유도등 수삽 · 불출일정' },
+      { key: 'cert', name: '검정현황', desc: '저장된 검정 내역 (일정완료·품검요청 잠금 포함) 및 작성중 목록' },
+      { key: 'attendance', name: '캘린더 · 근태관리', desc: '작업자 근태 기록 및 회사 휴일 지정 내역' },
+      { key: 'insp_v2', name: '생산실적', desc: '주차별 생산실적 · 공정 진행 데이터' },
+      { key: 'daily_v2', name: '생산관리 (생산일보)', desc: '일자별 생산일보 실적·작업자·유실공수 데이터' },
+      { key: 'quality', name: '품질검사', desc: '품질검사 검사대기·진행·합격완료 내역' },
+      { key: 'logistics', name: '물류관리', desc: '입고대기·물품적치·출고이력 데이터 (랙 배치·기준 유지)' },
+      { key: 'doc_ledger', name: '합격표시관리대장', desc: '합격표시 발행 · 수령 · 서명 이력' },
+      { key: 'lot_shipment', name: '출하관리대장', desc: 'ERP 출하이력·LOT생산실적 및 LOT 보정 내역' },
+      { key: 'ncr_ledger', name: '부적합관리대장', desc: '부적합 발생 · 원인/조치 · 품목별 BOM 데이터' },
+      { key: 'master_samples', name: '기초정보 (마스터)', desc: '작업자·공통품목·기타작업·품목마스터·작업반·부서 목록' }
+    ];
+
+    const getAdminModuleName = (modKey) => (ADMIN_MODULE_DEFS.find(m => m.key === modKey)?.name || modKey);
+
+    const buildModuleBackupData = (modKey) => {
+      if (modKey === 'biz_plan') {
+        const bpMap = {};
+        getLocalPrefixKeys('pms_bp_v1_').forEach(k => {
+          bpMap[k] = safeJsonGet(k, null);
+        });
+        return { bpMap };
+      }
+      if (modKey === 'plan') {
+        return { planData: state.planData || null };
+      }
+      if (modKey === 'receiver') {
+        return { receiverPlanRows: state.receiverPlanRows || [] };
+      }
+      if (modKey === 'smt') {
+        return {
+          smtPlan: safeJsonGet('pms_smt_plan_v1', null),
+          smtLot: safeJsonGet('pms_smt_lot_v1', null),
+          smtInventory: safeJsonGet('pms_smt_inventory_v1', null)
+        };
+      }
+      if (modKey === 'coating') {
+        return { coatingPlan: safeJsonGet('pms_coating_plan_v1', null) };
+      }
+      if (modKey === 'cert') {
+        return {
+          certSavedRows: state.certSavedRows || [],
+          certDraftRows: state.certDraftRows || []
+        };
+      }
+      if (modKey === 'attendance') {
+        return {
+          attendanceTypes: state.attendanceTypes || [],
+          attendanceRecords: state.attendanceRecords || [],
+          attendanceHolidays: state.attendanceHolidays || {}
+        };
+      }
+      if (modKey === 'insp_v2') {
+        const inspV2Map = {};
+        getLocalPrefixKeys(STORAGE_KEYS.INSP_V2_PREFIX).forEach(k => {
+          inspV2Map[k.slice(STORAGE_KEYS.INSP_V2_PREFIX.length)] = safeJsonGet(k, null);
+        });
+        return { inspV2Map };
+      }
+      if (modKey === 'daily_v2') {
+        const dailyV2Map = {};
+        getLocalPrefixKeys(STORAGE_KEYS.DAILY_V2_PREFIX).forEach(k => {
+          dailyV2Map[k.slice(STORAGE_KEYS.DAILY_V2_PREFIX.length)] = safeJsonGet(k, null);
+        });
+        return { dailyV2Map };
+      }
+      if (modKey === 'quality') {
+        return { qualityRows: state.qualityRows || [] };
+      }
+      if (modKey === 'logistics') {
+        return { logisticsData: safeJsonGet('pms_logistics_data_v1', null) };
+      }
+      if (modKey === 'doc_ledger') {
+        return { docPassLedger: safeJsonGet(STORAGE_KEYS.DOC_PASS_LEDGER, null) };
+      }
+      if (modKey === 'lot_shipment') {
+        return { lotShipmentLedger: safeJsonGet('pms_lot_shipment_ledger_v2', null) };
+      }
+      if (modKey === 'ncr_ledger') {
+        return {
+          rows: safeJsonGet('pms_ncr_ledger_rows_v1', []),
+          boms: safeJsonGet('pms_ncr_pba_boms_v1', null),
+          defectNames: safeJsonGet('pms_ncr_defect_names_v1', null),
+          erpOrders: safeJsonGet('pms_ncr_erp_orders_v1', null),
+          erpMats: safeJsonGet('pms_ncr_erp_mats_v1', null)
+        };
+      }
+      if (modKey === 'master_samples') {
+        return {
+          commonItems: state.commonItems || [],
+          etcItems: state.etcItems || [],
+          workers: state.workers || [],
+          workGroups: state.workGroups || [],
+          departments: state.departments || [],
+          certMasterItems: state.certMasterItems || []
+        };
+      }
+      return {};
+    };
+
+    const downloadAdminModuleBackupJson = (modKey, suffix = '') => {
+      const modName = getAdminModuleName(modKey);
+      const safeName = modName.replace(/[\\/:*?"<>|\s·()]+/g, '_').replace(/^_+|_+$/g, '');
+      const payload = {
+        version: '4.3-module',
+        moduleKey: modKey,
+        moduleName: modName,
+        exportedAt: new Date().toISOString(),
+        data: buildModuleBackupData(modKey)
+      };
+      downloadFile(JSON.stringify(payload, null, 2), `PMS_${safeName}_백업${suffix}_${getTodayDateString()}.json`, 'application/json');
+    };
+
+    const downloadAdminFullBackupJson = (suffix = '') => {
+      const inspV2Map = buildModuleBackupData('insp_v2').inspV2Map || {};
+      const dailyV2Map = buildModuleBackupData('daily_v2').dailyV2Map || {};
       const backup = {
-        version: '4.2-full',
+        version: '4.3-full',
         exportedAt: new Date().toISOString(),
         commonItems: state.commonItems || [],
         etcItems: state.etcItems || [],
@@ -45343,15 +46283,25 @@
         attendanceRecords: state.attendanceRecords || [],
         attendanceHolidays: state.attendanceHolidays || {},
         inspV2Map,
-        dailyV2Map
+        dailyV2Map,
+        modules: {
+          biz_plan: buildModuleBackupData('biz_plan'),
+          smt: buildModuleBackupData('smt'),
+          coating: buildModuleBackupData('coating'),
+          logistics: buildModuleBackupData('logistics'),
+          doc_ledger: buildModuleBackupData('doc_ledger'),
+          lot_shipment: buildModuleBackupData('lot_shipment'),
+          ncr_ledger: buildModuleBackupData('ncr_ledger')
+        }
       };
-      downloadFile(JSON.stringify(backup, null, 2), `PMS_전체백업_${getTodayDateString()}.json`, 'application/json');
+      downloadFile(JSON.stringify(backup, null, 2), `PMS_전체백업${suffix}_${getTodayDateString()}.json`, 'application/json');
     };
 
-    const maybeAutoBackup = () => {
+    const maybeAutoBackup = (modKey = '') => {
       const chk = document.getElementById('chk-admin-auto-backup');
       if (chk && chk.checked) {
-        downloadAdminFullBackupJson();
+        if (modKey) downloadAdminModuleBackupJson(modKey, '_자동백업');
+        else downloadAdminFullBackupJson('_자동백업');
       }
     };
 
@@ -45419,31 +46369,258 @@
       const lgStats = (window.LogisticsModule && typeof window.LogisticsModule.getSummaryStats === 'function')
         ? window.LogisticsModule.getSummaryStats()
         : { lotCount: 0, manualCount: 0, outboundCount: 0 };
-      const masterCount = (state.workers?.length || 0) + (state.commonItems?.length || 0) + (state.etcItems?.length || 0);
+      const bpKeyCount = getLocalPrefixKeys('pms_bp_v1_').length;
+      const smtD = (window.SmtPlanModule && typeof window.SmtPlanModule.getData === 'function') ? window.SmtPlanModule.getData() : safeJsonGet('pms_smt_plan_v1', {});
+      const smtModelCnt = Array.isArray(smtD?.models) ? smtD.models.length : 0;
+      const smtLotCnt = (window.SmtSubViewModule && typeof window.SmtSubViewModule.getLotItems === 'function')
+        ? window.SmtSubViewModule.getLotItems().length
+        : (Array.isArray(safeJsonGet('pms_smt_lot_v1', {})?.items) ? safeJsonGet('pms_smt_lot_v1', {}).items.length : 0);
+      const coatItems = (window.CoatingPlanModule && typeof window.CoatingPlanModule.getItems === 'function')
+        ? window.CoatingPlanModule.getItems()
+        : (safeJsonGet('pms_coating_plan_v1', {})?.items || []);
+      const docLedgerData = safeJsonGet(STORAGE_KEYS.DOC_PASS_LEDGER, {});
+      const docEntryCnt = (docLedgerData && docLedgerData.entries && typeof docLedgerData.entries === 'object') ? Object.keys(docLedgerData.entries).length : 0;
+      const docImportedCnt = Array.isArray(docLedgerData?.importedRows) ? docLedgerData.importedRows.length : 0;
+      const ncrRows = safeJsonGet('pms_ncr_ledger_rows_v1', []);
+      const masterCount = (state.workers?.length || 0) + (state.commonItems?.length || 0) + (state.etcItems?.length || 0) + (state.certMasterItems?.length || 0);
 
-      const rows = [
-        { key: 'cert', name: '검정현황', count: `${certCount}건`, desc: '저장된 검정 내역 (일정완료·품검요청 잠금 포함) 및 작성중 목록' },
-        { key: 'quality', name: '품질검사', count: `${qualCount}건`, desc: '품질검사 대기·진행·완료 내역' },
-        { key: 'logistics', name: '물류관리', count: `대기·적치 ${lgStats.lotCount} / 출고 ${lgStats.outboundCount}`, desc: '입고대기·적치재고·수동입고·출고이력 초기화 (기존 검정완료 건 숨김, 랙 배치·기준 유지)' },
-        { key: 'lot_shipment', name: '로트출하관리대장', count: `출하 ${lsStats.shipCount} / 실적 ${lsStats.prodCount}`, desc: `ERP 출하이력·LOT생산실적 및 LOT 보정 내역 (${lsStats.overrideCount}건)` },
-        { key: 'insp_v2', name: '일정계획', count: `${inspCount}주`, desc: '주차별 생산 일정계획 데이터' },
-        { key: 'daily_v2', name: '생산일보', count: `${dailyCount}일`, desc: '일자별 생산일보 실적·작업자·유실공수 데이터' },
-        { key: 'plan', name: '생산계획', count: `${planCount}행`, desc: '연간/월간/주차별 생산계획 그리드' },
-        { key: 'receiver', name: '수주현황 (수신기)', count: `${rpCount}건`, desc: '수신기 수주 및 납품 일정 내역' },
-        { key: 'attendance', name: '근태관리', count: `${attCount}건`, desc: '작업자 근태 기록 및 휴일 지정 내역' },
-        { key: 'master_samples', name: '기본 마스터 샘플', count: `${masterCount}건`, desc: '작업자·공통품목·기타작업 목록 (비워도 기본 샘플 재삽입 안 됨)' }
-      ];
+      const countMap = {
+        biz_plan: `${bpKeyCount}개 연도·버전`,
+        plan: `${planCount}행`,
+        receiver: `${rpCount}건`,
+        smt: `모델 ${smtModelCnt} / LOT ${smtLotCnt}`,
+        coating: `${Array.isArray(coatItems) ? coatItems.length : 0}건`,
+        cert: `${certCount}건`,
+        attendance: `${attCount}건`,
+        insp_v2: `${inspCount}주`,
+        daily_v2: `${dailyCount}일`,
+        quality: `${qualCount}건`,
+        logistics: `대기·적치 ${lgStats.lotCount} / 출고 ${lgStats.outboundCount}`,
+        doc_ledger: `이력 ${docEntryCnt} / 추가 ${docImportedCnt}`,
+        lot_shipment: `출하 ${lsStats.shipCount} / 실적 ${lsStats.prodCount}`,
+        ncr_ledger: `${Array.isArray(ncrRows) ? ncrRows.length : 0}건`,
+        master_samples: `${masterCount}건`
+      };
 
-      tbody.innerHTML = rows.map(r => `
+      tbody.innerHTML = ADMIN_MODULE_DEFS.map(r => `
         <tr>
           <td><strong>${escHtml(r.name)}</strong></td>
-          <td style="text-align:center;"><span class="badge" style="background:#f1f5f9; color:#334155;">${escHtml(r.count)}</span></td>
+          <td style="text-align:center;"><span class="badge" style="background:#f1f5f9; color:#334155;">${escHtml(countMap[r.key] || '0')}</span></td>
           <td style="font-size:12px; color:var(--text-secondary);">${escHtml(r.desc)}</td>
-          <td style="text-align:center;">
-            <button type="button" class="btn btn-xs btn-outline text-danger btn-admin-reset-mod" data-mod="${r.key}" data-name="${escHtml(r.name)}">초기화</button>
+          <td style="text-align:center; white-space:nowrap;">
+            <div style="display:inline-flex; align-items:center; gap:4px;">
+              <button type="button" class="btn btn-xs btn-outline btn-admin-backup-mod" data-mod="${r.key}" data-name="${escHtml(r.name)}" title="해당 화면 JSON 백업 내려받기">백업</button>
+              <button type="button" class="btn btn-xs btn-outline btn-admin-restore-mod" data-mod="${r.key}" data-name="${escHtml(r.name)}" style="color:#2563eb; border-color:#93c5fd;" title="해당 화면 JSON 백업 파일 올리기">복원</button>
+              <button type="button" class="btn btn-xs btn-outline text-danger btn-admin-reset-mod" data-mod="${r.key}" data-name="${escHtml(r.name)}">초기화</button>
+            </div>
           </td>
         </tr>
       `).join('');
+    };
+
+    const applyModuleRestoreData = async (modKey, rawPayload) => {
+      if (!rawPayload || typeof rawPayload !== 'object') throw new Error('유효한 JSON 데이터가 아닙니다.');
+      if (modKey === 'biz_plan') {
+        const bpMap = rawPayload.bpMap;
+        if (!bpMap || typeof bpMap !== 'object') throw new Error('사업계획(bpMap) 데이터가 없습니다.');
+        getLocalPrefixKeys('pms_bp_v1_').forEach(k => localStorage.removeItem(k));
+        Object.entries(bpMap).forEach(([k, v]) => {
+          if (k.startsWith('pms_bp_v1_') && v !== null && v !== undefined) safeJsonSet(k, v);
+        });
+        if (window.BizPlanModule && typeof window.BizPlanModule.renderAll === 'function') window.BizPlanModule.renderAll();
+      } else if (modKey === 'plan') {
+        if (!rawPayload.planData || typeof rawPayload.planData !== 'object') throw new Error('생산계획(planData) 데이터가 없습니다.');
+        state.planData = rawPayload.planData;
+        await savePlanToDb();
+        renderPlanModule();
+      } else if (modKey === 'receiver') {
+        if (!Array.isArray(rawPayload.receiverPlanRows)) throw new Error('수신기계획(receiverPlanRows) 데이터가 없습니다.');
+        state.receiverPlanRows = rawPayload.receiverPlanRows;
+        await saveReceiverPlanToDb(true);
+        if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
+      } else if (modKey === 'smt') {
+        if (!rawPayload.smtPlan && !rawPayload.smtLot && !rawPayload.smtInventory) throw new Error('SMT계획 백업 데이터가 없습니다.');
+        if (rawPayload.smtPlan) {
+          safeJsonSet('pms_smt_plan_v1', rawPayload.smtPlan);
+          if (window.SmtPlanModule && typeof window.SmtPlanModule.applyRemoteData === 'function') window.SmtPlanModule.applyRemoteData(rawPayload.smtPlan);
+          if (window.SmtPlanModule && typeof window.SmtPlanModule.saveToDb === 'function') await window.SmtPlanModule.saveToDb(true);
+        }
+        if (rawPayload.smtLot) safeJsonSet('pms_smt_lot_v1', rawPayload.smtLot);
+        if (rawPayload.smtInventory) safeJsonSet('pms_smt_inventory_v1', rawPayload.smtInventory);
+        if (window.SmtPlanModule && typeof window.SmtPlanModule.render === 'function') window.SmtPlanModule.render();
+        if (window.SmtSubViewModule && typeof window.SmtSubViewModule.render === 'function') window.SmtSubViewModule.render();
+      } else if (modKey === 'coating') {
+        if (!rawPayload.coatingPlan || typeof rawPayload.coatingPlan !== 'object') throw new Error('코팅·수삽계획 데이터가 없습니다.');
+        safeJsonSet('pms_coating_plan_v1', rawPayload.coatingPlan);
+        if (window.CoatingPlanModule && typeof window.CoatingPlanModule.applyRemoteData === 'function') window.CoatingPlanModule.applyRemoteData(rawPayload.coatingPlan);
+        if (window.CoatingPlanModule && typeof window.CoatingPlanModule.saveToDb === 'function') await window.CoatingPlanModule.saveToDb(true);
+        if (window.CoatingPlanModule && typeof window.CoatingPlanModule.render === 'function') window.CoatingPlanModule.render();
+      } else if (modKey === 'cert') {
+        if (!Array.isArray(rawPayload.certSavedRows)) throw new Error('검정현황(certSavedRows) 데이터가 없습니다.');
+        state._certForceOverwrite = true;
+        state.certSavedRows = rawPayload.certSavedRows;
+        state.certDraftRows = Array.isArray(rawPayload.certDraftRows) && rawPayload.certDraftRows.length ? rawPayload.certDraftRows : [createNewDraftRow()];
+        saveLocalCertData();
+        await saveCertDataToDb(true);
+        renderCertSavedTable();
+        renderCertDraftTable();
+        if (typeof renderReceiverPlanModule === 'function') renderReceiverPlanModule();
+      } else if (modKey === 'attendance') {
+        if (!Array.isArray(rawPayload.attendanceRecords)) throw new Error('근태관리(attendanceRecords) 데이터가 없습니다.');
+        if (Array.isArray(rawPayload.attendanceTypes) && rawPayload.attendanceTypes.length) state.attendanceTypes = rawPayload.attendanceTypes;
+        state.attendanceRecords = rawPayload.attendanceRecords;
+        state.attendanceHolidays = (rawPayload.attendanceHolidays && typeof rawPayload.attendanceHolidays === 'object') ? rawPayload.attendanceHolidays : {};
+        saveLocalAttendanceData();
+        await saveAttendanceToDb(true);
+        renderAttendanceModule();
+      } else if (modKey === 'insp_v2') {
+        const m = rawPayload.inspV2Map;
+        if (!m || typeof m !== 'object') throw new Error('생산실적(inspV2Map) 데이터가 없습니다.');
+        getLocalPrefixKeys(STORAGE_KEYS.INSP_V2_PREFIX).forEach(k => localStorage.removeItem(k));
+        Object.entries(m).forEach(([wk, val]) => {
+          if (val && typeof val === 'object') safeJsonSet(STORAGE_KEYS.INSP_V2_PREFIX + wk, val);
+        });
+        if (state.inspectionTargetDate) loadLocalInspectionV2(state.inspectionTargetDate);
+        if (typeof renderInspectionV2 === 'function') renderInspectionV2();
+      } else if (modKey === 'daily_v2') {
+        const m = rawPayload.dailyV2Map;
+        if (!m || typeof m !== 'object') throw new Error('생산일보(dailyV2Map) 데이터가 없습니다.');
+        getLocalPrefixKeys(STORAGE_KEYS.DAILY_V2_PREFIX).forEach(k => localStorage.removeItem(k));
+        Object.entries(m).forEach(([dt, val]) => {
+          if (val && typeof val === 'object') safeJsonSet(STORAGE_KEYS.DAILY_V2_PREFIX + dt, val);
+        });
+        if (state.productionDate) loadLocalDailyV2(state.productionDate);
+        if (typeof renderDailyV2 === 'function') renderDailyV2();
+      } else if (modKey === 'quality') {
+        if (!Array.isArray(rawPayload.qualityRows)) throw new Error('품질검사(qualityRows) 데이터가 없습니다.');
+        state._qualityForceOverwrite = true;
+        state.qualityRows = rawPayload.qualityRows;
+        saveLocalCertData();
+        await saveQualityRowsToDb();
+        renderQualityTable();
+      } else if (modKey === 'logistics') {
+        if (!rawPayload.logisticsData || typeof rawPayload.logisticsData !== 'object') throw new Error('물류관리 데이터가 없습니다.');
+        safeJsonSet('pms_logistics_data_v1', rawPayload.logisticsData);
+        if (window.LogisticsModule && typeof window.LogisticsModule.render === 'function') window.LogisticsModule.render();
+        if (window.LogisticsModule && typeof window.LogisticsModule.saveToDb === 'function') await window.LogisticsModule.saveToDb(true);
+      } else if (modKey === 'doc_ledger') {
+        if (!rawPayload.docPassLedger || typeof rawPayload.docPassLedger !== 'object') throw new Error('합격표시관리대장 데이터가 없습니다.');
+        safeJsonSet(STORAGE_KEYS.DOC_PASS_LEDGER, rawPayload.docPassLedger);
+        if (typeof loadDocLedgerRows === 'function') loadDocLedgerRows();
+        if (typeof saveDocLedgerToDb === 'function') await saveDocLedgerToDb(true);
+        if (typeof renderDocLedgerTable === 'function') renderDocLedgerTable(true);
+      } else if (modKey === 'lot_shipment') {
+        if (!rawPayload.lotShipmentLedger || typeof rawPayload.lotShipmentLedger !== 'object') throw new Error('출하관리대장 데이터가 없습니다.');
+        safeJsonSet('pms_lot_shipment_ledger_v2', rawPayload.lotShipmentLedger);
+        if (window.LotShipmentModule && typeof window.LotShipmentModule.onActivate === 'function') window.LotShipmentModule.onActivate();
+      } else if (modKey === 'ncr_ledger') {
+        if (!Array.isArray(rawPayload.rows)) throw new Error('부적합관리대장(rows) 데이터가 없습니다.');
+        safeJsonSet('pms_ncr_ledger_rows_v1', rawPayload.rows);
+        if (rawPayload.boms !== null && rawPayload.boms !== undefined) safeJsonSet('pms_ncr_pba_boms_v1', rawPayload.boms);
+        if (rawPayload.defectNames !== null && rawPayload.defectNames !== undefined) safeJsonSet('pms_ncr_defect_names_v1', rawPayload.defectNames);
+        if (rawPayload.erpOrders !== null && rawPayload.erpOrders !== undefined) safeJsonSet('pms_ncr_erp_orders_v1', rawPayload.erpOrders);
+        if (rawPayload.erpMats !== null && rawPayload.erpMats !== undefined) safeJsonSet('pms_ncr_erp_mats_v1', rawPayload.erpMats);
+        if (window.NcrLedgerModule && typeof window.NcrLedgerModule.onActivate === 'function') window.NcrLedgerModule.onActivate();
+      } else if (modKey === 'master_samples') {
+        if (Array.isArray(rawPayload.commonItems)) state.commonItems = rawPayload.commonItems;
+        if (Array.isArray(rawPayload.etcItems)) state.etcItems = rawPayload.etcItems;
+        if (Array.isArray(rawPayload.workers)) state.workers = rawPayload.workers;
+        if (Array.isArray(rawPayload.workGroups)) state.workGroups = rawPayload.workGroups;
+        if (Array.isArray(rawPayload.departments)) state.departments = rawPayload.departments;
+        if (Array.isArray(rawPayload.certMasterItems)) state.certMasterItems = rawPayload.certMasterItems;
+        saveLocalMasterData();
+        await saveMasterToDb(true);
+        renderMasterData();
+        renderAll();
+      }
+      if (window.DashboardV2 && typeof window.DashboardV2.invalidateCache === 'function') window.DashboardV2.invalidateCache();
+    };
+
+    const extractModulePayloadFromFile = (modKey, parsed) => {
+      if (!parsed || typeof parsed !== 'object') return null;
+      if (parsed.moduleKey) {
+        if (parsed.moduleKey !== modKey) {
+          throw new Error(`이 파일은 [${parsed.moduleName || parsed.moduleKey}] 백업 파일입니다.\n[${getAdminModuleName(modKey)}] 화면에는 복원할 수 없습니다.`);
+        }
+        return parsed.data || {};
+      }
+      // 전체 백업(4.2-full / 4.3-full)에서 해당 화면 데이터만 추출하는 경우 지원
+      if (parsed.modules && parsed.modules[modKey]) return parsed.modules[modKey];
+      if (modKey === 'plan' && parsed.planData) return { planData: parsed.planData };
+      if (modKey === 'receiver' && Array.isArray(parsed.receiverPlanRows)) return { receiverPlanRows: parsed.receiverPlanRows };
+      if (modKey === 'cert' && Array.isArray(parsed.certSavedRows)) return { certSavedRows: parsed.certSavedRows, certDraftRows: parsed.certDraftRows || [] };
+      if (modKey === 'quality' && Array.isArray(parsed.qualityRows)) return { qualityRows: parsed.qualityRows };
+      if (modKey === 'attendance' && Array.isArray(parsed.attendanceRecords)) return { attendanceTypes: parsed.attendanceTypes, attendanceRecords: parsed.attendanceRecords, attendanceHolidays: parsed.attendanceHolidays };
+      if (modKey === 'insp_v2' && parsed.inspV2Map) return { inspV2Map: parsed.inspV2Map };
+      if (modKey === 'daily_v2' && parsed.dailyV2Map) return { dailyV2Map: parsed.dailyV2Map };
+      if (modKey === 'master_samples' && (parsed.workers || parsed.commonItems || parsed.certMasterItems)) return parsed;
+      return parsed.data || parsed;
+    };
+
+    const restoreAdminModuleFromFile = async (modKey, file) => {
+      if (!state.currentUser?.canApprove) { alert('관리자 권한이 필요합니다.'); return; }
+      const modName = getAdminModuleName(modKey);
+      const text = await file.text();
+      let parsed;
+      try { parsed = JSON.parse(text); } catch (e) { alert('올바른 JSON 파일이 아닙니다.'); return; }
+      let payload;
+      try {
+        payload = extractModulePayloadFromFile(modKey, parsed);
+      } catch (err) {
+        alert(err.message || String(err));
+        return;
+      }
+      if (!confirm(`[${modName}] 화면 데이터를 선택한 백업 파일(${file.name})로 복원하시겠습니까?\n(현재 [${modName}] 데이터는 덮어쓰기 됩니다.)`)) return;
+      maybeAutoBackup(modKey);
+      await applyModuleRestoreData(modKey, payload);
+      await appendAdminAuditLog('화면별 복원', modName, `JSON 백업 복원 (${file.name})`);
+      renderAdminDataStats();
+      renderAdminCertTable();
+      showToast(`[${modName}] 백업 복원이 완료되었습니다.`);
+    };
+
+    const restoreAdminFullBackupFromFile = async (file) => {
+      if (!state.currentUser?.canApprove) { alert('관리자 권한이 필요합니다.'); return; }
+      const text = await file.text();
+      let parsed;
+      try { parsed = JSON.parse(text); } catch (e) { alert('올바른 JSON 파일이 아닙니다.'); return; }
+      if (!parsed || typeof parsed !== 'object' || parsed.moduleKey) {
+        alert('전체 백업 JSON 파일이 아닙니다.\n개별 화면 백업 파일은 해당 화면 행의 [복원] 버튼으로 올려주세요.');
+        return;
+      }
+      const knownTop = ['planData', 'receiverPlanRows', 'certSavedRows', 'qualityRows', 'attendanceRecords', 'inspV2Map', 'dailyV2Map', 'workers', 'commonItems', 'modules'];
+      if (!knownTop.some(k => k in parsed)) {
+        alert('인식할 수 있는 전체 백업 데이터가 포함되어 있지 않습니다.');
+        return;
+      }
+      if (!confirm(`전체 백업 파일(${file.name})로 데이터를 복원하시겠습니까?\n(파일에 포함된 화면 데이터만 안전하게 덮어쓰기 됩니다.)`)) return;
+      maybeAutoBackup('');
+
+      const restoredNames = [];
+      if (parsed.workers || parsed.commonItems || parsed.certMasterItems) {
+        await applyModuleRestoreData('master_samples', parsed);
+        restoredNames.push('기초정보');
+      }
+      if (parsed.planData) { await applyModuleRestoreData('plan', { planData: parsed.planData }); restoredNames.push('생산계획'); }
+      if (Array.isArray(parsed.receiverPlanRows)) { await applyModuleRestoreData('receiver', { receiverPlanRows: parsed.receiverPlanRows }); restoredNames.push('수신기계획'); }
+      if (Array.isArray(parsed.certSavedRows)) { await applyModuleRestoreData('cert', { certSavedRows: parsed.certSavedRows, certDraftRows: parsed.certDraftRows || [] }); restoredNames.push('검정현황'); }
+      if (Array.isArray(parsed.qualityRows)) { await applyModuleRestoreData('quality', { qualityRows: parsed.qualityRows }); restoredNames.push('품질검사'); }
+      if (Array.isArray(parsed.attendanceRecords)) { await applyModuleRestoreData('attendance', { attendanceTypes: parsed.attendanceTypes, attendanceRecords: parsed.attendanceRecords, attendanceHolidays: parsed.attendanceHolidays }); restoredNames.push('근태관리'); }
+      if (parsed.inspV2Map) { await applyModuleRestoreData('insp_v2', { inspV2Map: parsed.inspV2Map }); restoredNames.push('생산실적'); }
+      if (parsed.dailyV2Map) { await applyModuleRestoreData('daily_v2', { dailyV2Map: parsed.dailyV2Map }); restoredNames.push('생산일보'); }
+
+      if (parsed.modules && typeof parsed.modules === 'object') {
+        for (const mk of ['biz_plan', 'smt', 'coating', 'logistics', 'doc_ledger', 'lot_shipment', 'ncr_ledger']) {
+          if (parsed.modules[mk]) {
+            await applyModuleRestoreData(mk, parsed.modules[mk]);
+            restoredNames.push(getAdminModuleName(mk));
+          }
+        }
+      }
+      await appendAdminAuditLog('전체 복원', '전체 데이터', `${file.name} (${restoredNames.join(', ')})`);
+      renderAdminDataStats();
+      renderAdminCertTable();
+      showToast(`전체 백업 복원이 완료되었습니다. (${restoredNames.length}개 영역)`);
     };
 
     const resetAdminModuleData = async (modKey, modName) => {
@@ -45454,7 +46631,7 @@
       if (!confirm(`[${modName}] 데이터를 모두 초기화하시겠습니까?\n(로컬 저장소와 Firestore DB에서 모두 삭제됩니다.)`)) return;
       if (!confirm(`정말로 [${modName}] 전체 데이터를 삭제합니다. 계속할까요?`)) return;
 
-      maybeAutoBackup();
+      maybeAutoBackup(modKey);
 
       if (modKey === 'cert') {
         const syncQual = document.getElementById('chk-admin-sync-quality')?.checked;
@@ -45527,6 +46704,35 @@
         await saveAttendanceToDb(true);
         renderAttendanceModule();
         await appendAdminAuditLog('전체 초기화', '근태관리', `${prevCount}건 초기화`);
+      } else if (modKey === 'biz_plan') {
+        const keys = getLocalPrefixKeys('pms_bp_v1_');
+        keys.forEach(k => localStorage.removeItem(k));
+        await deleteMetadataPrefixDocs('biz_plan_');
+        if (window.BizPlanModule && typeof window.BizPlanModule.renderAll === 'function') window.BizPlanModule.renderAll();
+        await appendAdminAuditLog('전체 초기화', '사업계획', `${keys.length}개 데이터 초기화`);
+      } else if (modKey === 'smt') {
+        localStorage.removeItem('pms_smt_plan_v1');
+        localStorage.removeItem('pms_smt_lot_v1');
+        localStorage.removeItem('pms_smt_inventory_v1');
+        if (window.SmtPlanModule && typeof window.SmtPlanModule.render === 'function') window.SmtPlanModule.render();
+        if (window.SmtSubViewModule && typeof window.SmtSubViewModule.render === 'function') window.SmtSubViewModule.render();
+        await appendAdminAuditLog('전체 초기화', 'SMT계획', 'SMT 계획·LOT·재고현황 초기화');
+      } else if (modKey === 'coating') {
+        safeJsonSet('pms_coating_plan_v1', { items: [] });
+        if (window.CoatingPlanModule && typeof window.CoatingPlanModule.applyRemoteData === 'function') window.CoatingPlanModule.applyRemoteData({ items: [] });
+        if (window.CoatingPlanModule && typeof window.CoatingPlanModule.saveToDb === 'function') await window.CoatingPlanModule.saveToDb(true);
+        if (window.CoatingPlanModule && typeof window.CoatingPlanModule.render === 'function') window.CoatingPlanModule.render();
+        await appendAdminAuditLog('전체 초기화', '코팅·수삽계획', '코팅·수삽 일정 초기화');
+      } else if (modKey === 'doc_ledger') {
+        safeJsonSet(STORAGE_KEYS.DOC_PASS_LEDGER, { entries: {}, importedRows: [] });
+        if (typeof loadDocLedgerRows === 'function') loadDocLedgerRows();
+        if (typeof saveDocLedgerToDb === 'function') await saveDocLedgerToDb(true);
+        if (typeof renderDocLedgerTable === 'function') renderDocLedgerTable(true);
+        await appendAdminAuditLog('전체 초기화', '합격표시관리대장', '합격표시관리대장 초기화');
+      } else if (modKey === 'ncr_ledger') {
+        safeJsonSet('pms_ncr_ledger_rows_v1', []);
+        if (window.NcrLedgerModule && typeof window.NcrLedgerModule.onActivate === 'function') window.NcrLedgerModule.onActivate();
+        await appendAdminAuditLog('전체 초기화', '부적합관리대장', '부적합관리대장 내역 초기화');
       } else if (modKey === 'master_samples') {
         const prevCount = (state.workers?.length || 0) + (state.commonItems?.length || 0) + (state.etcItems?.length || 0);
         state.workers = [];
@@ -45895,7 +47101,36 @@
       showToast('현황을 새로고침했습니다.');
     });
 
-    document.getElementById('btn-admin-full-backup')?.addEventListener('click', downloadAdminFullBackupJson);
+    document.getElementById('btn-admin-full-backup')?.addEventListener('click', () => downloadAdminFullBackupJson(''));
+    const fullRestoreInput = document.getElementById('input-admin-full-restore');
+    document.getElementById('btn-admin-full-restore')?.addEventListener('click', () => {
+      if (fullRestoreInput) { fullRestoreInput.value = ''; fullRestoreInput.click(); }
+    });
+    fullRestoreInput?.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        await restoreAdminFullBackupFromFile(file);
+      } catch (err) {
+        console.error('[FullRestore]', err);
+        alert('전체 백업 복원 중 오류가 발생했습니다: ' + (err?.message || err));
+      }
+    });
+
+    let _pendingAdminRestoreMod = '';
+    const modRestoreInput = document.getElementById('input-admin-mod-restore');
+    modRestoreInput?.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      const modKey = _pendingAdminRestoreMod;
+      _pendingAdminRestoreMod = '';
+      if (!file || !modKey) return;
+      try {
+        await restoreAdminModuleFromFile(modKey, file);
+      } catch (err) {
+        console.error('[ModuleRestore]', err);
+        alert('화면별 백업 복원 중 오류가 발생했습니다: ' + (err?.message || err));
+      }
+    });
 
     // 백업 복원 공용 날짜 정규화 및 기준 주차 드롭다운 채우기
     const normalizeBackupDateStr = (val) => {
@@ -46587,6 +47822,18 @@
     });
 
     document.getElementById('admin-data-stats-tbody')?.addEventListener('click', (e) => {
+      const bkBtn = e.target.closest('.btn-admin-backup-mod');
+      if (bkBtn) {
+        downloadAdminModuleBackupJson(bkBtn.dataset.mod);
+        showToast(`[${bkBtn.dataset.name}] JSON 백업 파일을 내려받았습니다.`);
+        return;
+      }
+      const rsBtn = e.target.closest('.btn-admin-restore-mod');
+      if (rsBtn) {
+        _pendingAdminRestoreMod = rsBtn.dataset.mod;
+        if (modRestoreInput) { modRestoreInput.value = ''; modRestoreInput.click(); }
+        return;
+      }
       const btn = e.target.closest('.btn-admin-reset-mod');
       if (!btn) return;
       resetAdminModuleData(btn.dataset.mod, btn.dataset.name);
@@ -46792,12 +48039,12 @@
     const issuesCtrls = document.getElementById('dash-issues-controls');
     const kpiCtrls = document.getElementById('dash-kpi-controls');
 
-    if (titleEl) titleEl.textContent = view === 'kpi' ? '생산계획 KPI 대시보드' : '현장 이슈 대시보드';
+    if (titleEl) titleEl.textContent = view === 'kpi' ? '생산계획 KPI 대시보드' : '현장 관제 대시보드';
     if (subEl) {
       const basisLabel = getPlanStockBasis() === 'actual' ? '실출고 기준' : '출고예정 기준';
       subEl.textContent = view === 'kpi'
         ? `${state.dashboardKpiYear}년 ${state.dashboardKpiMonth}월 기준 · 재고: ${basisLabel} · 연간/월간 생산량 추이 및 달성률`
-        : `${formatDashDateLabel(getTodayDateString())} · 오늘 확인 및 처리가 필요한 항목`;
+        : `${formatDashDateLabel(getTodayDateString())}`;
     }
     if (issuesPane) issuesPane.style.display = view === 'issues' ? '' : 'none';
     if (kpiPane) kpiPane.style.display = view === 'kpi' ? '' : 'none';
@@ -48314,14 +49561,71 @@
     paneEl.classList.add('is-animating');
   }
 
+  window.DashBridge = {
+    getState: () => state,
+    getTodayDateString,
+    getDefaultPlanData,
+    generateYearWeeks: (typeof generateYearWeeks === 'function' ? generateYearWeeks : null),
+    getPlanComputedRows,
+    parseSafeInt,
+    parsePlanNum,
+    getReceiverPlanCertStatus,
+    isReceiverPlanSerialAnomaly,
+    getEffectiveCertRowStatus,
+    aggregateCompletedByCertRow,
+    computeDashPlanAnalytics,
+    populateDashKpiFilters,
+    formatDashDeltaBadge,
+    getDashUserPermissions,
+    getDisplayItemName: (it) => (typeof getDisplayItemName === 'function' ? getDisplayItemName(it) : (it?.name || '')),
+    isLineDailyReportIncomplete: (ln, entries, dt, map) => (typeof isLineDailyReportIncomplete === 'function' ? isLineDailyReportIncomplete(ln, entries, dt, map) : false),
+    buildWorkerDayHoursMap: (entries) => (typeof buildWorkerDayHoursMap === 'function' ? buildWorkerDayHoursMap(entries) : {}),
+    getWorkerAttendanceOnDate: (wId, dt) => (typeof getWorkerAttendanceOnDate === 'function' ? getWorkerAttendanceOnDate(wId, dt) : null),
+    getAttendanceDeductionInfo: (att) => (typeof getAttendanceDeductionInfo === 'function' ? getAttendanceDeductionInfo(att) : { isFullOff: false, deductH: 0 }),
+    isDirectManufacturingWorker: (w) => (typeof isDirectManufacturingWorker === 'function' ? isDirectManufacturingWorker(w) : true),
+    getWorkGroupsList: () => (typeof getWorkGroupsList === 'function' ? getWorkGroupsList() : ['감지기반', '유도등반', '수신기반']),
+    activateTab: (tabId, ctx = {}) => {
+      if (ctx && ctx.line && (tabId === 'tab-inspection') && ['감지기반', '유도등반', '수신기반'].includes(ctx.line)) {
+        state.inspActiveLine = ctx.line;
+        try { localStorage.setItem('pms_last_insp_line', ctx.line); } catch (e) {}
+      }
+      if (ctx && ctx.subMode && tabId === 'tab-quality') {
+        state.qualityViewMode = ctx.subMode;
+        try { localStorage.setItem('pms_last_quality_sub_mode', ctx.subMode); } catch (e) {}
+      }
+      if (ctx && ctx.subMode && tabId === 'tab-production') {
+        state.activeLines.daily = ctx.subMode;
+      }
+      if (ctx && ctx.certSub && tabId === 'tab-certification') {
+        state.certSubMode = ctx.certSub;
+        try { localStorage.setItem('pms_last_cert_sub_mode', ctx.certSub); } catch (e) {}
+      }
+      if (typeof activateTab === 'function') activateTab(tabId);
+    },
+    setCertSubMode: (sub) => {
+      state.certSubMode = sub;
+      try { localStorage.setItem('pms_last_cert_sub_mode', sub); } catch (e) {}
+    },
+    renderDashboardKpiLegacy: renderDashboardKpi,
+    renderDashboardIssuesLegacy: renderDashboardIssues
+  };
+
   function renderDashboardModule(animate = false) {
     syncDashboardHeaderControls();
     if (state.dashboardView === 'kpi') {
       if (animate) triggerDashPaneAnim(document.getElementById('dash-view-kpi'));
-      renderDashboardKpi(false);
+      if (window.DashboardV2 && typeof window.DashboardV2.renderKpi === 'function') {
+        window.DashboardV2.renderKpi();
+      } else {
+        renderDashboardKpi(false);
+      }
     } else {
       if (animate) triggerDashPaneAnim(document.getElementById('dash-view-issues'));
-      renderDashboardIssues();
+      if (window.DashboardV2 && typeof window.DashboardV2.renderIssues === 'function') {
+        window.DashboardV2.renderIssues();
+      } else {
+        renderDashboardIssues();
+      }
     }
   }
 
@@ -48363,13 +49667,13 @@
       state.dashboardKpiYear = e.target.value;
       scheduleUserPrefsSave();
       syncDashboardHeaderControls();
-      renderDashboardKpi(true);
+      renderDashboardModule(false);
     });
     document.getElementById('dash-kpi-month')?.addEventListener('change', (e) => {
       state.dashboardKpiMonth = parseInt(e.target.value, 10) || 1;
       scheduleUserPrefsSave();
       syncDashboardHeaderControls();
-      renderDashboardKpi(true);
+      renderDashboardModule(false);
     });
     document.getElementById('dash-kpi-unit-switcher')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-unit]');
@@ -48377,7 +49681,7 @@
       state.dashboardKpiUnit = btn.dataset.unit === 'amount' ? 'amount' : 'qty';
       scheduleUserPrefsSave();
       syncDashboardHeaderControls();
-      renderDashboardKpi(true);
+      renderDashboardModule(false);
     });
     document.getElementById('dash-kpi-line-filters')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-line]');
@@ -48386,18 +49690,21 @@
       state.dashboardKpiItemCode = 'ALL';
       scheduleUserPrefsSave();
       syncDashboardHeaderControls();
-      renderDashboardKpi(true);
+      renderDashboardModule(false);
     });
 
     document.getElementById('btn-dash-refresh')?.addEventListener('click', async () => {
       await flushFirestoreUsageDelta(true);
+      if (window.DashboardV2 && typeof window.DashboardV2.invalidateCache === 'function') {
+        window.DashboardV2.invalidateCache();
+      }
       renderDashboardModule(true);
       showToast('대시보드를 새로고침했습니다.');
     });
 
     document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
-      if (state.currentTab === 'tab-dashboard' && state.dashboardView === 'kpi') {
-        setTimeout(() => renderDashboardKpi(true), 40);
+      if (state.currentTab === 'tab-dashboard') {
+        setTimeout(() => renderDashboardModule(false), 40);
       }
     });
 
@@ -50938,7 +52245,7 @@
         savedTabToRestore = savedTab;
         if (savedTab === 'tab-receiver-plan' || savedTab === 'tab-smt-plan' || savedTab === 'tab-coating-plan') {
           const pChip = document.getElementById('chip-plan-mode');
-          if (pChip) pChip.textContent = savedTab === 'tab-smt-plan' ? 'SMT계획' : (savedTab === 'tab-coating-plan' ? '코팅계획' : '수신기계획');
+          if (pChip) pChip.textContent = savedTab === 'tab-smt-plan' ? 'SMT계획' : (savedTab === 'tab-coating-plan' ? '코팅·수삽계획' : '수신기계획');
           const planMenu = document.querySelector(`.nav-dropdown-item[data-parent-tab="${savedTab}"]`)?.closest('.nav-dropdown-menu');
           if (planMenu) {
             planMenu.querySelectorAll('.nav-dropdown-item').forEach(el => el.classList.remove('active'));

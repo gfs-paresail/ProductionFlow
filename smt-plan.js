@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SMT 생산계획 모듈 (tab-smt-plan)
  * - 좌측 B~D열(Model, ASSY CODE, PCB) 고정, F~L열(Model 정보) 펼침/숨김
  * - 상단 연도/월 선택 시 우측에 해당 월 1일~말일 일자별 그리드 표시
@@ -9,10 +9,482 @@
   'use strict';
 
   const SMT_STORAGE_KEY = 'pms_smt_plan_v1';
-  const SMT_EXCEL_SEED_VERSION = '202701_v2';
+  const SMT_EXCEL_SEED_VERSION = '202701_v3';
 
   // 엑셀 '12월' 시트 5~77행 기준 2026년 12월 기본 계획·실적·일별 수량
   const DEFAULT_SMT_MONTHLY = {
+    '2026-01': {
+      availCur: 290,
+      availNext: 200,
+      rows: {
+        'smt_m_01': { orderCur:9000, orderNext:6000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{9:3000}, dailyColors:{9:'done'} },
+        'smt_m_02': { orderCur:'', orderNext:12000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{9:3000,21:3000}, dailyColors:{9:'done',21:'done'} },
+        'smt_m_03': { orderCur:24000, orderNext:26000, prodCur:25800, prodNext:'', plan:25800, actual:25800, daily:{12:9000,22:16800}, dailyColors:{12:'done',22:'done'} },
+        'smt_m_04': { orderCur:12000, orderNext:9000, prodCur:15000, prodNext:'', plan:15000, actual:15000, daily:{9:4200,12:1800,21:5700,22:3300}, dailyColors:{9:'done',12:'done',21:'done',22:'done'} },
+        'smt_m_05': { orderCur:24000, orderNext:17000, prodCur:24000, prodNext:'', plan:24000, actual:24000, daily:{12:12000,22:6000,23:6000}, dailyColors:{12:'done',22:'done',23:'done'} },
+        'smt_m_10': { orderCur:3000, orderNext:6000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{14:3000}, dailyColors:{14:'done'} },
+        'smt_m_12': { orderCur:12000, orderNext:9000, prodCur:18000, prodNext:'', plan:18000, actual:18000, daily:{14:9600,23:2400,26:6000}, dailyColors:{14:'done',23:'done',26:'done'} },
+        'smt_m_13': { orderCur:18000, orderNext:8000, prodCur:21600, prodNext:'', plan:21600, actual:21600, daily:{12:2400,13:18180,14:1020}, dailyColors:{12:'done',13:'done',14:'done'} },
+        'smt_m_14': { orderCur:180, orderNext:1000, prodCur:2004, prodNext:'', plan:2004, actual:2004, daily:{8:1530,9:474}, dailyColors:{8:'done',9:'done'} },
+        'smt_m_16': { orderCur:2000, orderNext:2500, prodCur:2550, prodNext:'', plan:2550, actual:2550, daily:{7:550,16:100,19:1900}, dailyColors:{7:'done',16:'done',19:'done'} },
+        'smt_m_17': { orderCur:2500, orderNext:1200, prodCur:2800, prodNext:'', plan:2800, actual:2800, daily:{6:2080,7:720}, dailyColors:{6:'done',7:'done'} },
+        'smt_m_15': { orderCur:1000, orderNext:'', prodCur:500, prodNext:'', plan:500, actual:500, daily:{8:500}, dailyColors:{8:'done'} },
+        'smt_m_19': { orderCur:500, orderNext:1000, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{8:1000}, dailyColors:{8:'done'} },
+        'smt_m_20': { orderCur:1500, orderNext:2000, prodCur:2500, prodNext:'', plan:2500, actual:2500, daily:{7:300,8:200,19:1000,20:1000}, dailyColors:{7:'done',8:'done',19:'done',20:'done'} },
+        'smt_m_21': { orderCur:500, orderNext:1000, prodCur:550, prodNext:'', plan:550, actual:550, daily:{7:550}, dailyColors:{7:'done'} },
+        'smt_m_22': { orderCur:500, orderNext:1200, prodCur:700, prodNext:'', plan:700, actual:700, daily:{20:700}, dailyColors:{20:'done'} },
+        'smt_m_23': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:200, orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:400, orderNext:600, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{16:1000}, dailyColors:{16:'done'} },
+        'smt_m_26': { orderCur:400, orderNext:600, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:6000, orderNext:3000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{14:3000,16:3000,27:1000,28:800,29:200}, dailyColors:{14:'done',16:'done',27:'done',28:'done',29:'done'} },
+        'smt_m_28': { orderCur:8000, orderNext:6000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{14:6000,15:3000,16:3000,26:800,27:1200,28:2000}, dailyColors:{14:'done',15:'done',16:'done',26:'done',27:'done',28:'done'} },
+        'smt_m_32': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_33': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_35': { orderCur:1000, orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_36': { orderCur:100, orderNext:50, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_37': { orderCur:100, orderNext:50, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_38': { orderCur:500, orderNext:400, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_40': { orderCur:50, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_59': { orderCur:200, orderNext:300, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{29:700,30:300}, dailyColors:{29:'done',30:'done'} },
+        'smt_m_42': { orderCur:'', orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_43': { orderCur:'', orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_45': { orderCur:'', orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{21:100}, dailyColors:{21:'done'} },
+        'smt_m_49': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_50': { orderCur:200, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_53': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_56': { orderCur:200, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} }
+      }
+    },
+    '2026-02': {
+      availCur: 200,
+      availNext: 274,
+      rows: {
+        'smt_m_01': { orderCur:6000, orderNext:3000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{9:3000}, dailyColors:{9:'done'} },
+        'smt_m_02': { orderCur:12000, orderNext:9000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{9:5400,10:600}, dailyColors:{9:'done',10:'done'} },
+        'smt_m_03': { orderCur:24000, orderNext:12000, prodCur:10800, prodNext:'', plan:10800, actual:10800, daily:{10:10800}, dailyColors:{10:'done'} },
+        'smt_m_04': { orderCur:9000, orderNext:6000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_05': { orderCur:11000, orderNext:27000, prodCur:12000, prodNext:'', plan:12000, actual:12000, daily:{10:12000}, dailyColors:{10:'done'} },
+        'smt_m_10': { orderCur:3000, orderNext:9000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{10:600,11:2400,26:6000}, dailyColors:{10:'done',11:'done',26:'done'} },
+        'smt_m_12': { orderCur:9000, orderNext:5000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_13': { orderCur:5000, orderNext:15000, prodCur:9000, prodNext:'', plan:9000, actual:9000, daily:{2:9000,26:3000,27:7000}, dailyColors:{2:'done',26:'done',27:'done'} },
+        'smt_m_14': { orderCur:500, orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_16': { orderCur:1500, orderNext:2500, prodCur:1500, prodNext:'', plan:1500, actual:1500, daily:{4:500,9:1000}, dailyColors:{4:'done',9:'done'} },
+        'smt_m_17': { orderCur:1200, orderNext:3300, prodCur:3300, prodNext:'', plan:3300, actual:3300, daily:{2:340,3:1460,9:1500}, dailyColors:{2:'done',3:'done',9:'done'} },
+        'smt_m_19': { orderCur:1000, orderNext:500, prodCur:500, prodNext:'', plan:500, actual:500, daily:{6:500}, dailyColors:{6:'done'} },
+        'smt_m_20': { orderCur:2000, orderNext:2000, prodCur:2000, prodNext:'', plan:2000, actual:2000, daily:{5:2000}, dailyColors:{5:'done'} },
+        'smt_m_21': { orderCur:1000, orderNext:1000, prodCur:1500, prodNext:'', plan:1500, actual:1500, daily:{4:100,5:358,6:1042}, dailyColors:{4:'done',5:'done',6:'done'} },
+        'smt_m_22': { orderCur:1200, orderNext:1500, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{3:360,4:640}, dailyColors:{3:'done',4:'done'} },
+        'smt_m_23': { orderCur:1200, orderNext:1500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:300, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:600, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_26': { orderCur:600, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:2500, orderNext:4000, prodCur:1200, prodNext:'', plan:1200, actual:1200, daily:{11:1200}, dailyColors:{11:'done'} },
+        'smt_m_28': { orderCur:5500, orderNext:10000, prodCur:5600, prodNext:'', plan:5600, actual:5600, daily:{11:1600,12:4000}, dailyColors:{11:'done',12:'done'} },
+        'smt_m_32': { orderCur:'', orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_33': { orderCur:'', orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_35': { orderCur:500, orderNext:1500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_36': { orderCur:50, orderNext:50, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_37': { orderCur:50, orderNext:50, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_38': { orderCur:400, orderNext:'', prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{24:170,25:830}, dailyColors:{24:'done',25:'done'} },
+        'smt_m_40': { orderCur:40, orderNext:50, prodCur:300, prodNext:'', plan:300, actual:300, daily:{24:300}, dailyColors:{24:'done'} },
+        'smt_m_59': { orderCur:300, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_42': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_43': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_49': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{20:100}, dailyColors:{20:'done'} },
+        'smt_m_50': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{19:200}, dailyColors:{19:'done'} },
+        'smt_m_51': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{13:20,19:180}, dailyColors:{13:'done',19:'done'} },
+        'smt_m_52': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{13:100}, dailyColors:{13:'done'} },
+        'smt_m_53': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{13:100}, dailyColors:{13:'done'} },
+        'smt_m_54': { orderCur:300, orderNext:'', prodCur:300, prodNext:'', plan:300, actual:300, daily:{12:300}, dailyColors:{12:'done'} },
+        'smt_m_55': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{20:100}, dailyColors:{20:'done'} },
+        'smt_m_56': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{12:200}, dailyColors:{12:'done'} },
+        'smt_m_60': { orderCur:'', orderNext:'', prodCur:50, prodNext:'', plan:50, actual:50, daily:{11:50}, dailyColors:{11:'done'} },
+        'smt_m_63': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{23:200,24:200}, dailyColors:{23:'done',24:'done'} },
+        'smt_m_64': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{20:100,23:100}, dailyColors:{20:'done',23:'done'} },
+        'smt_m_65': { orderCur:150, orderNext:'', prodCur:150, prodNext:'', plan:150, actual:150, daily:{20:150}, dailyColors:{20:'done'} }
+      }
+    },
+    '2026-03': {
+      availCur: 274,
+      availNext: 290,
+      rows: {
+        'smt_m_01': { orderCur:3000, orderNext:2300, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{3:1500,4:1500}, dailyColors:{3:'done',4:'done'} },
+        'smt_m_02': { orderCur:9000, orderNext:12000, prodCur:15000, prodNext:'', plan:15000, actual:15000, daily:{4:11544,5:3456}, dailyColors:{4:'done',5:'done'} },
+        'smt_m_03': { orderCur:12000, orderNext:30000, prodCur:29400, prodNext:'', plan:29400, actual:29400, daily:{3:4200,5:10920,6:13080,9:1200}, dailyColors:{3:'done',5:'done',6:'done',9:'done'} },
+        'smt_m_04': { orderCur:6000, orderNext:3000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_05': { orderCur:27000, orderNext:33000, prodCur:31800, prodNext:'', plan:31800, actual:31800, daily:{3:6000,9:2400,10:16200,11:7200}, dailyColors:{3:'done',9:'done',10:'done',11:'done'} },
+        'smt_m_10': { orderCur:9000, orderNext:3000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_12': { orderCur:'', orderNext:12000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_13': { orderCur:24000, orderNext:18000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{9:6000}, dailyColors:{9:'done'} },
+        'smt_m_14': { orderCur:500, orderNext:1000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_15': { orderCur:'', orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_16': { orderCur:2500, orderNext:1000, prodCur:1550, prodNext:'', plan:1550, actual:1550, daily:{20:1550}, dailyColors:{20:'done'} },
+        'smt_m_17': { orderCur:3300, orderNext:2000, prodCur:2500, prodNext:'', plan:2500, actual:2500, daily:{24:1760,25:740}, dailyColors:{24:'done',25:'done'} },
+        'smt_m_18': { orderCur:'', orderNext:500, prodCur:500, prodNext:'', plan:500, actual:500, daily:{}, dailyColors:{} },
+        'smt_m_19': { orderCur:500, orderNext:500, prodCur:1050, prodNext:'', plan:1050, actual:1050, daily:{23:1050}, dailyColors:{23:'done'} },
+        'smt_m_20': { orderCur:2000, orderNext:2000, prodCur:2050, prodNext:'', plan:2050, actual:2050, daily:{23:850,24:1200}, dailyColors:{23:'done',24:'done'} },
+        'smt_m_21': { orderCur:1000, orderNext:500, prodCur:750, prodNext:'', plan:750, actual:750, daily:{23:500}, dailyColors:{23:'done'} },
+        'smt_m_22': { orderCur:1500, orderNext:1800, prodCur:2700, prodNext:'', plan:2700, actual:2700, daily:{18:150,19:1300,20:50}, dailyColors:{18:'done',19:'done',20:'done'} },
+        'smt_m_23': { orderCur:1500, orderNext:1800, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:'', orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:'', orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_26': { orderCur:'', orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:4000, orderNext:5000, prodCur:5000, prodNext:'', plan:5000, actual:5000, daily:{16:3000,18:3000,27:2000,31:2000}, dailyColors:{16:'done',18:'done',27:'done',31:'done'} },
+        'smt_m_28': { orderCur:13000, orderNext:11000, prodCur:16200, prodNext:'', plan:16200, actual:16200, daily:{12:960,13:4160,16:880,17:5240,18:760,25:2840,26:4560,27:2800,30:6000,31:4200}, dailyColors:{12:'done',13:'done',16:'done',17:'done',18:'done',25:'done',26:'done',27:'done',30:'done',31:'done'} },
+        'smt_m_32': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_33': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_34': { orderCur:'', orderNext:500, prodCur:500, prodNext:'', plan:500, actual:500, daily:{}, dailyColors:{} },
+        'smt_m_35': { orderCur:2000, orderNext:2000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_36': { orderCur:100, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_37': { orderCur:100, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_40': { orderCur:150, orderNext:50, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_67': { orderCur:'', orderNext:'', prodCur:300, prodNext:'', plan:300, actual:300, daily:{}, dailyColors:{} }
+      }
+    },
+    '2026-04': {
+      availCur: 290,
+      availNext: 260,
+      rows: {
+        'smt_m_01': { orderCur:2900, orderNext:'', prodCur:2400, prodNext:'', plan:2400, actual:2400, daily:{8:2400}, dailyColors:{8:'done'} },
+        'smt_m_02': { orderCur:9000, orderNext:9000, prodCur:12000, prodNext:'', plan:12000, actual:12000, daily:{8:12000}, dailyColors:{8:'done'} },
+        'smt_m_03': { orderCur:27000, orderNext:21000, prodCur:15000, prodNext:'', plan:15000, actual:15000, daily:{9:15000}, dailyColors:{9:'done'} },
+        'smt_m_04': { orderCur:3000, orderNext:9000, prodCur:9000, prodNext:'', plan:9000, actual:9000, daily:{9:9000}, dailyColors:{9:'done'} },
+        'smt_m_05': { orderCur:27000, orderNext:30000, prodCur:24000, prodNext:'', plan:24000, actual:24000, daily:{5:12000,8:12000}, dailyColors:{5:'done',8:'done'} },
+        'smt_m_10': { orderCur:3000, orderNext:3000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{3:3000}, dailyColors:{3:'done'} },
+        'smt_m_12': { orderCur:18000, orderNext:12000, prodCur:13200, prodNext:'', plan:13200, actual:13200, daily:{3:13200}, dailyColors:{3:'done'} },
+        'smt_m_13': { orderCur:18000, orderNext:24000, prodCur:27000, prodNext:'', plan:27000, actual:27000, daily:{3:3720,4:18180,5:5100}, dailyColors:{3:'done',4:'done',5:'done'} },
+        'smt_m_14': { orderCur:1000, orderNext:'', prodCur:2004, prodNext:'', plan:2004, actual:2004, daily:{2:2004}, dailyColors:{2:'done'} },
+        'smt_m_15': { orderCur:300, orderNext:100, prodCur:400, prodNext:'', plan:400, actual:400, daily:{1:400}, dailyColors:{1:'done'} },
+        'smt_m_16': { orderCur:1000, orderNext:2500, prodCur:3900, prodNext:'', plan:3900, actual:3900, daily:{1:1900,18:300,22:1700}, dailyColors:{1:'done',18:'done',22:'done'} },
+        'smt_m_17': { orderCur:2000, orderNext:2300, prodCur:2360, prodNext:'', plan:2360, actual:2360, daily:{2:1560,23:800}, dailyColors:{2:'done',23:'done'} },
+        'smt_m_18': { orderCur:400, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_19': { orderCur:'', orderNext:100, prodCur:450, prodNext:'', plan:450, actual:450, daily:{1:50,25:400}, dailyColors:{1:'done',25:'done'} },
+        'smt_m_20': { orderCur:3000, orderNext:2000, prodCur:4000, prodNext:'', plan:4000, actual:4000, daily:{1:1000,2:1000,18:1300,25:700}, dailyColors:{1:'done',2:'done',18:'done',25:'done'} },
+        'smt_m_21': { orderCur:500, orderNext:500, prodCur:750, prodNext:'', plan:750, actual:750, daily:{1:250,22:300,23:200}, dailyColors:{1:'done',22:'done',23:'done'} },
+        'smt_m_22': { orderCur:1500, orderNext:2300, prodCur:1600, prodNext:'', plan:1600, actual:1600, daily:{23:500,24:1100}, dailyColors:{23:'done',24:'done'} },
+        'smt_m_23': { orderCur:1500, orderNext:2500, prodCur:4800, prodNext:'', plan:4800, actual:4800, daily:{2:4800}, dailyColors:{2:'done'} },
+        'smt_m_24': { orderCur:'', orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:100, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_26': { orderCur:100, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:5000, orderNext:2000, prodCur:2000, prodNext:'', plan:2000, actual:2000, daily:{10:2000,11:2000}, dailyColors:{10:'done',11:'done'} },
+        'smt_m_28': { orderCur:13000, orderNext:5000, prodCur:8000, prodNext:'', plan:8000, actual:8000, daily:{10:8000,11:8000}, dailyColors:{10:'done',11:'done'} },
+        'smt_m_34': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_35': { orderCur:2000, orderNext:2500, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{12:6000}, dailyColors:{12:'done'} },
+        'smt_m_36': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_37': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_38': { orderCur:120, orderNext:350, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_40': { orderCur:50, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_56': { orderCur:'', orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{25:200}, dailyColors:{25:'done'} }
+      }
+    },
+    '2026-05': {
+      availCur: 260,
+      availNext: 420,
+      rows: {
+        'smt_m_01': { orderCur:'', orderNext:6600, prodCur:9600, prodNext:'', plan:9600, actual:9600, daily:{18:6600,19:3000}, dailyColors:{18:'done',19:'done'} },
+        'smt_m_02': { orderCur:9000, orderNext:8428, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{}, dailyColors:{} },
+        'smt_m_03': { orderCur:15000, orderNext:33000, prodCur:15000, prodNext:'', plan:15000, actual:15000, daily:{3:6600,4:8400}, dailyColors:{3:'done',4:'done'} },
+        'smt_m_04': { orderCur:9000, orderNext:9000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{3:6000}, dailyColors:{3:'done'} },
+        'smt_m_05': { orderCur:27000, orderNext:35150, prodCur:27000, prodNext:'', plan:27000, actual:27000, daily:{4:4800,5:12660,8:9540}, dailyColors:{4:'done',5:'done',8:'done'} },
+        'smt_m_10': { orderCur:6000, orderNext:6000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{9:6000}, dailyColors:{9:'done'} },
+        'smt_m_12': { orderCur:15000, orderNext:15800, prodCur:20400, prodNext:'', plan:20400, actual:20400, daily:{9:6000,10:14400}, dailyColors:{9:'done',10:'done'} },
+        'smt_m_13': { orderCur:24000, orderNext:30050, prodCur:18000, prodNext:'', plan:18000, actual:18000, daily:{8:9300,9:8700}, dailyColors:{8:'done',9:'done'} },
+        'smt_m_14': { orderCur:1500, orderNext:1500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_15': { orderCur:100, orderNext:500, prodCur:500, prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_16': { orderCur:2500, orderNext:1000, prodCur:200, prodNext:'', plan:200, actual:200, daily:{17:200}, dailyColors:{17:'done'} },
+        'smt_m_17': { orderCur:2600, orderNext:1800, prodCur:2500, prodNext:'', plan:2500, actual:2500, daily:{15:2500}, dailyColors:{15:'done'} },
+        'smt_m_18': { orderCur:100, orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_19': { orderCur:100, orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_20': { orderCur:2000, orderNext:2000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_21': { orderCur:500, orderNext:1500, prodCur:1700, prodNext:'', plan:1700, actual:1700, daily:{17:800,18:900}, dailyColors:{17:'done',18:'done'} },
+        'smt_m_22': { orderCur:2300, orderNext:1600, prodCur:1650, prodNext:'', plan:1650, actual:1650, daily:{15:200,16:1450}, dailyColors:{15:'done',16:'done'} },
+        'smt_m_23': { orderCur:2300, orderNext:1000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:100, orderNext:400, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{17:1000}, dailyColors:{17:'done'} },
+        'smt_m_25': { orderCur:100, orderNext:400, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_26': { orderCur:100, orderNext:400, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:2000, orderNext:4000, prodCur:4000, prodNext:'', plan:4000, actual:4000, daily:{11:4000,12:4000}, dailyColors:{11:'done',12:'done'} },
+        'smt_m_28': { orderCur:7000, orderNext:8000, prodCur:7000, prodNext:'', plan:7000, actual:7000, daily:{10:2600,11:4400,12:7000}, dailyColors:{10:'done',11:'done',12:'done'} },
+        'smt_m_29': { orderCur:'', orderNext:130, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_30': { orderCur:'', orderNext:170, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_31': { orderCur:'', orderNext:1000, prodCur:2000, prodNext:'', plan:2000, actual:2000, daily:{18:2000}, dailyColors:{18:'done'} },
+        'smt_m_32': { orderCur:'', orderNext:'', prodCur:1500, prodNext:'', plan:1500, actual:1500, daily:{19:1500}, dailyColors:{19:'done'} },
+        'smt_m_33': { orderCur:'', orderNext:'', prodCur:1500, prodNext:'', plan:1500, actual:1500, daily:{19:1500}, dailyColors:{19:'done'} },
+        'smt_m_34': { orderCur:'', orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_35': { orderCur:2500, orderNext:2000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_36': { orderCur:150, orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_37': { orderCur:150, orderNext:300, prodCur:500, prodNext:'', plan:500, actual:500, daily:{25:40,26:460}, dailyColors:{25:'done',26:'done'} },
+        'smt_m_38': { orderCur:350, orderNext:250, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_45': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{25:100}, dailyColors:{25:'done'} },
+        'smt_m_49': { orderCur:112, orderNext:'', prodCur:112, prodNext:'', plan:112, actual:112, daily:{23:90,24:22}, dailyColors:{23:'done',24:'done'} },
+        'smt_m_50': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{23:200}, dailyColors:{23:'done'} },
+        'smt_m_52': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{23:100}, dailyColors:{23:'done'} },
+        'smt_m_54': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{24:200}, dailyColors:{24:'done'} },
+        'smt_m_55': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{23:100}, dailyColors:{23:'done'} },
+        'smt_m_56': { orderCur:200, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_62': { orderCur:30, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} }
+      }
+    },
+    '2026-06': {
+      availCur: 420,
+      availNext: 320,
+      rows: {
+        'smt_m_01': { orderCur:12600, orderNext:3000, prodCur:9000, prodNext:'', plan:9000, actual:9000, daily:{8:3000}, dailyColors:{8:'done'} },
+        'smt_m_02': { orderCur:8428, orderNext:15000, prodCur:27000, prodNext:'', plan:27000, actual:27000, daily:{8:8400}, dailyColors:{8:'done'} },
+        'smt_m_03': { orderCur:36000, orderNext:39000, prodCur:48000, prodNext:'', plan:48000, actual:48000, daily:{5:16200,8:7800,23:24000}, dailyColors:{5:'done',8:'done',23:'done'} },
+        'smt_m_04': { orderCur:6000, orderNext:6000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{23:3300,24:2700}, dailyColors:{23:'done',24:'done'} },
+        'smt_m_05': { orderCur:41150, orderNext:39000, prodCur:39600, prodNext:'', plan:39600, actual:39600, daily:{4:10200,5:7800,22:18900,23:2700}, dailyColors:{4:'done',5:'done',22:'done',23:'done'} },
+        'smt_m_10': { orderCur:6000, orderNext:3000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{2:3000,4:3000}, dailyColors:{2:'done',4:'done'} },
+        'smt_m_12': { orderCur:15800, orderNext:12000, prodCur:12600, prodNext:'', plan:12600, actual:12600, daily:{2:1800,4:10800}, dailyColors:{2:'done',4:'done'} },
+        'smt_m_13': { orderCur:18050, orderNext:18000, prodCur:30000, prodNext:'', plan:30000, actual:30000, daily:{1:2400,2:9600,18:5280,19:6720,22:6000}, dailyColors:{1:'done',2:'done',18:'done',19:'done',22:'done'} },
+        'smt_m_14': { orderCur:1800, orderNext:1500, prodCur:4008, prodNext:'', plan:4008, actual:4008, daily:{1:2004,30:2004}, dailyColors:{1:'done',30:'done'} },
+        'smt_m_15': { orderCur:500, orderNext:'', prodCur:500, prodNext:'', plan:500, actual:500, daily:{16:500}, dailyColors:{16:'done'} },
+        'smt_m_16': { orderCur:1000, orderNext:2000, prodCur:2050, prodNext:'', plan:2050, actual:2050, daily:{25:2050}, dailyColors:{25:'done'} },
+        'smt_m_17': { orderCur:2100, orderNext:2400, prodCur:2700, prodNext:'', plan:2700, actual:2700, daily:{12:200,15:1000,24:1500}, dailyColors:{12:'done',15:'done',24:'done'} },
+        'smt_m_18': { orderCur:'', orderNext:500, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{17:1000}, dailyColors:{17:'done'} },
+        'smt_m_19': { orderCur:500, orderNext:500, prodCur:250, prodNext:'', plan:250, actual:250, daily:{16:250}, dailyColors:{16:'done'} },
+        'smt_m_20': { orderCur:2000, orderNext:3000, prodCur:4000, prodNext:'', plan:4000, actual:4000, daily:{15:1000,16:1000,25:250,26:1750}, dailyColors:{15:'done',16:'done',25:'done',26:'done'} },
+        'smt_m_21': { orderCur:1500, orderNext:1000, prodCur:1050, prodNext:'', plan:1050, actual:1050, daily:{25:1050}, dailyColors:{25:'done'} },
+        'smt_m_22': { orderCur:1900, orderNext:1600, prodCur:1900, prodNext:'', plan:1900, actual:1900, daily:{12:600,24:1300}, dailyColors:{12:'done',24:'done'} },
+        'smt_m_23': { orderCur:1900, orderNext:1600, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:400, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:400, orderNext:'', prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{11:1000}, dailyColors:{11:'done'} },
+        'smt_m_26': { orderCur:400, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:5000, orderNext:2000, prodCur:5400, prodNext:'', plan:5400, actual:5400, daily:{10:5400,11:5400}, dailyColors:{10:'done',11:'done'} },
+        'smt_m_28': { orderCur:10000, orderNext:8000, prodCur:10400, prodNext:'', plan:10400, actual:10400, daily:{9:4800,10:5600,11:2400,26:4000,29:4000}, dailyColors:{9:'done',10:'done',11:'done',26:'done',29:'done'} },
+        'smt_m_29': { orderCur:130, orderNext:'', prodCur:130, prodNext:'', plan:130, actual:130, daily:{9:130}, dailyColors:{9:'done'} },
+        'smt_m_30': { orderCur:170, orderNext:'', prodCur:170, prodNext:'', plan:170, actual:170, daily:{9:170}, dailyColors:{9:'done'} },
+        'smt_m_31': { orderCur:1000, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_32': { orderCur:1000, orderNext:500, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{}, dailyColors:{} },
+        'smt_m_33': { orderCur:1000, orderNext:500, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{}, dailyColors:{} },
+        'smt_m_34': { orderCur:500, orderNext:'', prodCur:500, prodNext:'', plan:500, actual:500, daily:{8:500}, dailyColors:{8:'done'} },
+        'smt_m_35': { orderCur:4000, orderNext:2500, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{30:1320}, dailyColors:{30:'done'} },
+        'smt_m_36': { orderCur:250, orderNext:400, prodCur:500, prodNext:'', plan:500, actual:500, daily:{1:500}, dailyColors:{1:'done'} },
+        'smt_m_37': { orderCur:250, orderNext:400, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_38': { orderCur:100, orderNext:250, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_42': { orderCur:'', orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_43': { orderCur:'', orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_60': { orderCur:'', orderNext:200, prodCur:200, prodNext:'', plan:200, actual:200, daily:{26:200}, dailyColors:{26:'done'} },
+        'smt_m_63': { orderCur:'', orderNext:30, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_64': { orderCur:'', orderNext:30, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_65': { orderCur:'', orderNext:30, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_67': { orderCur:2470, orderNext:'', prodCur:2470, prodNext:'', plan:2470, actual:2470, daily:{9:2470}, dailyColors:{9:'done'} }
+      }
+    },
+    '2026-07': {
+      availCur: 320,
+      availNext: 310,
+      rows: {
+        'smt_m_01': { orderCur:3000, orderNext:3000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{22:3000}, dailyColors:{22:'done'} },
+        'smt_m_02': { orderCur:15000, orderNext:9000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_03': { orderCur:30000, orderNext:24000, prodCur:30000, prodNext:'', plan:30000, actual:30000, daily:{1:15600,22:600,23:13800}, dailyColors:{1:'done',22:'done',23:'done'} },
+        'smt_m_04': { orderCur:9000, orderNext:6000, prodCur:14400, prodNext:'', plan:14400, actual:14400, daily:{1:9600,22:4800}, dailyColors:{1:'done',22:'done'} },
+        'smt_m_05': { orderCur:42000, orderNext:27000, prodCur:55800, prodNext:'', plan:55800, actual:55800, daily:{1:6300,2:29100,3:600,19:1200,22:18600}, dailyColors:{1:'done',2:'done',3:'done',19:'done',22:'done'} },
+        'smt_m_10': { orderCur:9000, orderNext:12000, prodCur:18000, prodNext:'', plan:18000, actual:18000, daily:{3:2100,4:3900,17:7800,18:4200}, dailyColors:{3:'done',4:'done',17:'done',18:'done'} },
+        'smt_m_12': { orderCur:12000, orderNext:15000, prodCur:18000, prodNext:'', plan:18000, actual:18000, daily:{4:12000,18:6000}, dailyColors:{4:'done',18:'done'} },
+        'smt_m_13': { orderCur:21000, orderNext:24000, prodCur:20400, prodNext:'', plan:23400, actual:23400, daily:{3:15600,19:7800}, dailyColors:{3:'done',19:'done'} },
+        'smt_m_14': { orderCur:1000, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_15': { orderCur:'', orderNext:100, prodCur:400, prodNext:'', plan:400, actual:400, daily:{8:100,25:300}, dailyColors:{8:'done',25:'done'} },
+        'smt_m_16': { orderCur:2000, orderNext:1000, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{9:1000}, dailyColors:{9:'done'} },
+        'smt_m_17': { orderCur:2400, orderNext:2400, prodCur:2400, prodNext:'', plan:2400, actual:2400, daily:{10:2400}, dailyColors:{10:'done'} },
+        'smt_m_18': { orderCur:500, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_19': { orderCur:1000, orderNext:1000, prodCur:2000, prodNext:'', plan:2000, actual:2000, daily:{8:1000,25:550,26:450}, dailyColors:{8:'done',25:'done',26:'done'} },
+        'smt_m_20': { orderCur:3000, orderNext:2500, prodCur:1000, prodNext:'', plan:2500, actual:2500, daily:{8:300,9:700,26:1500}, dailyColors:{8:'done',9:'done',26:'done'} },
+        'smt_m_21': { orderCur:1000, orderNext:1000, prodCur:2000, prodNext:'', plan:2000, actual:2000, daily:{9:1900,10:100}, dailyColors:{9:'done',10:'done'} },
+        'smt_m_22': { orderCur:1600, orderNext:1700, prodCur:1050, prodNext:'', plan:1050, actual:1050, daily:{10:1050}, dailyColors:{10:'done'} },
+        'smt_m_23': { orderCur:1600, orderNext:1700, prodCur:6816, prodNext:'', plan:6816, actual:6816, daily:{23:6816}, dailyColors:{23:'done'} },
+        'smt_m_24': { orderCur:'', orderNext:600, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:'', orderNext:600, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_26': { orderCur:'', orderNext:600, prodCur:1600, prodNext:'', plan:1600, actual:1600, daily:{23:1600}, dailyColors:{23:'done'} },
+        'smt_m_27': { orderCur:2000, orderNext:5000, prodCur:4000, prodNext:'', plan:6000, actual:6000, daily:{8:2000,25:4000}, dailyColors:{8:'done',25:'done'} },
+        'smt_m_28': { orderCur:8000, orderNext:7000, prodCur:7000, prodNext:'', plan:11000, actual:11000, daily:{5:4000,8:2000,23:500,24:4500}, dailyColors:{5:'done',8:'done',23:'done',24:'done'} },
+        'smt_m_31': { orderCur:'', orderNext:1000, prodCur:4008, prodNext:'', plan:4008, actual:4008, daily:{25:4008}, dailyColors:{25:'done'} },
+        'smt_m_32': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_33': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_34': { orderCur:'', orderNext:500, prodCur:500, prodNext:'', plan:500, actual:500, daily:{17:500}, dailyColors:{17:'done'} },
+        'smt_m_35': { orderCur:2500, orderNext:2500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_36': { orderCur:200, orderNext:200, prodCur:501, prodNext:'', plan:501, actual:501, daily:{11:501}, dailyColors:{11:'done'} },
+        'smt_m_37': { orderCur:200, orderNext:200, prodCur:500, prodNext:'', plan:500, actual:500, daily:{11:500}, dailyColors:{11:'done'} },
+        'smt_m_38': { orderCur:200, orderNext:200, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_39': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{23:100}, dailyColors:{23:'done'} },
+        'smt_m_40': { orderCur:50, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_42': { orderCur:100, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{16:200}, dailyColors:{16:'done'} },
+        'smt_m_43': { orderCur:100, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{16:200}, dailyColors:{16:'done'} },
+        'smt_m_49': { orderCur:224, orderNext:'', prodCur:224, prodNext:'', plan:224, actual:224, daily:{15:224}, dailyColors:{15:'done'} },
+        'smt_m_51': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{15:200}, dailyColors:{15:'done'} },
+        'smt_m_52': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{16:200}, dailyColors:{16:'done'} },
+        'smt_m_53': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{15:50,16:150}, dailyColors:{15:'done',16:'done'} },
+        'smt_m_56': { orderCur:300, orderNext:'', prodCur:300, prodNext:'', plan:300, actual:300, daily:{8:300}, dailyColors:{8:'done'} },
+        'smt_m_60': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_62': { orderCur:'', orderNext:25, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_59': { orderCur:250, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_63': { orderCur:30, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_64': { orderCur:30, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_65': { orderCur:30, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_44': { orderCur:500, orderNext:'', prodCur:500, prodNext:'', plan:500, actual:500, daily:{16:500}, dailyColors:{16:'done'} },
+        'smt_m_66': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{23:100}, dailyColors:{23:'done'} }
+      }
+    },
+    '2026-08': {
+      availCur: 310,
+      availNext: 235,
+      rows: {
+        'smt_m_01': { orderCur:3000, orderNext:3000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_02': { orderCur:9000, orderNext:6000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_03': { orderCur:21000, orderNext:21000, prodCur:12000, prodNext:'', plan:12000, actual:12000, daily:{3:9600,4:2400}, dailyColors:{3:'done',4:'done'} },
+        'smt_m_04': { orderCur:6000, orderNext:6000, prodCur:6600, prodNext:'', plan:6600, actual:6600, daily:{3:6600}, dailyColors:{3:'done'} },
+        'smt_m_05': { orderCur:27000, orderNext:30000, prodCur:15000, prodNext:'', plan:15000, actual:15000, daily:{2:4200,3:10800}, dailyColors:{2:'done',3:'done'} },
+        'smt_m_10': { orderCur:12000, orderNext:6000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{1:3000}, dailyColors:{1:'done'} },
+        'smt_m_12': { orderCur:18000, orderNext:15000, prodCur:12000, prodNext:'', plan:12000, actual:12000, daily:{1:7500,2:4500}, dailyColors:{1:'done',2:'done'} },
+        'smt_m_13': { orderCur:24000, orderNext:27000, prodCur:42000, prodNext:'', plan:42000, actual:42000, daily:{2:9600,30:4000,31:8000}, dailyColors:{2:'done',30:'done',31:'done'} },
+        'smt_m_14': { orderCur:1500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_15': { orderCur:100, orderNext:300, prodCur:50, prodNext:'', plan:50, actual:50, daily:{18:50}, dailyColors:{18:'done'} },
+        'smt_m_16': { orderCur:1000, orderNext:1000, prodCur:1550, prodNext:'', plan:1550, actual:1550, daily:{16:360,17:1190}, dailyColors:{16:'done',17:'done'} },
+        'smt_m_17': { orderCur:2400, orderNext:1500, prodCur:1646, prodNext:'', plan:1646, actual:1646, daily:{1:1646}, dailyColors:{1:'done'} },
+        'smt_m_18': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_19': { orderCur:1000, orderNext:500, prodCur:50, prodNext:'', plan:50, actual:50, daily:{18:50}, dailyColors:{18:'done'} },
+        'smt_m_20': { orderCur:2500, orderNext:1500, prodCur:2000, prodNext:'', plan:2000, actual:2000, daily:{18:250,19:1750}, dailyColors:{18:'done',19:'done'} },
+        'smt_m_21': { orderCur:1000, orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_22': { orderCur:1700, orderNext:1500, prodCur:2200, prodNext:'', plan:2200, actual:2200, daily:{1:1000,17:370,18:830}, dailyColors:{1:'done',17:'done',18:'done'} },
+        'smt_m_23': { orderCur:1700, orderNext:1500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:600, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:600, orderNext:200, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{22:1000}, dailyColors:{22:'done'} },
+        'smt_m_26': { orderCur:600, orderNext:200, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:5000, orderNext:3000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{24:2500,25:500}, dailyColors:{24:'done',25:'done'} },
+        'smt_m_28': { orderCur:9000, orderNext:8000, prodCur:10000, prodNext:'', plan:10000, actual:10000, daily:{8:2200,9:2200,16:1600,25:2200,26:1800}, dailyColors:{8:'done',9:'done',16:'done',25:'done',26:'done'} },
+        'smt_m_31': { orderCur:1000, orderNext:1000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_34': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_35': { orderCur:2500, orderNext:1500, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{4:4000,5:2000}, dailyColors:{4:'done',5:'done'} },
+        'smt_m_36': { orderCur:200, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_37': { orderCur:200, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_38': { orderCur:200, orderNext:450, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{22:475,23:525}, dailyColors:{22:'done',23:'done'} },
+        'smt_m_39': { orderCur:100, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_60': { orderCur:70, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_62': { orderCur:25, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_59': { orderCur:250, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} }
+      }
+    },
+    '2026-09': {
+      availCur: 235,
+      availNext: 220,
+      rows: {
+        'smt_m_01': { orderCur:3000, orderNext:6000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{4:6000}, dailyColors:{4:'done'} },
+        'smt_m_02': { orderCur:6000, orderNext:9000, prodCur:15000, prodNext:'', plan:15000, actual:15000, daily:{3:13800,4:1200}, dailyColors:{3:'done',4:'done'} },
+        'smt_m_03': { orderCur:21000, orderNext:24000, prodCur:24000, prodNext:'', plan:24000, actual:24000, daily:{4:6000,5:12000,9:6000}, dailyColors:{4:'done',5:'done',9:'done'} },
+        'smt_m_04': { orderCur:6000, orderNext:6000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_05': { orderCur:27000, orderNext:30000, prodCur:30000, prodNext:'', plan:30000, actual:30000, daily:{5:3900,6:10500,8:15600}, dailyColors:{5:'done',6:'done',8:'done'} },
+        'smt_m_10': { orderCur:9000, orderNext:12000, prodCur:27000, prodNext:'', plan:27000, actual:27000, daily:{1:12000,25:7000,26:8000}, dailyColors:{1:'done',25:'done',26:'done'} },
+        'smt_m_12': { orderCur:12000, orderNext:15000, prodCur:15000, prodNext:'', plan:15000, actual:15000, daily:{1:1200,2:13800}, dailyColors:{1:'done',2:'done'} },
+        'smt_m_13': { orderCur:30000, orderNext:18000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_14': { orderCur:'', orderNext:1850, prodCur:2700, prodNext:'', plan:2700, actual:2700, daily:{9:2700}, dailyColors:{9:'done'} },
+        'smt_m_15': { orderCur:300, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_16': { orderCur:1000, orderNext:500, prodCur:500, prodNext:'', plan:500, actual:500, daily:{12:500}, dailyColors:{12:'done'} },
+        'smt_m_17': { orderCur:1200, orderNext:1800, prodCur:2100, prodNext:'', plan:2100, actual:2100, daily:{11:1160,12:940}, dailyColors:{11:'done',12:'done'} },
+        'smt_m_19': { orderCur:500, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_20': { orderCur:1500, orderNext:500, prodCur:1050, prodNext:'', plan:1050, actual:1050, daily:{13:1050}, dailyColors:{13:'done'} },
+        'smt_m_21': { orderCur:500, orderNext:1000, prodCur:550, prodNext:'', plan:550, actual:550, daily:{12:550}, dailyColors:{12:'done'} },
+        'smt_m_22': { orderCur:1500, orderNext:1100, prodCur:2000, prodNext:'', plan:2000, actual:2000, daily:{10:1100,11:900}, dailyColors:{10:'done',11:'done'} },
+        'smt_m_23': { orderCur:1500, orderNext:1100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:'', orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:200, orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_26': { orderCur:200, orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:3000, orderNext:3000, prodCur:4000, prodNext:'', plan:4000, actual:4000, daily:{15:2500,16:1500}, dailyColors:{15:'done',16:'done'} },
+        'smt_m_28': { orderCur:8000, orderNext:5000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{16:1000,17:1500,22:2000,23:1500}, dailyColors:{16:'done',17:'done',22:'done',23:'done'} },
+        'smt_m_29': { orderCur:'', orderNext:504, prodCur:504, prodNext:'', plan:504, actual:504, daily:{23:504}, dailyColors:{23:'done'} },
+        'smt_m_30': { orderCur:'', orderNext:504, prodCur:504, prodNext:'', plan:504, actual:504, daily:{24:504}, dailyColors:{24:'done'} },
+        'smt_m_31': { orderCur:1000, orderNext:'', prodCur:3960, prodNext:'', plan:3960, actual:3960, daily:{9:3960}, dailyColors:{9:'done'} },
+        'smt_m_35': { orderCur:1500, orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_36': { orderCur:100, orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_37': { orderCur:100, orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_38': { orderCur:550, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_50': { orderCur:300, orderNext:'', prodCur:300, prodNext:'', plan:300, actual:300, daily:{25:300}, dailyColors:{25:'done'} },
+        'smt_m_55': { orderCur:100, orderNext:'', prodCur:100, prodNext:'', plan:100, actual:100, daily:{23:100}, dailyColors:{23:'done'} },
+        'smt_m_56': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{23:200}, dailyColors:{23:'done'} }
+      }
+    },
+    '2026-10': {
+      availCur: 220,
+      availNext: 320,
+      rows: {
+        'smt_m_01': { orderCur:9000, orderNext:12000, prodCur:12000, prodNext:'', plan:12000, actual:12000, daily:{2:6000,22:6000}, dailyColors:{2:'done',22:'done'} },
+        'smt_m_02': { orderCur:9000, orderNext:15000, prodCur:12000, prodNext:'', plan:12000, actual:12000, daily:{3:12000}, dailyColors:{3:'done'} },
+        'smt_m_03': { orderCur:24000, orderNext:9000, prodCur:9600, prodNext:'', plan:9600, actual:9600, daily:{4:6600,8:3000}, dailyColors:{4:'done',8:'done'} },
+        'smt_m_04': { orderCur:6000, orderNext:9000, prodCur:7200, prodNext:'', plan:7200, actual:7200, daily:{4:7200}, dailyColors:{4:'done'} },
+        'smt_m_05': { orderCur:27000, orderNext:27000, prodCur:36600, prodNext:'', plan:36600, actual:36600, daily:{8:12000,9:3600,25:8400,26:12600}, dailyColors:{8:'done',9:'done',25:'done',26:'done'} },
+        'smt_m_10': { orderCur:12000, orderNext:15000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{22:3000}, dailyColors:{22:'done'} },
+        'smt_m_12': { orderCur:15000, orderNext:18000, prodCur:27600, prodNext:'', plan:27600, actual:27600, daily:{2:8400,22:3900,23:12300,24:3000}, dailyColors:{2:'done',22:'done',23:'done',24:'done'} },
+        'smt_m_13': { orderCur:18000, orderNext:27000, prodCur:27696, prodNext:'', plan:27696, actual:27696, daily:{9:6600,10:10800,11:600,24:6696,25:3000}, dailyColors:{9:'done',10:'done',11:'done',24:'done',25:'done'} },
+        'smt_m_14': { orderCur:1850, orderNext:1000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_15': { orderCur:'', orderNext:600, prodCur:600, prodNext:'', plan:600, actual:600, daily:{15:600}, dailyColors:{15:'done'} },
+        'smt_m_16': { orderCur:500, orderNext:1000, prodCur:550, prodNext:'', plan:550, actual:550, daily:{15:550}, dailyColors:{15:'done'} },
+        'smt_m_17': { orderCur:2100, orderNext:1500, prodCur:900, prodNext:'', plan:900, actual:900, daily:{12:900}, dailyColors:{12:'done'} },
+        'smt_m_20': { orderCur:500, orderNext:1500, prodCur:500, prodNext:'', plan:500, actual:500, daily:{15:500}, dailyColors:{15:'done'} },
+        'smt_m_21': { orderCur:1000, orderNext:500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_22': { orderCur:1100, orderNext:1500, prodCur:700, prodNext:'', plan:700, actual:700, daily:{12:700}, dailyColors:{12:'done'} },
+        'smt_m_23': { orderCur:1100, orderNext:1500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:300, orderNext:300, prodCur:1000, prodNext:'', plan:1000, actual:1000, daily:{11:1000}, dailyColors:{11:'done'} },
+        'smt_m_25': { orderCur:300, orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_26': { orderCur:300, orderNext:300, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:3000, orderNext:2000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_28': { orderCur:5000, orderNext:6000, prodCur:4000, prodNext:'', plan:4000, actual:4000, daily:{16:500,17:2000,18:1500}, dailyColors:{16:'done',17:'done',18:'done'} },
+        'smt_m_29': { orderCur:504, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_30': { orderCur:504, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_31': { orderCur:'', orderNext:1000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_35': { orderCur:360, orderNext:1500, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_36': { orderCur:250, orderNext:300, prodCur:500, prodNext:'', plan:500, actual:500, daily:{18:80,19:420}, dailyColors:{18:'done',19:'done'} },
+        'smt_m_37': { orderCur:250, orderNext:300, prodCur:500, prodNext:'', plan:500, actual:500, daily:{18:500}, dailyColors:{18:'done'} },
+        'smt_m_38': { orderCur:200, orderNext:400, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_45': { orderCur:'', orderNext:200, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_57': { orderCur:100, orderNext:300, prodCur:100, prodNext:'', plan:100, actual:100, daily:{11:100}, dailyColors:{11:'done'} },
+        'smt_m_58': { orderCur:500, orderNext:500, prodCur:500, prodNext:'', plan:500, actual:500, daily:{11:500}, dailyColors:{11:'done'} },
+        'smt_m_67': { orderCur:'', orderNext:'', prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{16:3000}, dailyColors:{16:'done'} },
+        'smt_m_68': { orderCur:'', orderNext:'', prodCur:370, prodNext:'', plan:370, actual:370, daily:{11:370}, dailyColors:{11:'done'} }
+      }
+    },
+    '2026-11': {
+      availCur: 320,
+      availNext: 290,
+      rows: {
+        'smt_m_01': { orderCur:12000, orderNext:'', prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{5:3000}, dailyColors:{5:'done'} },
+        'smt_m_02': { orderCur:15000, orderNext:9000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{4:4800,5:1200}, dailyColors:{4:'done',5:'done'} },
+        'smt_m_03': { orderCur:12000, orderNext:15000, prodCur:12000, prodNext:'', plan:12000, actual:12000, daily:{1:4800,2:7200}, dailyColors:{1:'done',2:'done'} },
+        'smt_m_04': { orderCur:9000, orderNext:3000, prodCur:4800, prodNext:'', plan:4800, actual:4800, daily:{1:2400,4:2400}, dailyColors:{1:'done',4:'done'} },
+        'smt_m_05': { orderCur:36000, orderNext:18000, prodCur:6000, prodNext:'', plan:6000, actual:6000, daily:{1:6000}, dailyColors:{1:'done'} },
+        'smt_m_10': { orderCur:15000, orderNext:21000, prodCur:21000, prodNext:'', plan:36000, actual:36000, daily:{6:9000,8:3000,30:7200}, dailyColors:{6:'done',8:'done',30:'done'} },
+        'smt_m_12': { orderCur:18000, orderNext:18000, prodCur:21000, prodNext:'', plan:21000, actual:21000, daily:{8:6000}, dailyColors:{8:'done'} },
+        'smt_m_13': { orderCur:24000, orderNext:33000, prodCur:24000, prodNext:'', plan:24000, actual:24000, daily:{8:2280,9:10920,10:10800}, dailyColors:{8:'done',9:'done',10:'done'} },
+        'smt_m_14': { orderCur:2400, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_15': { orderCur:600, orderNext:300, prodCur:300, prodNext:'', plan:300, actual:300, daily:{17:300}, dailyColors:{17:'done'} },
+        'smt_m_16': { orderCur:1000, orderNext:1500, prodCur:1500, prodNext:'', plan:1500, actual:1500, daily:{3:1000,17:500}, dailyColors:{3:'done',17:'done'} },
+        'smt_m_17': { orderCur:2400, orderNext:3900, prodCur:3852, prodNext:'', plan:3852, actual:3852, daily:{3:400,4:900,15:1140,16:1412}, dailyColors:{3:'done',4:'done',15:'done',16:'done'} },
+        'smt_m_20': { orderCur:3500, orderNext:1500, prodCur:3500, prodNext:'', plan:3500, actual:3500, daily:{17:1100,18:2400}, dailyColors:{17:'done',18:'done'} },
+        'smt_m_21': { orderCur:1000, orderNext:1000, prodCur:2000, prodNext:'', plan:2000, actual:2000, daily:{2:1000,16:600,17:400}, dailyColors:{2:'done',16:'done',17:'done'} },
+        'smt_m_22': { orderCur:1919, orderNext:1000, prodCur:1400, prodNext:'', plan:1400, actual:1400, daily:{13:550,15:850}, dailyColors:{13:'done',15:'done'} },
+        'smt_m_23': { orderCur:1919, orderNext:1000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_24': { orderCur:300, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_25': { orderCur:300, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_26': { orderCur:300, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_27': { orderCur:3000, orderNext:3000, prodCur:3000, prodNext:'', plan:3000, actual:3000, daily:{24:3000,26:3000}, dailyColors:{24:'done',26:'done'} },
+        'smt_m_28': { orderCur:9000, orderNext:10000, prodCur:10000, prodNext:'', plan:10000, actual:10000, daily:{22:4240,23:5040,24:1120,25:6160,26:3440}, dailyColors:{22:'done',23:'done',24:'done',25:'done',26:'done'} },
+        'smt_m_31': { orderCur:1000, orderNext:'', prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_35': { orderCur:2500, orderNext:1000, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_36': { orderCur:300, orderNext:400, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_37': { orderCur:300, orderNext:400, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_38': { orderCur:150, orderNext:350, prodCur:1500, prodNext:'', plan:1500, actual:1500, daily:{18:30,19:1320,20:150}, dailyColors:{18:'done',19:'done',20:'done'} },
+        'smt_m_45': { orderCur:200, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{29:200}, dailyColors:{29:'done'} },
+        'smt_m_57': { orderCur:300, orderNext:'', prodCur:300, prodNext:'', plan:300, actual:300, daily:{11:300}, dailyColors:{11:'done'} },
+        'smt_m_58': { orderCur:500, orderNext:'', prodCur:500, prodNext:'', plan:500, actual:500, daily:{11:500}, dailyColors:{11:'done'} },
+        'smt_m_59': { orderCur:100, orderNext:100, prodCur:'', prodNext:'', plan:'', actual:'', daily:{}, dailyColors:{} },
+        'smt_m_60': { orderCur:50, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{27:200}, dailyColors:{27:'done'} },
+        'smt_m_61': { orderCur:50, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{20:200}, dailyColors:{20:'done'} },
+        'smt_m_62': { orderCur:50, orderNext:'', prodCur:200, prodNext:'', plan:200, actual:200, daily:{27:200}, dailyColors:{27:'done'} },
+        'smt_m_69': { orderCur:10, orderNext:'', prodCur:10, prodNext:'', plan:10, actual:10, daily:{12:10}, dailyColors:{12:'done'} },
+        'smt_m_70': { orderCur:10, orderNext:'', prodCur:10, prodNext:'', plan:10, actual:10, daily:{12:10}, dailyColors:{12:'done'} },
+        'smt_m_71': { orderCur:50, orderNext:'', prodCur:50, prodNext:'', plan:50, actual:50, daily:{11:50}, dailyColors:{11:'done'} },
+        'smt_m_72': { orderCur:50, orderNext:'', prodCur:50, prodNext:'', plan:50, actual:50, daily:{11:50}, dailyColors:{11:'done'} },
+        'smt_m_73': { orderCur:50, orderNext:'', prodCur:50, prodNext:'', plan:50, actual:50, daily:{11:50}, dailyColors:{11:'done'} }
+      }
+    },
     '2026-12': {
       availCur: 290,
       availNext: 200,
@@ -177,8 +649,8 @@
     { key: 'item', label: 'Item', width: 42, fmt: m => m.item ?? '' }
   ];
 
-  // 열 숨김 그룹: 1.modelInfo, 2.orders, 3.prodCur, 4.prodNext, 5.plan, 6.actual, 7.remain
-  const SMT_HIDE_GROUP_KEYS = ['modelInfo', 'orders', 'prodCur', 'prodNext', 'plan', 'actual', 'remain'];
+  // 열 숨김 그룹: 1.modelInfo, 2.orders, 3.prodCur, 4.prodNext (SMT 계획/실적/잔량은 항상 표시)
+  const SMT_HIDE_GROUP_KEYS = ['modelInfo', 'orders', 'prodCur', 'prodNext'];
   const SMT_HIDDEN_GROUPS_KEY = 'pms_smt_hidden_groups_v1';
 
   function loadSmtHiddenGroups() {
@@ -201,6 +673,10 @@
     if (typeof scheduleUserPrefsSave === 'function') scheduleUserPrefsSave();
   }
 
+  const SMT_PLANNED_ONLY_KEY = 'pms_smt_planned_only_v1';
+  let smtPlannedOnly = (() => {
+    try { return localStorage.getItem(SMT_PLANNED_ONLY_KEY) === '1'; } catch (e) { return false; }
+  })();
   let smtData = null;
   let smtEventsBound = false;
   let smtHiddenGroups = loadSmtHiddenGroups();
@@ -230,6 +706,24 @@
     return `${y}-${String(m).padStart(2, '0')}`;
   }
 
+  function getPrevMonthKey(ymKey) {
+    const [yStr, mStr] = String(ymKey || '').split('-');
+    let y = Number(yStr) || 2026;
+    let m = Number(mStr) || 1;
+    m -= 1;
+    if (m < 1) { m = 12; y -= 1; }
+    return getMonthKey(y, m);
+  }
+
+  function isModelActiveInYm(m, ymKey) {
+    if (!m) return false;
+    const s = String(m.startYm || '').trim();
+    const e = String(m.endYm || '').trim();
+    if (s && ymKey < s) return false;
+    if (e && ymKey > e) return false;
+    return true;
+  }
+
   function cloneDefaultSmtMonthly() {
     try { return JSON.parse(JSON.stringify(DEFAULT_SMT_MONTHLY)); } catch (e) { return {}; }
   }
@@ -243,9 +737,15 @@
     });
     if (!data.monthly || typeof data.monthly !== 'object') data.monthly = {};
     const allSeeds = cloneDefaultSmtMonthly();
-    const targetMonths = data.excelSeedVersion === '202612_v1'
-      ? ['2027-01']
-      : ['2026-12', '2027-01'];
+    const months2026_01_11 = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'];
+    let targetMonths;
+    if (data.excelSeedVersion === '202701_v2') {
+      targetMonths = months2026_01_11;
+    } else if (data.excelSeedVersion === '202612_v1') {
+      targetMonths = months2026_01_11.concat(['2027-01']);
+    } else {
+      targetMonths = months2026_01_11.concat(['2026-12', '2027-01']);
+    }
     targetMonths.forEach(ym => {
       const seedBucket = allSeeds[ym];
       if (!seedBucket) return;
@@ -265,9 +765,69 @@
     return true;
   }
 
+  const DEFAULT_PRODUCT_CODE_BY_ASSY = {
+    '905-A008S': 'PDCRW-0001',
+    '905-A010S': 'PDCFW-0701',
+    '905-A007S': 'PDCRS-1003',
+    '905-A006S': 'PDCFS-1702',
+    '905-A005S': 'PDCPS-1002',
+    '905-A019S': 'PDAFW-0003',
+    '905-A017S': 'PDIFS-4702',
+    '905-A018S': 'PDIPS-4002',
+    '905-A009S': 'PDBIX-0001',
+    '906-A026S': 'PLESW-2100',
+    '906-A023S': 'PLEMW-2101',
+    '906-A040S': 'PLEMC-3100, PLEMC-3200, PLEMC-3202',
+    '906-A031S': 'PLESC-2101, PLESC-2201',
+    '906-A027S': 'PLCSW-2102',
+    '906-A024S': 'PLSSW-2101',
+    '906-A025S': 'PLHMW-2102',
+    '906-A038S': 'PLEMW-2122',
+    '906-G017S': 'PLEMW-2122',
+    '906-A030S': 'PLEWW-2132',
+    '906-A022S': 'PLEWW-1101',
+    '906-G016S': 'PLEWW-1101',
+    '903-A014S': 'PMGIO-2231',
+    '903-A015S': 'PMGIO-2452',
+    '903-A019S': 'PMAIO-4220',
+    '903-A020S': 'PMAIO-4440',
+    '908-G001S': 'PACBR-0048',
+    '903-A004S': 'PMIIX-3100',
+    '903-H001S': 'PMIIX-3100',
+    '910-A002S': 'PBMXX-2007',
+    '910-A001S': 'PBSLR-2004, PBSLW-2004',
+    '902-A007S': 'PTGXX-4400',
+    '902-E006S': 'PTGXX-4400',
+    '904-A006S': 'PPXXX-1201, PPXXX-1203, PPXXX-1206',
+    '904-E006S': 'PPXXX-1201, PPXXX-1203, PPXXX-1206',
+    '905-A026S': 'PDWFS-1000',
+    '905-A025S': 'PDWPS-1000',
+    '907-A008S': 'PSSSX-3001, PSSFX-3001, PSSSE-3001, PSSFE-3001',
+    '900-A003S': 'PFRVE-3020',
+    '900-B006S': 'PFRVE-3020',
+    '900-D007S': 'PFRVE-3020'
+  };
+
+  function applyDefaultProductCodesToModels(models) {
+    if (!Array.isArray(models)) return false;
+    let changed = false;
+    models.forEach(m => {
+      if (!m || !m.code) return;
+      if (String(m.productCode || '').trim()) return;
+      const mapped = DEFAULT_PRODUCT_CODE_BY_ASSY[String(m.code).trim()];
+      if (mapped) {
+        m.productCode = mapped;
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
   function getDefaultSmtData() {
+    const models = DEFAULT_SMT_MODELS.map(m => ({ ...m }));
+    applyDefaultProductCodesToModels(models);
     return {
-      models: DEFAULT_SMT_MODELS.map(m => ({ ...m })),
+      models,
       monthly: cloneDefaultSmtMonthly(),
       excelSeedVersion: SMT_EXCEL_SEED_VERSION
     };
@@ -284,7 +844,9 @@
             monthly: parsed.monthly && typeof parsed.monthly === 'object' ? parsed.monthly : {},
             excelSeedVersion: parsed.excelSeedVersion || ''
           };
-          if (applyExcelSeedToSmtData(smtData)) saveLocalSmtData();
+          const c1 = applyExcelSeedToSmtData(smtData);
+          const c2 = applyDefaultProductCodesToModels(smtData.models);
+          if (c1 || c2) saveLocalSmtData();
           return smtData;
         }
       }
@@ -654,6 +1216,10 @@
     if (monthSel && monthSel.options.length === 0) {
       const { m } = getTodayYmParts();
       smtCurrentMonth = m;
+      const allOpt = document.createElement('option');
+      allOpt.value = 'all';
+      allOpt.textContent = '전체';
+      monthSel.appendChild(allOpt);
       for (let mo = 1; mo <= 12; mo++) {
         const opt = document.createElement('option');
         opt.value = String(mo);
@@ -661,6 +1227,21 @@
         if (mo === smtCurrentMonth) opt.selected = true;
         monthSel.appendChild(opt);
       }
+    }
+
+    bindSmtEvents();
+
+    if (window.SmtSubViewModule) {
+      window.SmtSubViewModule.bindEvents();
+      window.SmtSubViewModule.syncToolbar();
+      wrap.classList.toggle('is-subview', window.SmtSubViewModule.getActiveView() !== 'plan');
+      if (window.SmtSubViewModule.getActiveView() !== 'plan') {
+        window.SmtSubViewModule.render();
+        return;
+      }
+    }
+    if (monthSel && monthSel.value === 'all') {
+      monthSel.value = String(smtCurrentMonth);
     }
 
     const ymKey = getMonthKey(smtCurrentYear, smtCurrentMonth);
@@ -672,9 +1253,9 @@
     const showOrders = !smtHiddenGroups.has('orders');
     const showProdCur = !smtHiddenGroups.has('prodCur');
     const showProdNext = !smtHiddenGroups.has('prodNext');
-    const showPlan = !smtHiddenGroups.has('plan');
-    const showActual = !smtHiddenGroups.has('actual');
-    const showRemain = !smtHiddenGroups.has('remain');
+    const showPlan = true;
+    const showActual = true;
+    const showRemain = true;
 
     // 동적 고정열 left 좌표 계산 (NO~PCB + 표시되는 Model 정보 + 발주~잔량)
     const BASE_LEFT_NO = 0;
@@ -724,8 +1305,29 @@
 
     const stickyStyle = (left, w) => `left:${left}px; width:${w}px; min-width:${w}px; max-width:${w}px;`;
 
+    const hasRowPlanOrSchedule = (rd) => {
+      if (!rd) return false;
+      if (parseNum(rd.plan) > 0 || parseNum(rd.actual) > 0) {
+        return true;
+      }
+      if (rd.daily && typeof rd.daily === 'object') {
+        return Object.values(rd.daily).some(v => parseNum(v) > 0);
+      }
+      return false;
+    };
+
+    const plannedOnlyBtn = document.getElementById('btn-smt-planned-only');
+    if (plannedOnlyBtn) {
+      plannedOnlyBtn.classList.toggle('is-active', smtPlannedOnly);
+    }
+
     const q = smtSearchQuery.trim().toLowerCase();
     const filteredModels = (smtData.models || []).filter(m => {
+      if (!isModelActiveInYm(m, ymKey)) return false;
+      if (smtPlannedOnly) {
+        const rd = monthBucket && monthBucket.rows ? monthBucket.rows[m.id] : null;
+        if (!hasRowPlanOrSchedule(rd)) return false;
+      }
       if (!q) return true;
       return `${m.model || ''} ${m.code || ''} ${m.pcb || ''}`.toLowerCase().includes(q);
     });
@@ -993,33 +1595,655 @@
     `;
   }
 
+  function openSmtMasterModal() {
+    let modal = document.getElementById('smt-master-modal');
+    if (modal) modal.remove();
+    if (!smtData) loadLocalSmtData();
+
+    const ymKey = getMonthKey(smtCurrentYear, smtCurrentMonth);
+    const rawCertItems = (typeof window.getCertMasterItems === 'function') ? window.getCertMasterItems() : [];
+    const certItems = rawCertItems.filter(it => it && (it.useYn || '사용') === '사용');
+
+    modal = document.createElement('div');
+    modal.id = 'smt-master-modal';
+    modal.className = 'modal-overlay';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9750;background:rgba(15,23,42,0.5);display:flex;align-items:center;justify-content:center;';
+    modal.innerHTML = `
+      <div class="smt-master-modal-box">
+        <div class="cert-modal-head">
+          <h3 class="cert-modal-title" id="smt-master-title">SMT 모델 마스터 관리</h3>
+          <button type="button" class="btn-close-modal" id="btn-smt-master-close" title="닫기">&times;</button>
+        </div>
+        <div class="smt-master-toolbar">
+          <input type="text" id="smt-master-search" class="form-input form-input-sm" placeholder="Model명 / 제품코드 / ASSY CODE / PCB 검색" style="width:280px;" autocomplete="off">
+          <label class="smt-inv-toggle-lbl">
+            <input type="checkbox" id="smt-master-show-disc" checked>
+            <span>단종 모델 포함</span>
+          </label>
+          <span id="smt-master-count-badge" class="smt-kpi-pill"></span>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-smt-master-add" style="margin-left:auto;">+ 모델 추가</button>
+        </div>
+        <div class="smt-master-scroll">
+          <table class="smt-sub-table smt-master-table">
+            <thead>
+              <tr>
+                <th style="width:40px;">No</th>
+                <th style="min-width:165px;">Model명 *</th>
+                <th style="width:120px;">제품코드</th>
+                <th style="width:105px;">ASSY CODE *</th>
+                <th style="min-width:165px;">PCB</th>
+                <th style="width:56px;">점수</th>
+                <th style="width:52px;">Array</th>
+                <th style="width:58px;">ST(초)</th>
+                <th style="width:60px;">EA/1h</th>
+                <th style="width:54px;">M/T</th>
+                <th style="width:52px;">AOI</th>
+                <th style="width:48px;">Item</th>
+                <th style="width:118px;">적용 시작 월</th>
+                <th style="width:118px;">단종(종료) 월</th>
+                <th style="width:132px;">관리</th>
+              </tr>
+            </thead>
+            <tbody id="smt-master-tbody"></tbody>
+          </table>
+        </div>
+        <div class="cert-modal-foot" style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-top:1px solid var(--border-light);background:var(--bg-subtle,#f8fafc);">
+          <span style="font-size:12px;color:var(--text-muted);">* 수정 내용은 입력 즉시 자동 저장되며, 단종/개정 시 이전 월 실적은 그대로 보존됩니다.</span>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-smt-master-done">완료</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const tbody = modal.querySelector('#smt-master-tbody');
+    const searchInp = modal.querySelector('#smt-master-search');
+    const showDiscChk = modal.querySelector('#smt-master-show-disc');
+    const countBadge = modal.querySelector('#smt-master-count-badge');
+
+    const renderMasterRows = () => {
+      const q = String(searchInp.value || '').trim().toLowerCase();
+      const showDisc = !!showDiscChk.checked;
+      const list = (smtData.models || []).map((m, idx) => ({ m, idx })).filter(({ m }) => {
+        const isDisc = !!(m.endYm && ymKey > m.endYm);
+        if (!showDisc && isDisc) return false;
+        if (!q) return true;
+        return `${m.model || ''} ${m.productCode || ''} ${m.code || ''} ${m.pcb || ''}`.toLowerCase().includes(q);
+      });
+      if (countBadge) countBadge.innerHTML = `표시 <strong>${list.length}</strong> / 전체 ${(smtData.models || []).length}건`;
+
+      // 동일 Model명 기준으로 그룹핑 (빈 Model명은 개별 그룹)
+      const groups = [];
+      const groupByKey = new Map();
+      list.forEach(entry => {
+        const mName = String(entry.m.model || '').trim();
+        const gKey = mName ? `M::${mName}` : `RAW::${entry.idx}`;
+        let grp = groupByKey.get(gKey);
+        if (!grp) {
+          grp = { modelName: mName, rows: [] };
+          groupByKey.set(gKey, grp);
+          groups.push(grp);
+        }
+        grp.rows.push(entry);
+      });
+
+      tbody.innerHTML = groups.map((grp, grpNo) => {
+        const span = grp.rows.length;
+        const idxListAttr = grp.rows.map(r => r.idx).join(',');
+        const firstM = grp.rows[0].m;
+        const firstIdx = grp.rows[0].idx;
+        const lastIdx = grp.rows[span - 1].idx;
+        const pcCodes = String(firstM.productCode || '').split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+        const pcMain = pcCodes[0] || '';
+        const pcExtra = pcCodes.length > 1 ? pcCodes.length - 1 : 0;
+        return grp.rows.map(({ m, idx }, subIdx) => {
+          const isDisc = !!(m.endYm && ymKey > m.endYm);
+          const ea1h = calcEaPerHour(m.st);
+          const mergedCells = subIdx === 0 ? `
+            <td rowspan="${span}" class="text-center" style="color:#64748b;font-weight:600;vertical-align:middle;">${grpNo + 1}</td>
+            <td rowspan="${span}" style="vertical-align:middle;">
+              <div style="display:flex;align-items:center;gap:4px;">
+                <input type="text" class="smt-cell-inp smt-mm-inp text-left font-bold" data-mm-field="model" data-mm-group="${idxListAttr}" value="${escHtml(firstM.model || '')}" placeholder="Model명" style="flex:1;min-width:0;">
+                <button type="button" class="btn btn-xs btn-outline" data-mm-add-assy="${lastIdx}" data-mm-src-idx="${firstIdx}" title="이 품명에 ASSY CODE 추가" style="padding:1px 6px;font-size:11px;white-space:nowrap;flex-shrink:0;">+ ASSY</button>
+              </div>
+            </td>
+            <td rowspan="${span}" class="smt-mm-prodcode-cell" data-mm-group="${idxListAttr}" data-mm-src-idx="${firstIdx}" style="vertical-align:middle;">
+              <div class="smt-mm-pc-wrap" style="display:flex;align-items:center;gap:4px;">
+                <input type="text" class="smt-cell-inp smt-mm-inp" data-mm-field="productCode" data-mm-group="${idxListAttr}" value="${escHtml(pcMain)}" placeholder="제품코드 (클릭/수기)" autocomplete="off" style="flex:1;min-width:0;">
+                ${pcExtra > 0 ? `<span class="smt-mm-pc-badge">+${pcExtra}</span>` : ''}
+              </div>
+            </td>
+          ` : '';
+          return `
+            <tr data-m-idx="${idx}" class="${isDisc ? 'is-discontinued' : ''}">
+              ${mergedCells}
+              <td><input type="text" class="smt-cell-inp smt-mm-inp" data-mm-field="code" value="${escHtml(m.code || '')}" placeholder="ASSY CODE"></td>
+              <td><input type="text" class="smt-cell-inp smt-mm-inp text-left" data-mm-field="pcb" value="${escHtml(m.pcb || '')}"></td>
+              <td><input type="text" class="smt-cell-inp smt-mm-inp text-right" data-mm-field="score" value="${m.score ?? ''}"></td>
+              <td><input type="text" class="smt-cell-inp smt-mm-inp text-right" data-mm-field="array" value="${m.array ?? ''}"></td>
+              <td><input type="text" class="smt-cell-inp smt-mm-inp text-right" data-mm-field="st" value="${m.st ?? ''}"></td>
+              <td class="text-right smt-mm-ea1h" style="color:#0369a1;font-weight:700;padding-right:6px;">${ea1h > 0 ? Math.round(ea1h).toLocaleString() : '-'}</td>
+              <td><input type="text" class="smt-cell-inp smt-mm-inp text-right" data-mm-field="mt" value="${m.mt ?? ''}"></td>
+              <td><input type="text" class="smt-cell-inp smt-mm-inp text-right" data-mm-field="aoi" value="${m.aoi ?? ''}"></td>
+              <td><input type="text" class="smt-cell-inp smt-mm-inp text-right" data-mm-field="item" value="${m.item ?? ''}"></td>
+              <td><input type="month" class="smt-cell-inp smt-mm-inp" data-mm-field="startYm" value="${escHtml(m.startYm || '')}"></td>
+              <td><input type="month" class="smt-cell-inp smt-mm-inp" data-mm-field="endYm" value="${escHtml(m.endYm || '')}"></td>
+              <td class="text-center" style="white-space:nowrap;">
+                <button type="button" class="smt-mm-act-btn ${m.endYm ? 'is-restore' : 'is-disc'}" data-mm-act="toggleDisc" title="${m.endYm ? '단종 해제(복구)' : `${ymKey}부터 단종`}">${m.endYm ? '복구' : '단종'}</button>
+                <button type="button" class="smt-mm-act-btn is-rev" data-mm-act="revise" title="${ymKey}부터 새 버전으로 개정">개정</button>
+                <button type="button" class="smt-mm-act-btn is-del" data-mm-act="delete" title="완전 삭제">&times;</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }).join('') || '<tr><td colspan="15" class="text-center" style="padding:24px;color:var(--text-muted);">표시할 모델이 없습니다.</td></tr>';
+    };
+
+    renderMasterRows();
+
+    searchInp.addEventListener('input', renderMasterRows);
+    showDiscChk.addEventListener('change', renderMasterRows);
+
+    modal.querySelector('#btn-smt-master-add').addEventListener('click', () => {
+      smtData.models.unshift({
+        id: `smt_m_${Date.now().toString(36)}`,
+        model: '',
+        productCode: '',
+        code: '',
+        pcb: '',
+        score: null,
+        array: null,
+        st: null,
+        mt: null,
+        aoi: null,
+        item: null,
+        startYm: ymKey,
+        endYm: ''
+      });
+      scheduleSaveSmtToDb();
+      renderMasterRows();
+      tbody.querySelector('tr[data-m-idx="0"] input[data-mm-field="model"]')?.focus();
+    });
+
+    let activeProdCodePopCleanup = null;
+    const closeProdCodePopover = () => {
+      if (activeProdCodePopCleanup) {
+        activeProdCodePopCleanup();
+        activeProdCodePopCleanup = null;
+      }
+      document.querySelectorAll('.smt-mm-prodcode-popover').forEach(el => el.remove());
+    };
+
+    const parseCodeList = (str) => String(str || '').split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+
+    const certNameMap = new Map();
+    certItems.forEach(ci => {
+      const c = String(ci?.code || '').trim();
+      if (c && !certNameMap.has(c)) {
+        certNameMap.set(c, String(ci.altName || ci.name || ci.modelName || '').trim());
+      }
+    });
+
+    const updateProdCodeCellBadge = (cell, fullStr) => {
+      if (!cell) return;
+      const wrapDiv = cell.querySelector('.smt-mm-pc-wrap');
+      if (!wrapDiv) return;
+      const codes = parseCodeList(fullStr);
+      let badge = wrapDiv.querySelector('.smt-mm-pc-badge');
+      if (codes.length > 1) {
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'smt-mm-pc-badge';
+          wrapDiv.appendChild(badge);
+        }
+        badge.textContent = `+${codes.length - 1}`;
+      } else if (badge) {
+        badge.remove();
+      }
+    };
+
+    const closeProdCodeTooltip = () => {
+      document.querySelectorAll('.smt-mm-note-tooltip').forEach(el => el.remove());
+    };
+
+    const openProdCodeTooltip = (cell, item) => {
+      closeProdCodeTooltip();
+      if (document.querySelector('.smt-mm-prodcode-popover')) return;
+      const codes = parseCodeList(item && item.productCode);
+      if (codes.length === 0) return;
+
+      const tip = document.createElement('div');
+      tip.className = 'smt-mm-note-tooltip';
+      tip.innerHTML = `
+        <div class="smt-mm-note-hdr">등록 제품코드 (${codes.length}건)</div>
+        <div class="smt-mm-note-body">
+          ${codes.map((c, i) => {
+            const nm = certNameMap.get(c) || '수기 등록 품목';
+            return `<div class="smt-mm-note-line"><span class="smt-mm-note-no">${i + 1}.</span><span class="smt-mm-note-code">${escHtml(c)}</span><span class="smt-mm-note-name">${escHtml(nm)}</span></div>`;
+          }).join('')}
+        </div>
+      `;
+      document.body.appendChild(tip);
+
+      const rect = cell.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const tw = tip.offsetWidth || 280;
+      const th = tip.offsetHeight || 120;
+      const left = Math.min(rect.left, vw - tw - 12);
+      const top = (rect.bottom + th + 10 <= vh) ? rect.bottom + 6 : Math.max(8, rect.top - th - 6);
+      tip.style.left = `${Math.max(8, left)}px`;
+      tip.style.top = `${top}px`;
+    };
+
+    const getRelatedCertItems = (item) => {
+      const presetCodes = new Set(parseCodeList(DEFAULT_PRODUCT_CODE_BY_ASSY[String(item.code || '').trim()] || ''));
+      const curCodes = new Set(parseCodeList(item.productCode || ''));
+      const modelStr = String(item.model || '').toLowerCase();
+      const pcbStr = String(item.pcb || '').toLowerCase();
+      const tokens = `${modelStr} ${pcbStr}`
+        .replace(/[()_,\-\/]+/g, ' ')
+        .split(/\s+/)
+        .map(t => t.trim())
+        .filter(t => t.length >= 2 && !['main', 'sub', 'top', 'bot', '유도등', '수신기', '감지기'].includes(t));
+
+      const matched = [];
+      const seen = new Set();
+      certItems.forEach(ci => {
+        const c = String(ci?.code || '').trim();
+        if (!c || seen.has(c)) return;
+        const hay = `${c} ${ci.altName || ''} ${ci.name || ''} ${ci.spec || ''} ${ci.modelName || ''}`.toLowerCase();
+        const isPreset = presetCodes.has(c) || curCodes.has(c);
+        let isKw = false;
+        if (!isPreset) {
+          if (modelStr.includes('gt1') && hay.includes('gt1')) isKw = true;
+          else if (modelStr.includes('p형 수신기') && hay.includes('f3p')) isKw = true;
+          else if (modelStr.includes('red box') && (hay.includes('redbox') || hay.includes('red box'))) isKw = true;
+          else if (modelStr.includes('t4g') && hay.includes('t4g')) isKw = true;
+          else if (modelStr.includes('소방전원') && hay.includes('소방전원')) isKw = true;
+          else if (modelStr.includes('수동조작함') && modelStr.includes('스프링클러') && hay.includes('스프링클러')) isKw = true;
+          else if (modelStr.includes('시각경보기') && modelStr.includes('동기식') && hay.includes('시각경보기 동기식')) isKw = true;
+          else if (modelStr.includes('시각경보기') && modelStr.includes('동조기') && hay.includes('동조기')) isKw = true;
+          else if (tokens.some(tk => hay.includes(tk))) isKw = true;
+        }
+        if (isPreset || isKw) {
+          seen.add(c);
+          matched.push({
+            code: c,
+            name: String(ci.altName || ci.name || '').trim(),
+            spec: String(ci.modelName || '').trim()
+          });
+        }
+      });
+
+      // 수기로 입력된 코드 중 품목정보에 없는 코드도 목록 상단에 표시
+      curCodes.forEach(c => {
+        if (!seen.has(c)) {
+          seen.add(c);
+          matched.unshift({ code: c, name: '수기 등록 품목', spec: '' });
+        }
+      });
+      return matched;
+    };
+
+    const openProdCodePopover = (inp, idx) => {
+      closeProdCodeTooltip();
+      closeProdCodePopover();
+      const item = smtData.models[idx];
+      if (!item) return;
+
+      const pop = document.createElement('div');
+      pop.className = 'smt-lot-assy-popover smt-mm-prodcode-popover';
+      pop.style.zIndex = '9850';
+      pop.style.width = '290px';
+      pop.style.maxHeight = 'none';
+      pop.style.overflow = 'visible';
+
+      const renderPopBody = () => {
+        const prevListEl = pop.querySelector('.smt-mm-pop-list');
+        const prevScrollTop = prevListEl ? prevListEl.scrollTop : 0;
+        const curList = parseCodeList(item.productCode || '');
+        const curSet = new Set(curList);
+        const related = getRelatedCertItems(item);
+
+        const listHtml = related.length > 0
+          ? related.map(r => {
+              const checked = curSet.has(r.code);
+              return `
+                <button type="button" class="smt-lot-assy-pop-item" data-pc-toggle="${escHtml(r.code)}" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                  <input type="checkbox" ${checked ? 'checked' : ''} style="margin:0;pointer-events:none;">
+                  <div style="min-width:0;flex:1;">
+                    <div class="smt-lot-assy-pop-code">${escHtml(r.code)}</div>
+                    <div class="smt-lot-assy-pop-meta">${escHtml(r.name)}${r.spec ? ` · ${escHtml(r.spec)}` : ''}</div>
+                  </div>
+                </button>
+              `;
+            }).join('')
+          : `<div class="smt-lot-assy-pop-empty">연결 가능한 품목정보가 없습니다.<br>직접 수기 입력하거나 아래에서 추가하세요.</div>`;
+
+        pop.innerHTML = `
+          <div class="smt-mm-pop-list" style="max-height:220px;overflow-y:auto;">${listHtml}</div>
+          <div style="border-top:1px solid var(--border-light,#e2e8f0);padding:6px 8px;display:flex;gap:4px;background:var(--bg-subtle,#f8fafc);">
+            <input type="text" class="form-input form-input-sm smt-mm-manual-pc-inp" placeholder="제품코드 직접 입력" style="flex:1;min-width:0;height:26px;font-size:11.5px;">
+            <button type="button" class="btn btn-xs btn-primary" data-pc-add="1" style="white-space:nowrap;">+ 품목추가</button>
+          </div>
+        `;
+        const nextListEl = pop.querySelector('.smt-mm-pop-list');
+        if (nextListEl && prevScrollTop > 0) nextListEl.scrollTop = prevScrollTop;
+      };
+
+      renderPopBody();
+      document.body.appendChild(pop);
+
+      const rect = inp.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const pw = pop.offsetWidth || 290;
+      const ph = pop.offsetHeight || 240;
+      const left = Math.min(rect.left, vw - pw - 10);
+      const top = (rect.bottom + ph + 8 <= vh) ? rect.bottom + 4 : Math.max(8, rect.top - ph - 4);
+      pop.style.left = `${Math.max(8, left)}px`;
+      pop.style.top = `${top}px`;
+
+      const groupIndices = String(inp.dataset.mmGroup || '')
+        .split(',')
+        .map(s => Number(s.trim()))
+        .filter(n => Number.isFinite(n) && n >= 0);
+      const syncProductCodeToGroup = (val) => {
+        const targets = groupIndices.length > 0 ? groupIndices : [idx];
+        targets.forEach(gIdx => {
+          if (smtData.models[gIdx]) smtData.models[gIdx].productCode = val;
+        });
+        updateProdCodeCellBadge(inp.closest('.smt-mm-prodcode-cell'), val);
+      };
+
+      const applyManualAdd = () => {
+        const addInp = pop.querySelector('.smt-mm-manual-pc-inp');
+        const newCodes = parseCodeList(addInp ? addInp.value : '');
+        if (!newCodes.length) {
+          if (addInp) addInp.focus();
+          return;
+        }
+        const curSet = new Set(parseCodeList(item.productCode || ''));
+        newCodes.forEach(c => curSet.add(c));
+        const nextVal = Array.from(curSet).join(', ');
+        syncProductCodeToGroup(nextVal);
+        inp.value = nextVal;
+        scheduleSaveSmtToDb();
+        renderPopBody();
+      };
+
+      pop.addEventListener('click', (ev) => {
+        const toggleBtn = ev.target.closest('[data-pc-toggle]');
+        if (toggleBtn) {
+          ev.preventDefault();
+          const code = toggleBtn.dataset.pcToggle;
+          const curSet = new Set(parseCodeList(item.productCode || ''));
+          if (curSet.has(code)) curSet.delete(code);
+          else curSet.add(code);
+          const nextVal = Array.from(curSet).join(', ');
+          syncProductCodeToGroup(nextVal);
+          inp.value = nextVal;
+          const chk = toggleBtn.querySelector('input[type="checkbox"]');
+          if (chk) chk.checked = curSet.has(code);
+          scheduleSaveSmtToDb();
+          return;
+        }
+        const addBtn = ev.target.closest('[data-pc-add]');
+        if (addBtn) {
+          ev.preventDefault();
+          applyManualAdd();
+        }
+      });
+
+      pop.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && ev.target.classList.contains('smt-mm-manual-pc-inp')) {
+          ev.preventDefault();
+          applyManualAdd();
+        }
+      });
+
+      const onDocDown = (ev) => {
+        if (ev.target === inp || pop.contains(ev.target)) return;
+        closeProdCodePopover();
+      };
+      const onKey = (ev) => {
+        if (ev.key === 'Escape') closeProdCodePopover();
+      };
+      const scrollBox = modal.querySelector('.smt-master-scroll');
+      document.addEventListener('mousedown', onDocDown);
+      document.addEventListener('keydown', onKey);
+      if (scrollBox) scrollBox.addEventListener('scroll', closeProdCodePopover, { passive: true });
+      activeProdCodePopCleanup = () => {
+        document.removeEventListener('mousedown', onDocDown);
+        document.removeEventListener('keydown', onKey);
+        if (scrollBox) scrollBox.removeEventListener('scroll', closeProdCodePopover);
+      };
+    };
+
+    tbody.addEventListener('focusin', (e) => {
+      const inp = e.target.closest('input[data-mm-field="productCode"]');
+      if (!inp) return;
+      const tr = inp.closest('tr[data-m-idx]');
+      const idx = tr ? Number(tr.dataset.mIdx) : -1;
+      if (idx >= 0 && smtData.models[idx]) {
+        inp.value = smtData.models[idx].productCode || '';
+        openProdCodePopover(inp, idx);
+      }
+    });
+
+    tbody.addEventListener('focusout', (e) => {
+      const inp = e.target.closest('input[data-mm-field="productCode"]');
+      if (!inp) return;
+      const tr = inp.closest('tr[data-m-idx]');
+      const idx = tr ? Number(tr.dataset.mIdx) : -1;
+      if (idx >= 0 && smtData.models[idx]) {
+        setTimeout(() => {
+          if (document.activeElement !== inp) {
+            const full = smtData.models[idx]?.productCode || '';
+            const codes = parseCodeList(full);
+            inp.value = codes[0] || '';
+            updateProdCodeCellBadge(inp.closest('.smt-mm-prodcode-cell'), full);
+          }
+        }, 120);
+      }
+    });
+
+    tbody.addEventListener('mouseover', (e) => {
+      const cell = e.target.closest('.smt-mm-prodcode-cell');
+      if (!cell) return;
+      if (e.relatedTarget && cell.contains(e.relatedTarget)) return;
+      const srcIdx = Number(cell.dataset.mmSrcIdx);
+      const item = Number.isFinite(srcIdx) ? smtData.models[srcIdx] : null;
+      if (item) openProdCodeTooltip(cell, item);
+    });
+
+    tbody.addEventListener('mouseout', (e) => {
+      const cell = e.target.closest('.smt-mm-prodcode-cell');
+      if (!cell) return;
+      if (e.relatedTarget && cell.contains(e.relatedTarget)) return;
+      closeProdCodeTooltip();
+    });
+
+    tbody.addEventListener('change', (e) => {
+      const inp = e.target.closest('.smt-mm-inp');
+      if (!inp) return;
+      const tr = inp.closest('tr[data-m-idx]');
+      const idx = tr ? Number(tr.dataset.mIdx) : -1;
+      const field = inp.dataset.mmField;
+      const item = idx >= 0 ? smtData.models[idx] : null;
+      if (!item || !field) return;
+
+      if (['score', 'array', 'st', 'mt', 'aoi', 'item'].includes(field)) {
+        const raw = String(inp.value || '').trim();
+        item[field] = raw === '' ? null : (Number.isFinite(Number(raw)) ? Number(raw) : null);
+        if (field === 'st') {
+          const ea1h = calcEaPerHour(item.st);
+          const eaCell = tr.querySelector('.smt-mm-ea1h');
+          if (eaCell) eaCell.textContent = ea1h > 0 ? Math.round(ea1h).toLocaleString() : '-';
+        }
+      } else if (field === 'model' || field === 'productCode') {
+        const nextVal = String(inp.value || '').trim();
+        const groupIndices = String(inp.dataset.mmGroup || '')
+          .split(',')
+          .map(s => Number(s.trim()))
+          .filter(n => Number.isFinite(n) && n >= 0);
+        const targets = groupIndices.length > 0 ? groupIndices : [idx];
+        targets.forEach(gIdx => {
+          if (smtData.models[gIdx]) smtData.models[gIdx][field] = nextVal;
+        });
+      } else {
+        item[field] = String(inp.value || '').trim();
+      }
+      scheduleSaveSmtToDb();
+    });
+
+    tbody.addEventListener('click', (e) => {
+      const addAssyBtn = e.target.closest('[data-mm-add-assy]');
+      if (addAssyBtn) {
+        const insertAfterIdx = Number(addAssyBtn.dataset.mmAddAssy);
+        const srcIdx = Number(addAssyBtn.dataset.mmSrcIdx);
+        const src = smtData.models[srcIdx];
+        if (!src) return;
+        const newRow = {
+          id: `smt_m_${Date.now().toString(36)}`,
+          model: src.model || '',
+          productCode: src.productCode || '',
+          code: '',
+          pcb: '',
+          score: null,
+          array: null,
+          st: null,
+          mt: null,
+          aoi: null,
+          item: null,
+          startYm: ymKey,
+          endYm: ''
+        };
+        const targetPos = Number.isFinite(insertAfterIdx) ? insertAfterIdx + 1 : smtData.models.length;
+        smtData.models.splice(targetPos, 0, newRow);
+        scheduleSaveSmtToDb();
+        renderMasterRows();
+        tbody.querySelector(`tr[data-m-idx="${targetPos}"] input[data-mm-field="code"]`)?.focus();
+        return;
+      }
+      const btn = e.target.closest('[data-mm-act]');
+      if (!btn) return;
+      const tr = btn.closest('tr[data-m-idx]');
+      const idx = tr ? Number(tr.dataset.mIdx) : -1;
+      const item = idx >= 0 ? smtData.models[idx] : null;
+      if (!item) return;
+
+      const act = btn.dataset.mmAct;
+      const prevYm = getPrevMonthKey(ymKey);
+      if (act === 'toggleDisc') {
+        if (item.endYm) {
+          item.endYm = '';
+        } else {
+          if (!confirm(`'${item.model || item.code}' 항목을 ${ymKey}부터 단종(제외)하시겠습니까?`)) return;
+          item.endYm = prevYm;
+        }
+        scheduleSaveSmtToDb();
+        renderMasterRows();
+      } else if (act === 'revise') {
+        if (!confirm(`'${item.model || item.code}'의 ${prevYm}까지 스펙은 보존하고,\n${ymKey}부터 적용되는 새 개정 행을 아래에 추가하시겠습니까?`)) return;
+        item.endYm = prevYm;
+        const copy = {
+          ...item,
+          id: `smt_m_${Date.now().toString(36)}`,
+          startYm: ymKey,
+          endYm: ''
+        };
+        smtData.models.splice(idx + 1, 0, copy);
+        scheduleSaveSmtToDb();
+        renderMasterRows();
+      } else if (act === 'delete') {
+        if (!confirm(`'${item.model || item.code}' 항목을 모든 월에서 완전 삭제하시겠습니까?`)) return;
+        smtData.models.splice(idx, 1);
+        scheduleSaveSmtToDb();
+        renderMasterRows();
+      }
+    });
+
+    const closeMaster = () => {
+      modal.remove();
+      renderSmtPlanModule();
+    };
+    modal.querySelector('#btn-smt-master-close').addEventListener('click', closeMaster);
+    modal.querySelector('#btn-smt-master-done').addEventListener('click', closeMaster);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeMaster(); });
+  }
+
+  let _onModelModalSaved = null;
+
   function openSmtModelModal(modelName = null) {
     const modal = document.getElementById('smt-model-modal');
     const tbody = document.getElementById('smt-m-assy-tbody');
     if (!modal || !tbody) return;
     if (!smtData) loadLocalSmtData();
+    const ymKey = getMonthKey(smtCurrentYear, smtCurrentMonth);
     const targetName = modelName ? String(modelName).trim() : '';
     smtEditingModelId = targetName || null; // 편집 중인 원본 Model명 저장
 
-    const items = targetName
+    const allMatching = targetName
       ? (smtData.models || []).filter(x => String(x.model || '').trim() === targetName)
       : [];
+    const activeMatching = allMatching.filter(x => isModelActiveInYm(x, ymKey));
+    const items = activeMatching.length > 0 ? activeMatching : allMatching;
 
     document.getElementById('smt-m-title').textContent = targetName ? 'SMT 모델 및 ASSY CODE 수정' : 'SMT 모델 신규 등록';
     document.getElementById('smt-m-model').value = targetName;
+    const prodCodeInp = document.getElementById('smt-m-product-code');
+    const startInp = document.getElementById('smt-m-start-ym');
+    const endInp = document.getElementById('smt-m-end-ym');
+    if (prodCodeInp) prodCodeInp.value = targetName ? String((items[0] && items[0].productCode) || '') : '';
+    if (startInp) startInp.value = targetName ? String((items[0] && items[0].startYm) || '') : ymKey;
+    if (endInp) endInp.value = targetName ? String((items[0] && items[0].endYm) || '') : '';
+
     tbody.innerHTML = items.length > 0
       ? items.map(it => createModalAssyRowHtml(it)).join('')
       : createModalAssyRowHtml({});
 
+    const disBtn = document.getElementById('btn-smt-m-discontinue');
+    const revBtn = document.getElementById('btn-smt-m-revise');
     const delBtn = document.getElementById('btn-smt-m-delete');
+    if (disBtn) disBtn.style.display = targetName ? '' : 'none';
+    if (revBtn) revBtn.style.display = targetName ? '' : 'none';
     if (delBtn) delBtn.style.display = targetName ? '' : 'none';
     modal.style.display = 'flex';
+  }
+
+  function openModelRegisterModal(prefillModel = '', prefillAssyCode = '', onSaved = null) {
+    if (!smtData) loadLocalSmtData();
+    const targetName = String(prefillModel || '').trim();
+    const preAssy = String(prefillAssyCode || '').trim();
+    const existsExact = targetName
+      ? (smtData.models || []).some(x => String(x.model || '').trim() === targetName)
+      : false;
+    openSmtModelModal(existsExact ? targetName : null);
+    _onModelModalSaved = typeof onSaved === 'function' ? onSaved : null;
+    if (!existsExact && targetName) {
+      const mInp = document.getElementById('smt-m-model');
+      if (mInp) mInp.value = targetName;
+    }
+    if (preAssy) {
+      const tbody = document.getElementById('smt-m-assy-tbody');
+      if (tbody) {
+        const codeInputs = Array.from(tbody.querySelectorAll('.smt-ma-code'));
+        const emptyCodeInp = codeInputs.find(inp => !String(inp.value || '').trim());
+        if (emptyCodeInp) {
+          emptyCodeInp.value = preAssy;
+        } else if (existsExact) {
+          tbody.insertAdjacentHTML('beforeend', createModalAssyRowHtml({ code: preAssy }));
+        }
+      }
+    }
   }
 
   function closeSmtModelModal() {
     const modal = document.getElementById('smt-model-modal');
     if (modal) modal.style.display = 'none';
     smtEditingModelId = null;
+    _onModelModalSaved = null;
   }
 
   function bindSmtEvents() {
@@ -1031,7 +2255,17 @@
       renderSmtPlanModule();
     });
     document.getElementById('smt-month-select')?.addEventListener('change', (e) => {
-      smtCurrentMonth = Number(e.target.value) || 1;
+      const val = e.target.value;
+      if (val === 'all') {
+        if (window.SmtSubViewModule && window.SmtSubViewModule.getActiveView() !== 'plan') {
+          renderSmtPlanModule();
+          return;
+        }
+        e.target.value = String(smtCurrentMonth);
+        if (typeof showToast === 'function') showToast('월별 계획표에서는 특정 월을 선택해 주세요.');
+        return;
+      }
+      smtCurrentMonth = Number(val) || 1;
       renderSmtPlanModule();
     });
     const colHideMenu = document.getElementById('smt-col-hide-menu');
@@ -1041,10 +2275,7 @@
         { key: 'modelInfo', label: '1. MODEL 정보' },
         { key: 'orders', label: '2. 발주 (발주열 2개)' },
         { key: 'prodCur', label: `3. 월별 생산+가동 (${smtCurrentMonth}월)` },
-        { key: 'prodNext', label: `4. 월별 생산+가동 (${nextM}월)` },
-        { key: 'plan', label: '5. SMT 생산계획' },
-        { key: 'actual', label: '6. 실적' },
-        { key: 'remain', label: '7. 잔량' }
+        { key: 'prodNext', label: `4. 월별 생산+가동 (${nextM}월)` }
       ];
     };
     const renderSmtColHideMenu = () => {
@@ -1094,7 +2325,12 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => renderSmtPlanModule(), 160);
     });
-    document.getElementById('btn-smt-add-model')?.addEventListener('click', () => openSmtModelModal(null));
+    document.getElementById('btn-smt-planned-only')?.addEventListener('click', () => {
+      smtPlannedOnly = !smtPlannedOnly;
+      try { localStorage.setItem(SMT_PLANNED_ONLY_KEY, smtPlannedOnly ? '1' : '0'); } catch (e) {}
+      renderSmtPlanModule();
+    });
+    document.getElementById('btn-smt-add-model')?.addEventListener('click', () => openSmtMasterModal());
     document.getElementById('btn-smt-save')?.addEventListener('click', async () => {
       clearTimeout(_smtDbSyncTimer);
       await saveSmtToDb(false);
@@ -1126,13 +2362,8 @@
       });
     }
     document.getElementById('btn-smt-m-close')?.addEventListener('click', closeSmtModelModal);
-    document.getElementById('btn-smt-m-cancel')?.addEventListener('click', closeSmtModelModal);
-    document.getElementById('btn-smt-m-save')?.addEventListener('click', () => {
-      const modelName = document.getElementById('smt-m-model').value.trim();
-      if (!modelName) {
-        alert('Model명을 입력해 주세요.');
-        return;
-      }
+    const collectModalAssyItems = (modelName, startYm, endYm, forceNewIds = false) => {
+      const productCode = String(document.getElementById('smt-m-product-code')?.value || '').trim();
       const trs = Array.from((assyTbody || document).querySelectorAll('#smt-m-assy-tbody tr'));
       const numVal = (tr, cls) => {
         const v = tr.querySelector(`.${cls}`)?.value.trim() || '';
@@ -1140,18 +2371,19 @@
         const n = Number(v);
         return Number.isFinite(n) ? n : null;
       };
-      const newItems = [];
+      const list = [];
       for (let i = 0; i < trs.length; i++) {
         const tr = trs[i];
         const code = tr.querySelector('.smt-ma-code')?.value.trim() || '';
         if (!code) {
           alert(`${i + 1}번째 행의 ASSY CODE를 입력해 주세요.`);
-          return;
+          return null;
         }
-        const existingId = tr.dataset.assyId;
-        newItems.push({
+        const existingId = forceNewIds ? '' : tr.dataset.assyId;
+        list.push({
           id: existingId || `smt_m_${Date.now().toString(36)}_${i}`,
           model: modelName,
+          productCode,
           code,
           pcb: tr.querySelector('.smt-ma-pcb')?.value.trim() || '',
           score: numVal(tr, 'smt-ma-score'),
@@ -1159,14 +2391,37 @@
           st: numVal(tr, 'smt-ma-st'),
           mt: numVal(tr, 'smt-ma-mt'),
           aoi: numVal(tr, 'smt-ma-aoi'),
-          item: numVal(tr, 'smt-ma-item')
+          item: numVal(tr, 'smt-ma-item'),
+          startYm: startYm || '',
+          endYm: endYm || ''
         });
       }
+      return list;
+    };
+
+    document.getElementById('btn-smt-m-cancel')?.addEventListener('click', closeSmtModelModal);
+    document.getElementById('btn-smt-m-save')?.addEventListener('click', () => {
+      const modelName = document.getElementById('smt-m-model').value.trim();
+      if (!modelName) {
+        alert('Model명을 입력해 주세요.');
+        return;
+      }
+      const startYm = String(document.getElementById('smt-m-start-ym')?.value || '').trim();
+      const endYm = String(document.getElementById('smt-m-end-ym')?.value || '').trim();
+      if (startYm && endYm && endYm < startYm) {
+        alert('단종(종료) 월은 적용 시작 월보다 빠를 수 없습니다.');
+        return;
+      }
+      const newItems = collectModalAssyItems(modelName, startYm, endYm, false);
+      if (!newItems) return;
+
       if (!smtData) loadLocalSmtData();
+      const ymKey = getMonthKey(smtCurrentYear, smtCurrentMonth);
       if (smtEditingModelId) {
-        // 기존 Model명 항목들을 첫 번째 위치에 새 항목들로 교체
-        const firstIdx = smtData.models.findIndex(x => String(x.model || '').trim() === smtEditingModelId);
-        const remaining = smtData.models.filter(x => String(x.model || '').trim() !== smtEditingModelId);
+        const targetIds = new Set(newItems.map(x => x.id));
+        const isTargetRow = (x) => String(x.model || '').trim() === smtEditingModelId && (isModelActiveInYm(x, ymKey) || targetIds.has(x.id));
+        const firstIdx = smtData.models.findIndex(isTargetRow);
+        const remaining = smtData.models.filter(x => !isTargetRow(x));
         if (firstIdx >= 0) {
           remaining.splice(firstIdx, 0, ...newItems);
           smtData.models = remaining;
@@ -1176,14 +2431,69 @@
       } else {
         smtData.models.push(...newItems);
       }
+      const savedCb = _onModelModalSaved;
       scheduleSaveSmtToDb();
       closeSmtModelModal();
       renderSmtPlanModule();
       if (typeof showToast === 'function') showToast('SMT 모델이 저장되었습니다.');
+      if (typeof savedCb === 'function') {
+        try { savedCb(modelName, newItems); } catch (err) { console.error(err); }
+      }
+      window.dispatchEvent(new CustomEvent('smt-models-updated', { detail: { modelName, items: newItems } }));
     });
+
+    document.getElementById('btn-smt-m-discontinue')?.addEventListener('click', () => {
+      if (!smtEditingModelId) return;
+      const ymKey = getMonthKey(smtCurrentYear, smtCurrentMonth);
+      const prevYm = getPrevMonthKey(ymKey);
+      if (!confirm(`'${smtEditingModelId}' 모델을 ${ymKey}부터 단종(제외)하시겠습니까?\n(${prevYm}까지의 과거 실적/계획은 유지됩니다.)`)) return;
+      if (!smtData) loadLocalSmtData();
+      (smtData.models || []).forEach(x => {
+        if (String(x.model || '').trim() === smtEditingModelId && isModelActiveInYm(x, ymKey)) {
+          x.endYm = prevYm;
+        }
+      });
+      scheduleSaveSmtToDb();
+      closeSmtModelModal();
+      renderSmtPlanModule();
+      if (typeof showToast === 'function') showToast(`${ymKey}부터 단종 처리되었습니다.`);
+    });
+
+    document.getElementById('btn-smt-m-revise')?.addEventListener('click', () => {
+      if (!smtEditingModelId) return;
+      const modelName = document.getElementById('smt-m-model').value.trim();
+      if (!modelName) {
+        alert('Model명을 입력해 주세요.');
+        return;
+      }
+      const ymKey = getMonthKey(smtCurrentYear, smtCurrentMonth);
+      const prevYm = getPrevMonthKey(ymKey);
+      if (!confirm(`이전 월(${prevYm}까지)의 스펙은 그대로 보존하고,\n${ymKey}부터 변경된 내용으로 새 버전을 적용하시겠습니까?`)) return;
+      const newItems = collectModalAssyItems(modelName, ymKey, '', true);
+      if (!newItems) return;
+
+      if (!smtData) loadLocalSmtData();
+      let insertIdx = -1;
+      (smtData.models || []).forEach((x, idx) => {
+        if (String(x.model || '').trim() === smtEditingModelId && isModelActiveInYm(x, ymKey)) {
+          x.endYm = prevYm;
+          insertIdx = idx + 1;
+        }
+      });
+      if (insertIdx >= 0) {
+        smtData.models.splice(insertIdx, 0, ...newItems);
+      } else {
+        smtData.models.push(...newItems);
+      }
+      scheduleSaveSmtToDb();
+      closeSmtModelModal();
+      renderSmtPlanModule();
+      if (typeof showToast === 'function') showToast(`${ymKey}부터 변경(개정) 적용되었습니다.`);
+    });
+
     document.getElementById('btn-smt-m-delete')?.addEventListener('click', () => {
       if (!smtEditingModelId) return;
-      if (!confirm(`'${smtEditingModelId}' 모델과 소속 ASSY CODE를 모두 삭제하시겠습니까?`)) return;
+      if (!confirm(`'${smtEditingModelId}' 모델을 모든 월에서 완전 삭제하시겠습니까?\n(과거 월에서도 사라집니다. 단종은 '이 월부터 단종'을 이용해 주세요.)`)) return;
       smtData.models = (smtData.models || []).filter(x => String(x.model || '').trim() !== smtEditingModelId);
       scheduleSaveSmtToDb();
       closeSmtModelModal();
@@ -1196,7 +2506,7 @@
       const bucket = ensureMonthBucket(ymKey);
       const daysInMonth = new Date(smtCurrentYear, smtCurrentMonth, 0).getDate();
       const q = smtSearchQuery.trim().toLowerCase();
-      const filtered = (smtData.models || []).filter(m => !q || `${m.model || ''} ${m.code || ''} ${m.pcb || ''}`.toLowerCase().includes(q));
+      const filtered = (smtData.models || []).filter(m => isModelActiveInYm(m, ymKey) && (!q || `${m.model || ''} ${m.code || ''} ${m.pcb || ''}`.toLowerCase().includes(q)));
 
       let sumOrderCur = 0, sumOrderNext = 0, sumProdCur = 0, sumHoursCur = 0;
       let sumProdNext = 0, sumHoursNext = 0, sumPlan = 0, sumActual = 0;
@@ -1522,9 +2832,12 @@
   }
 
   window.SmtPlanModule = {
+    getModels: () => (smtData && Array.isArray(smtData.models) ? smtData.models : DEFAULT_SMT_MODELS),
+    getData: () => (smtData || loadLocalSmtData()),
     loadLocal: loadLocalSmtData,
     loadFromDb: loadSmtFromDb,
     render: renderSmtPlanModule,
+    openModelRegisterModal,
     save: scheduleSaveSmtToDb,
     saveToDb: saveSmtToDb,
     isSaveInFlight: () => !!_smtSaveInFlight,

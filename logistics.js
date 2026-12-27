@@ -77,6 +77,7 @@
     gridRows: 6,
     gridCols: 9,
     rackNames: {}, // { [rackId]: displayName }
+    rackSummaries: {}, // { [rackId]: summaryText }
     zones: JSON.parse(JSON.stringify(DEFAULT_ZONES)),
     rackPositions: {}, // { [rackId]: { col, row } }
     disabledSlots: {}, // { [slotId]: true }
@@ -137,6 +138,7 @@
         if (Number(parsed.gridRows) >= 4) lgState.gridRows = Number(parsed.gridRows);
         if (Number(parsed.gridCols) >= 4) lgState.gridCols = Number(parsed.gridCols);
         if (parsed.rackNames && typeof parsed.rackNames === 'object') lgState.rackNames = parsed.rackNames;
+        if (parsed.rackSummaries && typeof parsed.rackSummaries === 'object') lgState.rackSummaries = parsed.rackSummaries;
       }
     } catch (e) { /* ignore */ }
   }
@@ -156,7 +158,8 @@
         excludedCertIds: lgState.excludedCertIds,
         gridRows: lgState.gridRows,
         gridCols: lgState.gridCols,
-        rackNames: lgState.rackNames
+        rackNames: lgState.rackNames,
+        rackSummaries: lgState.rackSummaries
       }));
     } catch (e) { /* ignore */ }
   }
@@ -209,6 +212,7 @@
       manualLots: snapshotArrToMap(s.manualLots, 'ml'),
       excludedCertIds: snapshotObjToMap(s.excludedCertIds),
       rackNames: snapshotObjToMap(s.rackNames),
+      rackSummaries: snapshotObjToMap(s.rackSummaries),
       gridRows: Number(s.gridRows) || 6,
       gridCols: Number(s.gridCols) || 8
     };
@@ -274,6 +278,7 @@
     if (Number(d.gridRows) >= 4) lgState.gridRows = Number(d.gridRows);
     if (Number(d.gridCols) >= 4) lgState.gridCols = Number(d.gridCols);
     if (d.rackNames && typeof d.rackNames === 'object') lgState.rackNames = d.rackNames;
+    if (d.rackSummaries && typeof d.rackSummaries === 'object') lgState.rackSummaries = d.rackSummaries;
     syncLogisticsBaseSnapshot(lgState);
     saveLocal();
   }
@@ -347,7 +352,7 @@
           zones: new Map(), rackPositions: new Map(), disabledSlots: new Map(),
           palletStandards: new Map(), lotRecords: new Map(), outboundHistory: new Map(),
           outboundPending: new Map(), manualLots: new Map(), excludedCertIds: new Map(),
-          rackNames: new Map(), gridRows: lgState.gridRows, gridCols: lgState.gridCols
+          rackNames: new Map(), rackSummaries: new Map(), gridRows: lgState.gridRows, gridCols: lgState.gridCols
         };
         const localSnap = JSON.parse(JSON.stringify({
           zones: lgState.zones,
@@ -361,7 +366,8 @@
           excludedCertIds: lgState.excludedCertIds,
           gridRows: lgState.gridRows,
           gridCols: lgState.gridCols,
-          rackNames: lgState.rackNames
+          rackNames: lgState.rackNames,
+          rackSummaries: lgState.rackSummaries
         }));
 
         let finalPayload = localSnap;
@@ -380,6 +386,7 @@
             manualLots: mergeLgArrThreeWay(base.manualLots, localSnap.manualLots, r.manualLots, 'ml'),
             excludedCertIds: mergeLgObjThreeWay(base.excludedCertIds, localSnap.excludedCertIds, r.excludedCertIds),
             rackNames: mergeLgObjThreeWay(base.rackNames, localSnap.rackNames, r.rackNames),
+            rackSummaries: mergeLgObjThreeWay(base.rackSummaries, localSnap.rackSummaries, r.rackSummaries),
             gridRows: (localSnap.gridRows !== base.gridRows) ? localSnap.gridRows : (Number(r.gridRows) >= 4 ? Number(r.gridRows) : localSnap.gridRows),
             gridCols: (localSnap.gridCols !== base.gridCols) ? localSnap.gridCols : (Number(r.gridCols) >= 4 ? Number(r.gridCols) : localSnap.gridCols),
             updatedAt: Date.now()
@@ -898,13 +905,13 @@
         }
       }
 
-      const rackName = (lgState.rackNames && lgState.rackNames[rackId]) || rackId;
-      const rackHasMatch = q && (rackId.toLowerCase().includes(q) || rackName.toLowerCase().includes(q) || levelsHtml.includes('is-highlight'));
+      const rackSummary = (lgState.rackSummaries && lgState.rackSummaries[rackId]) || '';
+      const rackHasMatch = q && (rackId.toLowerCase().includes(q) || rackSummary.toLowerCase().includes(q) || levelsHtml.includes('is-highlight'));
       const rackDim = q && !rackHasMatch;
       const draggableRackAttr = lgState.rackEditMode ? `draggable="true" data-lg-rack-drag="${esc(rackId)}"` : '';
       const titleHtml = lgState.rackEditMode
-        ? `<input type="text" class="lg-fp-rack-name-inp" data-rack-id="${esc(rackId)}" value="${esc(rackName)}" title="랙 이름 직접 변경 (${esc(rackId)})">`
-        : `<span>${esc(rackName)}</span>`;
+        ? `<span class="lg-fp-rack-title-wrap"><span class="lg-fp-rack-code-fixed">${esc(rackId)}</span><input type="text" class="lg-fp-rack-summary-inp" data-rack-id="${esc(rackId)}" value="${esc(rackSummary)}" placeholder="요약..." title="랙 요약 입력 (${esc(rackId)})"></span>`
+        : `<span class="lg-fp-rack-title-wrap"><span class="lg-fp-rack-code-fixed">${esc(rackId)}</span>${rackSummary ? `<span class="lg-fp-rack-summary-tag" title="${esc(rackSummary)}">${esc(rackSummary)}</span>` : ''}</span>`;
       return `
         <div class="lg-fp-rack${rackDim ? ' is-dim' : ''}" data-rack-id="${esc(rackId)}" ${draggableRackAttr} style="${extraStyle}">
           <div class="lg-fp-rack-head">
@@ -1981,29 +1988,29 @@
 
     const rackHostEl = document.getElementById('lg-rackmap-host');
     rackHostEl?.addEventListener('mousedown', (e) => {
-      const nameInp = e.target.closest('.lg-fp-rack-name-inp');
-      if (nameInp) {
-        const rackEl = nameInp.closest('.lg-fp-rack');
+      const sumInp = e.target.closest('.lg-fp-rack-summary-inp');
+      if (sumInp) {
+        const rackEl = sumInp.closest('.lg-fp-rack');
         if (rackEl) rackEl.setAttribute('draggable', 'false');
       }
     });
     rackHostEl?.addEventListener('blur', (e) => {
-      const nameInp = e.target.closest('.lg-fp-rack-name-inp');
-      if (nameInp && lgState.rackEditMode) {
-        const rackEl = nameInp.closest('.lg-fp-rack');
+      const sumInp = e.target.closest('.lg-fp-rack-summary-inp');
+      if (sumInp && lgState.rackEditMode) {
+        const rackEl = sumInp.closest('.lg-fp-rack');
         if (rackEl) rackEl.setAttribute('draggable', 'true');
       }
     }, true);
     rackHostEl?.addEventListener('change', async (e) => {
-      const nameInp = e.target.closest('.lg-fp-rack-name-inp');
-      if (!nameInp || deps.isGuestReadOnly()) return;
-      const rid = nameInp.dataset.rackId;
-      const nextName = (nameInp.value || '').trim();
-      if (!lgState.rackNames || typeof lgState.rackNames !== 'object') lgState.rackNames = {};
-      if (!nextName || nextName === rid) delete lgState.rackNames[rid];
-      else lgState.rackNames[rid] = nextName;
+      const sumInp = e.target.closest('.lg-fp-rack-summary-inp');
+      if (!sumInp || deps.isGuestReadOnly()) return;
+      const rid = sumInp.dataset.rackId;
+      const nextSum = (sumInp.value || '').trim();
+      if (!lgState.rackSummaries || typeof lgState.rackSummaries !== 'object') lgState.rackSummaries = {};
+      if (!nextSum) delete lgState.rackSummaries[rid];
+      else lgState.rackSummaries[rid] = nextSum;
       await saveToDb(true);
-      deps.showToast(`랙 이름이 [${nextName || rid}](으)로 변경되었습니다.`);
+      deps.showToast(`[${rid}] 랙 요약이 ${nextSum ? `[${nextSum}](으)로 저장` : '삭제'}되었습니다.`);
     });
 
     document.getElementById('lg-status-filter')?.addEventListener('change', (e) => {

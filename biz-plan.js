@@ -1756,19 +1756,27 @@
       const line = getItemProcGroup(it);
       const group = getItemGroup(it);
       const byMonth = [];
+      const byTeam = {};
+      TEAM_KEYS.forEach(tk => { byTeam[tk] = []; });
       let totQty = 0;
       let totAmt = 0;
       for (let m = 1; m <= 12; m++) {
         const mStr = String(m).padStart(2, '0');
         let q = getQty(dk, 'prod', code, mStr);
-        if (q === 0) q = getAggregatedSalesQty(dk, code, mStr);
+        let salesSum = 0;
+        TEAM_KEYS.forEach(tk => {
+          const tq = getQty(dk, tk, code, mStr);
+          byTeam[tk].push({ qty: tq, amt: tq * price });
+          salesSum += tq;
+        });
+        if (q === 0) q = salesSum;
         const amt = q * price;
         byMonth.push({ qty: q, amt });
         totQty += q;
         totAmt += amt;
       }
       if (totQty > 0) {
-        result.push({ code, name: getItemName(it), line, group, price, byMonth, totQty, totAmt });
+        result.push({ code, name: getItemName(it), line, group, price, byMonth, byTeam, totQty, totAmt });
       }
     });
     return result;

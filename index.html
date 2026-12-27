@@ -27,7 +27,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=10.81">
+  <link rel="stylesheet" href="style.css?v=11.09">
   <link rel="stylesheet" href="mobile.css?v=1.66">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -152,9 +152,9 @@
               <span class="line-dot"></span>
               SMT계획
             </button>
-            <button type="button" class="nav-dropdown-item" data-parent-tab="tab-coating-plan" data-plan-sub="coating" data-line-name="코팅계획">
+            <button type="button" class="nav-dropdown-item" data-parent-tab="tab-coating-plan" data-plan-sub="coating" data-line-name="코팅·수삽계획">
               <span class="line-dot"></span>
-              코팅계획
+              코팅·수삽계획
             </button>
           </div>
         </div>
@@ -279,15 +279,31 @@
           </div>
         </div>
 
-        <!-- 6. 품질검사 -->
-        <button class="nav-tab" data-tab="tab-quality" role="tab" aria-selected="false">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            <path d="M9 12l2 2 4-4"></path>
-          </svg>
-          <span>품질검사</span>
-          <span class="badge" id="badge-quality-req-count"></span>
-        </button>
+        <!-- 6. 품질검사 (하위메뉴: 검사대기, 합격완료) -->
+        <div class="nav-dropdown-wrap">
+          <button class="nav-tab" data-tab="tab-quality" role="tab" aria-selected="false">
+            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <path d="M9 12l2 2 4-4"></path>
+            </svg>
+            <span>품질검사</span>
+            <span class="nav-sub-chip" id="chip-quality-mode">검사대기</span>
+            <span class="badge" id="badge-quality-req-count"></span>
+            <svg class="dropdown-arrow-icon" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"></path>
+            </svg>
+          </button>
+          <div class="nav-dropdown-menu" role="menu">
+            <button type="button" class="nav-dropdown-item active" data-parent-tab="tab-quality" data-quality-sub="pending" data-line-name="검사대기">
+              <span class="line-dot line-daily"></span>
+              검사대기
+            </button>
+            <button type="button" class="nav-dropdown-item" data-parent-tab="tab-quality" data-quality-sub="passed" data-line-name="합격완료">
+              <span class="line-dot line-workhours"></span>
+              합격완료
+            </button>
+          </div>
+        </div>
 
         <!-- 6-1. 물류관리 (하위메뉴: 인수대기현황, 적치현황) -->
         <div class="nav-dropdown-wrap">
@@ -458,7 +474,7 @@
           <!-- 상단 컨트롤 헤더 -->
           <div class="dash-header card">
             <div class="dash-header-left">
-              <h2 class="dash-title" id="dash-main-title">현장 이슈 대시보드</h2>
+              <h2 class="dash-title" id="dash-main-title">현장 관제 대시보드</h2>
               <span class="dash-subtitle" id="dash-main-subtitle">오늘 확인 및 처리가 필요한 항목</span>
             </div>
             <div class="dash-header-center">
@@ -470,7 +486,7 @@
                     <path d="M8 6.3v3.2"/>
                     <circle cx="8" cy="11.3" r="0.6" fill="currentColor" stroke="none"/>
                   </svg>
-                  <span>현장 이슈</span>
+                  <span>현장 관제</span>
                 </button>
                 <button type="button" class="dash-seg-btn" data-dash-view="kpi">
                   <svg class="dash-view-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -484,20 +500,36 @@
               </div>
             </div>
             <div class="dash-header-right">
-              <!-- 현장 이슈 필터 -->
+              <!-- 현장 관제 주차 필터 -->
               <div class="dash-ctrl-group" id="dash-issues-controls">
-                <div class="dash-pill-group" id="dash-issue-line-filters">
-                  <button type="button" class="dash-pill-btn active" data-line="ALL">전체</button>
-                  <button type="button" class="dash-pill-btn" data-line="감지기반">감지기반</button>
-                  <button type="button" class="dash-pill-btn" data-line="유도등반">유도등반</button>
-                  <button type="button" class="dash-pill-btn" data-line="수신기반">수신기반</button>
+                <div class="dash-pill-group" id="dash-issue-week-filters">
+                  <button type="button" class="dash-pill-btn active" data-dv2-header-week="both">2주확정</button>
+                  <button type="button" class="dash-pill-btn" data-dv2-header-week="this">이번주</button>
+                  <button type="button" class="dash-pill-btn" data-dv2-header-week="next">다음주</button>
                 </div>
               </div>
 
               <!-- 생산계획 KPI 필터 -->
-              <div class="dash-ctrl-group" id="dash-kpi-controls" style="display:none;">
-                <select id="dash-kpi-year" class="form-select form-select-sm" title="조회 연도"></select>
-                <select id="dash-kpi-month" class="form-select form-select-sm" title="기준 월"></select>
+              <div class="dash-ctrl-group" id="dash-kpi-controls" style="display:none; gap:6px;">
+                <select id="dash-kpi-year" class="form-select form-select-sm" style="display:none;" title="조회 연도"></select>
+                <select id="dash-kpi-month" class="form-select form-select-sm" style="display:none;" title="기준 월"></select>
+                <div class="dv2-ym-stepper-wrap" id="dv2-kpi-ym-stepper">
+                  <div class="dv2-ym-capsule is-compact">
+                    <button type="button" class="dv2-ym-nav-btn" data-ym-step="-1" title="이전 월">‹</button>
+                    <button type="button" class="dv2-ym-label-btn is-compact" id="dv2-kpi-ym-btn" title="연도·월 선택">
+                      <span class="dv2-ym-label-text" id="dv2-kpi-ym-text">2026년 1월</span>
+                    </button>
+                    <button type="button" class="dv2-ym-nav-btn" data-ym-step="1" title="다음 월">›</button>
+                  </div>
+                  <div class="dv2-ym-popover" id="dv2-kpi-ym-popover" hidden>
+                    <div class="dv2-ym-pop-head">
+                      <button type="button" class="dv2-ym-pop-ybtn" data-ym-pop-year="-1" title="이전 연도">‹</button>
+                      <span class="dv2-ym-pop-ytitle" id="dv2-kpi-pop-year-txt">2026년</span>
+                      <button type="button" class="dv2-ym-pop-ybtn" data-ym-pop-year="1" title="다음 연도">›</button>
+                    </div>
+                    <div class="dv2-ym-pop-grid" id="dv2-kpi-pop-months"></div>
+                  </div>
+                </div>
                 <div class="dash-seg-group" id="dash-kpi-unit-switcher" role="group" aria-label="집계 단위">
                   <button type="button" class="dash-seg-btn active" data-unit="qty">수량</button>
                   <button type="button" class="dash-seg-btn" data-unit="amount">금액</button>
@@ -510,7 +542,9 @@
                 </div>
               </div>
 
-              <button type="button" class="btn btn-sm btn-outline" id="btn-dash-refresh" title="대시보드 새로고침">새로고침</button>
+              <button type="button" class="btn btn-sm btn-outline dv2-refresh-icon-btn" id="btn-dash-refresh" title="대시보드 새로고침" aria-label="새로고침">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              </button>
             </div>
           </div>
 
@@ -996,7 +1030,8 @@
                 <button type="button" class="plan-legend-chip" id="btn-plan-cert-unregistered" title="생산계획 수량은 있으나 검정등록이 되지 않은 품목만 필터링">미등록</button>
                 <span class="plan-cell-dot-item"><span class="plan-cell-dot-sample is-reg"></span>등록완료</span>
                 <span class="plan-cell-dot-item"><span class="plan-cell-dot-sample is-apply"></span>검정신청</span>
-                <span class="plan-cell-dot-item"><span class="plan-cell-dot-sample is-done"></span>생산완료</span>
+                <span class="plan-cell-dot-item"><span class="plan-cell-dot-sample is-perf"></span>실적완료</span>
+                <span class="plan-cell-dot-item"><span class="plan-cell-dot-sample is-done"></span>일정완료</span>
               </div>
             </div>
 
@@ -1161,9 +1196,10 @@
               <div class="plan-legend-filters" id="rp-status-filters">
                 <span class="plan-legend-title">검정상태:</span>
                 <button type="button" class="plan-legend-chip active" data-rp-status="ALL">전체 <span class="plan-filter-count-badge" id="rp-count-all">0</span></button>
-                <button type="button" class="plan-legend-chip" data-rp-status="미신청"><span class="plan-dot dot-pink"></span>미신청 <span class="plan-filter-count-badge is-pending" id="rp-count-pending">0</span></button>
+                <button type="button" class="plan-legend-chip" data-rp-status="미신청">미신청 <span class="plan-filter-count-badge is-pending" id="rp-count-pending">0</span></button>
                 <button type="button" class="plan-legend-chip" data-rp-status="등록완료"><span class="cal-status-dot st-reg"></span>검정등록</button>
                 <button type="button" class="plan-legend-chip" data-rp-status="검정신청"><span class="cal-status-dot st-apply"></span>검정신청</button>
+                <button type="button" class="plan-legend-chip" data-rp-status="실적완료"><span class="cal-status-dot st-perf"></span>실적완료</button>
                 <button type="button" class="plan-legend-chip" data-rp-status="일정완료"><span class="cal-status-dot st-done"></span>일정완료</button>
               </div>
               <span class="plan-legend-divider" aria-hidden="true">|</span>
@@ -1296,14 +1332,25 @@
       <section id="tab-smt-plan" class="tab-pane" role="tabpanel">
         <div class="plan-container rp-container">
           <div class="plan-toolbar card" style="margin-bottom: 10px; padding: 8px 14px;">
-            <div class="plan-toolbar-left" style="gap: 8px;">
+            <div class="plan-toolbar-left" style="gap: 8px; flex-wrap: wrap;">
               <h2 class="plan-title" style="margin-right: 4px;">SMT계획</h2>
               <select id="smt-year-select" class="form-select form-select-sm font-bold" style="width:82px;"></select>
               <select id="smt-month-select" class="form-select form-select-sm font-bold" style="width:70px;"></select>
               <input type="text" id="smt-search-input" class="form-input form-input-sm" placeholder="통합검색" style="width: 145px;" autocomplete="off">
             </div>
+            <div class="smt-subview-tabs smt-subview-tabs-center" id="smt-subview-tabs" role="tablist" aria-label="SMT계획 화면 전환">
+              <button type="button" class="smt-subview-btn is-active" data-smt-view="plan">월간 생산계획</button>
+              <button type="button" class="smt-subview-btn" data-smt-view="lot">생산제품 LOT관리</button>
+              <button type="button" class="smt-subview-btn" data-smt-view="inventory">재고현황</button>
+            </div>
             <div class="plan-toolbar-right" style="gap: 8px; margin-left: auto; flex-wrap: wrap;">
-              <button type="button" class="btn btn-sm btn-outline" id="btn-smt-add-model">+ 모델 등록</button>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-smt-planned-only" title="당월 계획 또는 일별 일정이 있는 품목만 보기">계획품목만</button>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-smt-add-model" title="전체 SMT 모델 목록 조회·등록·수정·단종">모델 관리</button>
+              <select id="smt-lot-vendor-filter" class="form-select form-select-sm" style="width:115px; display:none;">
+                <option value="all">전체 협력사</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-smt-add-lot" style="display:none;">+ LOT 추가</button>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-smt-add-inv" style="display:none;">+ 재고 모델 추가</button>
               <button type="button" class="btn btn-sm btn-auto-save-chip" id="btn-smt-save" title="입력 시 자동 저장됩니다 (클릭 시 즉시 저장 확인)">
                 <svg class="btn-icon auto-save-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>
                 자동저장
@@ -1325,10 +1372,22 @@
               <button type="button" class="btn-close-modal" id="btn-smt-m-close" title="닫기">×</button>
             </div>
             <div class="cert-modal-body" style="padding: 14px 16px; overflow-y: auto; display:flex; flex-direction:column; gap:12px; background: var(--bg-card, #ffffff);">
-              <div style="display:flex; align-items:flex-end; gap:10px;">
-                <label style="flex:1; display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700;">
+              <div style="display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap;">
+                <label style="flex:1; min-width:180px; display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700;">
                   <span>Model명 *</span>
                   <input type="text" id="smt-m-model" class="form-input form-input-sm" placeholder="예: GT1_R형 수신기">
+                </label>
+                <label style="width:145px; display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700;" title="생산계획·재고현황 연동용 완제품 코드">
+                  <span>제품코드</span>
+                  <input type="text" id="smt-m-product-code" class="form-input form-input-sm" placeholder="예: PDCRW-0001" autocomplete="off">
+                </label>
+                <label style="width:136px; display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700;" title="비워두면 모든 월에 공통 표시됩니다">
+                  <span>적용 시작 월</span>
+                  <input type="month" id="smt-m-start-ym" class="form-input form-input-sm">
+                </label>
+                <label style="width:136px; display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700;" title="단종 시 마지막으로 표시될 월 (비워두면 계속 표시)">
+                  <span>단종(종료) 월</span>
+                  <input type="month" id="smt-m-end-ym" class="form-input form-input-sm">
                 </label>
                 <button type="button" class="btn btn-sm btn-outline" id="btn-smt-m-add-assy">+ ASSY CODE 추가</button>
               </div>
@@ -1352,8 +1411,12 @@
                 </table>
               </div>
             </div>
-            <div class="cert-modal-foot" style="display: flex; justify-content: space-between; align-items:center; padding: 12px 16px; border-top: 1px solid var(--border-light); background: var(--bg-subtle, #f8fafc);">
-              <button type="button" class="btn btn-sm btn-outline text-danger" id="btn-smt-m-delete" style="display:none;">모델 삭제</button>
+            <div class="cert-modal-foot" style="display: flex; justify-content: space-between; align-items:center; gap:8px; flex-wrap:wrap; padding: 12px 16px; border-top: 1px solid var(--border-light); background: var(--bg-subtle, #f8fafc);">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-outline text-danger" id="btn-smt-m-discontinue" style="display:none;" title="이전 월 기록은 유지하고 현재 월부터 목록에서 제외합니다">이 월부터 단종</button>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-smt-m-revise" style="display:none; border-color:#93c5fd; color:#1d4ed8;" title="이전 월 스펙은 보존하고 현재 월부터 새 버전으로 변경합니다">이 월부터 변경(개정)</button>
+                <button type="button" class="btn btn-sm btn-outline text-danger" id="btn-smt-m-delete" style="display:none;">완전 삭제</button>
+              </div>
               <div style="display:flex; gap:8px; margin-left:auto;">
                 <button type="button" class="btn btn-sm btn-outline" id="btn-smt-m-cancel">취소</button>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-smt-m-save">저장</button>
@@ -2160,33 +2223,25 @@
               <div class="table-section-header header-assembly" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <div class="section-title-wrap" style="flex-wrap: wrap; gap: 8px;">
                   <span class="section-indicator bar-assembly"></span>
-                  <span class="section-badge badge-assembly">저장 내역</span>
                   <h3 class="section-title">검정 등록 내역</h3>
                   <button type="button" class="btn btn-xs btn-outline" id="btn-cert-saved-expand" title="검정 등록 내역 크게 보기 (상단 1행만 표시)">펼침</button>
 
-                  <!-- 조회 필터 (연도 / 작업반 / 상태 / 생산주차 / 검색 / 초기화) -->
+                  <!-- 조회 필터 (연도·주차 통합 / 작업반 / 검색 / 초기화) -->
                   <div class="cert-saved-filter-bar" style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap; margin-left: 4px;">
-                    <select id="cert-filter-year" class="form-select form-select-sm font-bold" title="연도 필터">
-                      <option value="ALL">전체 연도</option>
-                    </select>
+                    <div class="ui-custom-select-wrap is-toolbar-select" id="wrap-cert-yw-picker">
+                      <button type="button" id="btn-cert-year-week-picker" class="btn btn-sm btn-outline ui-custom-select-btn cert-yw-trigger" title="연도 및 생산주차 선택">
+                        <span class="ui-custom-select-label" id="cert-yw-picker-text">2026년 · 전체</span>
+                        <svg class="dropdown-arrow-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+                      </button>
+                    </div>
                     <select id="cert-filter-line" class="form-select form-select-sm font-bold" title="작업반 필터">
                       <option value="ALL" selected>작업반</option>
                       <option value="감지기반">감지기반</option>
                       <option value="유도등반">유도등반</option>
                       <option value="수신기반">수신기반</option>
                     </select>
-                    <select id="cert-filter-status" class="form-select form-select-sm font-bold" title="진행 상태 필터">
-                      <option value="ALL" selected>상태</option>
-                      <option value="등록완료">검정등록</option>
-                      <option value="검정신청">검정신청</option>
-                      <option value="일정완료">일정완료</option>
-                      <option value="부적합">부적합</option>
-                    </select>
-                    <select id="cert-filter-week" class="form-select form-select-sm font-bold text-primary" title="등록된 생산주차 필터" style="min-width: 130px;">
-                      <option value="ALL" selected>생산주차</option>
-                    </select>
                     <button type="button" class="btn btn-xs btn-outline" id="btn-cert-filter-reset" title="모든 필터 초기화">초기화</button>
-                    <input type="text" id="cert-filter-search" class="form-input form-input-sm" placeholder="통합검색" style="width: 250px;" title="품목코드, 품명, 규격, 형식번호, 현장명, 로트번호, 합격표시번호 검색">
+                    <input type="text" id="cert-filter-search" class="form-input form-input-sm" placeholder="통합검색" style="width: 175px;" title="품목코드, 품명, 규격, 형식번호, 현장명, 로트번호, 합격표시번호 검색">
                     <button type="button" id="cert-focus-ids-chip" class="btn btn-xs btn-outline" style="display: none; border-color: #60a5fa; color: #2563eb; font-weight: 600;" title="클릭하면 전체 목록으로 돌아갑니다">선택 건만 보기 ✕</button>
                   </div>
                 </div>
@@ -2205,25 +2260,17 @@
                       <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
                       생산완료
                     </button>
-                    <button type="button" class="btn btn-sm btn-outline" id="btn-cert-edit-saved" title="등록완료 상태인 선택 항목 수정 (검정신청·완료 건 불가)">
-                      수정
-                    </button>
-                    <button type="button" class="btn btn-sm btn-outline text-danger" id="btn-cert-del-saved-selected" title="선택된 내역 영구 삭제 (검정신청·일정완료 제외)">
-                      <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                      삭제
+                    <button type="button" class="btn btn-sm btn-primary" id="btn-cert-inline-edit-done" style="display:none;" title="그리드 인라인 수정을 마칩니다">
+                      수정 완료
                     </button>
                     <button type="button" class="btn btn-sm btn-outline" id="btn-cert-export-csv" title="현재 화면에 표시된 검정 등록 내역을 서식 있는 엑셀(.xlsx)로 내려받습니다">
                       <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                       내려받기
                     </button>
-                    <button type="button" class="btn btn-sm btn-outline" id="btn-cert-sticker-print" title="선택한 검정 등록 내역의 제조명판 또는 QR BOX 스티커 출력">
-                      스티커 출력
-                    </button>
                   </div>
 
                   <div class="section-summary-pills">
-                    <span class="summary-pill">저장 건수: <strong id="pill-cert-saved-count">0건</strong></span>
-                    <span class="summary-pill pill-primary">총 신청수량: <strong id="pill-cert-saved-qty">0</strong></span>
+                    <span class="summary-pill pill-primary"><strong id="pill-cert-saved-count">0건</strong> · <strong id="pill-cert-saved-qty">0</strong></span>
                   </div>
                 </div>
               </div>
@@ -2356,6 +2403,7 @@
                     <option value="ALL">상태</option>
                     <option value="등록완료">등록완료</option>
                     <option value="검정신청">검정신청</option>
+                    <option value="실적완료">실적완료</option>
                     <option value="일정완료">일정완료</option>
                     <option value="부적합">부적합</option>
                   </select>
@@ -2804,7 +2852,6 @@
               <div class="att-legend-wrap" id="att-legend-wrap"></div>
 
               <div class="att-action-group" id="att-mode-actions">
-                <span class="att-tip-text">날짜 클릭·드래그로 등록 / 일정 드래그로 이동</span>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-att-new-event">
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                   등록
@@ -2819,7 +2866,6 @@
                 </button>
               </div>
               <div class="att-action-group" id="cal-sched-actions" style="display:none;">
-                <span class="att-tip-text">사이드바 칩을 날짜로 드래그해 배분 · 날짜 클릭 시 상세 조회</span>
                 <div class="plan-view-segmented" id="cal-sched-week-view-mode-group" role="group" aria-label="캘린더 주차 보기 기준">
                   <button type="button" class="plan-seg-btn active" data-mode="week" title="생산주차 날짜 기준으로 표시">생산주차</button>
                   <button type="button" class="plan-seg-btn" data-mode="cert" title="검정(수검) 마무리 날짜 기준으로 표시">검정주차</button>
@@ -2834,7 +2880,6 @@
                 </button>
               </div>
               <div class="att-action-group" id="cal-issue-actions" style="display:none;">
-                <span class="att-tip-text">생산주차 전주(-7일) 자동 반영 · 칩 드래그로 날짜 이동</span>
                 <button type="button" class="btn btn-sm btn-outline" id="btn-cal-issue-collapse-week" style="display:none;" title="펼쳐진 주차 접기 (ESC)">
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
                   접기 (ESC)
@@ -3262,6 +3307,9 @@
           <div class="panel-header-card quality-toolbar-card">
             <div class="panel-toolbar quality-toolbar">
               <div class="toolbar-group">
+                <select id="quality-filter-year" class="form-select form-select-sm font-bold" title="연도별 필터" style="min-width: 98px; display: none;">
+                  <option value="ALL">전체 연도</option>
+                </select>
                 <select id="quality-filter-week" class="form-select form-select-sm font-bold" title="생산주차별 필터" style="min-width: 140px;">
                   <option value="ALL">전체 주차</option>
                 </select>
@@ -3276,12 +3324,6 @@
                   <option value="유도등반">유도등반</option>
                   <option value="수신기반">수신기반</option>
                 </select>
-
-                <!-- 조회 구분 (대기중 / 합격완료) -->
-                <div class="plan-view-segmented" id="quality-view-mode-group" role="group" aria-label="품질검사 조회 구분">
-                  <button type="button" class="plan-seg-btn active" data-qmode="pending">대기중</button>
-                  <button type="button" class="plan-seg-btn" data-qmode="passed">합격완료</button>
-                </div>
 
                 <!-- [합격] / [부적합] / [합격취소] 액션 버튼 -->
                 <button type="button" class="btn btn-sm" id="btn-quality-pass" style="background-color: #2563eb; color:#fff; font-weight:700;" title="선택된 항목을 합격 처리 (검정현황의 일정이 '일정완료'로 잠금됩니다)">
@@ -3312,11 +3354,15 @@
                 </span>
               </div>
 
-              <div class="toolbar-group">
+              <div class="toolbar-group" style="display:flex; align-items:center; gap:8px;">
                 <div class="section-summary-pills">
                   <span class="summary-pill" id="pill-quality-waiting-wrap">검사대기: <strong id="pill-quality-waiting-count">0건</strong></span>
                   <span class="summary-pill quality-done-pill" id="pill-quality-done-wrap">실적완료: <strong id="pill-quality-done-count">0건</strong></span>
                 </div>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-quality-export-xlsx" style="display:none;" title="현재 조회된 합격완료 목록을 서식이 들어간 엑셀(.xlsx) 파일로 내려받습니다">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  내려받기
+                </button>
               </div>
             </div>
           </div>
@@ -3327,8 +3373,7 @@
               <div class="section-title-wrap">
                 <span class="section-indicator bar-quality" style="background-color: #10b981;"></span>
                 <span class="section-badge badge-quality" style="background-color: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;">품질 검사 대상</span>
-                <h3 class="section-title">품질검사 대기 및 진행 목록</h3>
-                <span class="section-desc">검정현황에서 <strong>[검정신청]</strong>된 품목 중 구분이 '품질'인 대상 목록입니다. 검사 완료 후 [검사합격]을 누르면 검정현황의 일정이 완료 처리됩니다.</span>
+                <h3 class="section-title" id="quality-section-title">품질검사 검사대기 목록</h3>
               </div>
             </div>
 
@@ -3968,7 +4013,6 @@
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
                 <div>
                   <strong style="font-size:14px;">PBA 월별 부적합품 집계표</strong>
-                  <span class="section-desc" style="margin-left:8px;">ERP 소요자재(필요량) + 부적합관리대장(FAIL) 자동 집계 (INPUT = 필요량 + FAIL)</span>
                 </div>
                 <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                   <input type="file" id="ncr-erp-order-input" accept=".xlsx,.xls,.csv" style="display:none;">
@@ -4303,12 +4347,6 @@
                 <div class="lg-rack-stat is-amount"><span class="lg-rack-stat-label">재고금액</span><strong class="lg-rack-stat-val">0원</strong></div>
               </div>
               <div class="lg-rackmap-right">
-                <div class="lg-legend-strip" id="lg-rack-legend-strip">
-                  <span class="lg-legend-item"><i class="lg-dot is-high"></i>여유(70%+)</span>
-                  <span class="lg-legend-item"><i class="lg-dot is-mid"></i>보통(30~70%)</span>
-                  <span class="lg-legend-item"><i class="lg-dot is-low"></i>소량(&lt;30%)</span>
-                  <span class="lg-legend-item"><i class="lg-dot is-disabled"></i>비활성</span>
-                </div>
                 <button type="button" class="btn btn-sm btn-outline" id="btn-lg-pallet-cfg" title="품목별 1파렛트 적재수량 기준 설정">팔레트 기준 설정</button>
                 <button type="button" class="btn btn-sm btn-outline" id="btn-lg-today-outbound" title="오늘출고 현장명 설정 및 오늘 출고리스트 열기">
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
@@ -4328,6 +4366,14 @@
             <div id="lg-rack-search-results" class="lg-rack-search-results card" style="display:none;"></div>
             <div id="lg-unplaced-bar" class="lg-unplaced-bar card" style="display:none;"></div>
             <div class="lg-rackmap-host" id="lg-rackmap-host"></div>
+            <div class="lg-rack-legend-bottom" style="display:flex; justify-content:flex-end; margin-top:0; padding:2px 2px 0;">
+              <div class="lg-legend-strip" id="lg-rack-legend-strip">
+                <span class="lg-legend-item"><i class="lg-dot is-high"></i>여유(70%+)</span>
+                <span class="lg-legend-item"><i class="lg-dot is-mid"></i>보통(30~70%)</span>
+                <span class="lg-legend-item"><i class="lg-dot is-low"></i>소량(&lt;30%)</span>
+                <span class="lg-legend-item"><i class="lg-dot is-disabled"></i>비활성</span>
+              </div>
+            </div>
             <div id="lg-outbound-cart-dock" class="lg-outbound-cart-dock card" style="display:none;"></div>
           </div>
 
@@ -4606,7 +4652,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">내 계정 정보</h3>
-                        <p class="card-subtitle">프로필 정보와 비밀번호를 수정할 수 있습니다.</p>
                       </div>
                     </div>
                     <span class="count-badge" id="acc-page-role-badge">-</span>
@@ -4665,7 +4710,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">내 권한 현황 · 권한 요청</h3>
-                        <p class="card-subtitle">페이지별 권한을 확인하고 관리자에게 권한 변경을 요청할 수 있습니다.</p>
                       </div>
                     </div>
                   </div>
@@ -4727,7 +4771,6 @@
                       </div>
                       <div>
                         <h3 class="card-title" id="acc-preview-title">화면 미리보기</h3>
-                        <p class="card-subtitle">왼쪽 권한 목록에서 메뉴를 클릭하면 화면 구성과 설명을 볼 수 있습니다.</p>
                       </div>
                     </div>
                     <span class="auth-perm-pill is-view" id="acc-preview-perm-badge">-</span>
@@ -4749,7 +4792,6 @@
                     </div>
                     <div>
                       <h3 class="card-title">품목정보</h3>
-                      <p class="card-subtitle">상단 [편집] 버튼을 누르면 전체 행을 바로 수정하거나 행 좌측 × 버튼으로 삭제할 수 있습니다.</p>
                     </div>
                   </div>
 
@@ -4763,6 +4805,10 @@
                     </div>
 
                     <input type="text" id="cert-master-search" class="form-input form-input-sm" placeholder="통합검색" style="width: 240px;">
+                    <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; margin-left:6px; cursor:pointer; user-select:none;">
+                      <input type="checkbox" id="chk-cert-master-show-disc" checked>
+                      <span>단종 포함</span>
+                    </label>
                   </div>
 
                   <div class="header-action-group" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
@@ -4813,6 +4859,8 @@
                           <th style="width: 40px; text-align: center;">감지</th>
                           <th style="width: 40px; text-align: center;">제어</th>
                           <th style="width: 40px; text-align: center;">가스</th>
+                          <th style="width: 84px; text-align: center;">적용 시작 월</th>
+                          <th style="width: 84px; text-align: center;">단종 월</th>
                         </tr>
                       </thead>
                       <tbody id="master-cert-items-tbody"></tbody>
@@ -4848,7 +4896,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">작업자 관리</h3>
-                        <p class="card-subtitle">작업반을 지정하여 추가하면 해당 반 생산일보에 기본 표시됩니다.</p>
                       </div>
                     </div>
                     <span class="count-badge" id="count-workers-badge">0명</span>
@@ -4895,7 +4942,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">유실항목 등록</h3>
-                        <p class="card-subtitle">등록한 항목은 생산일보 유실 드롭다운에 즉시 표시됩니다.</p>
                       </div>
                     </div>
                     <span class="count-badge" id="count-etc-items-badge">0개</span>
@@ -4923,7 +4969,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">요청부서 관리</h3>
-                        <p class="card-subtitle">검정현황 요청부서 드롭다운 목록을 관리합니다.</p>
                       </div>
                     </div>
                     <span class="count-badge" id="count-departments-badge">5개 부서</span>
@@ -4960,7 +5005,6 @@
                     </div>
                     <div>
                       <h3 class="card-title">공정검사 보고서 양식 (.xlsx) 관리 및 품목 연결</h3>
-                      <p class="card-subtitle">작업반을 선택하고 .xlsx 양식을 드래그&amp;드롭한 뒤, 값을 채울 셀 위치(기본: E6·E8·G6·G8·C10)를 지정하면 Excel 인쇄 미리보기로 바로 출력할 수 있습니다.</p>
                     </div>
                   </div>
                 </div>
@@ -5091,7 +5135,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">사용자 목록 및 화면별 권한 설정</h3>
-                        <p class="card-subtitle">역할 프리셋을 기본으로 부여하고, 예외가 필요한 사용자만 [상세권한]에서 화면별 권한을 조정합니다.</p>
                       </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -5169,28 +5212,30 @@
                       </div>
                       <div>
                         <h3 class="card-title">화면별 데이터 현황 · 초기화 & 기간 삭제 (관리자 전용)</h3>
-                        <p class="card-subtitle">로컬 저장소와 Firestore DB를 동시에 정리합니다. 삭제 전 자동 백업을 권장합니다.</p>
                       </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                       <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--text-secondary); cursor:pointer;">
                         <input type="checkbox" id="chk-admin-auto-backup" checked>
-                        삭제 전 자동 JSON 백업
+                        초기화·복원 전 자동 JSON 백업
                       </label>
                       <button type="button" class="btn btn-sm btn-outline" id="btn-admin-full-backup">전체 백업(JSON)</button>
+                      <input type="file" id="input-admin-full-restore" accept=".json" style="display:none;">
+                      <button type="button" class="btn btn-sm btn-primary" id="btn-admin-full-restore">전체 복원(JSON)</button>
                       <button type="button" class="btn btn-sm btn-outline" id="btn-admin-refresh-stats">현황 새로고침</button>
                     </div>
                   </div>
                   <div class="settings-card-body" style="display:flex; flex-direction:column; gap:14px;">
+                    <input type="file" id="input-admin-mod-restore" accept=".json" style="display:none;">
                     <!-- 모듈별 현황 테이블 -->
-                    <div class="master-list-container" style="max-height: 290px;">
+                    <div class="master-list-container" style="max-height: 360px;">
                       <table class="master-table">
                         <thead>
                           <tr>
-                            <th style="min-width:140px;">화면 / 데이터</th>
-                            <th style="min-width:110px; text-align:center;">현재 저장량</th>
+                            <th style="min-width:150px;">화면 / 데이터</th>
+                            <th style="min-width:125px; text-align:center;">현재 저장량</th>
                             <th>설명</th>
-                            <th style="width:110px; text-align:center;">전체 초기화</th>
+                            <th style="width:195px; text-align:center;">백업 · 복원 · 초기화</th>
                           </tr>
                         </thead>
                         <tbody id="admin-data-stats-tbody"></tbody>
@@ -5279,7 +5324,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">검정현황 잠금 항목 관리 (일정완료·검정신청 포함 수정/삭제)</h3>
-                        <p class="card-subtitle">일반 화면에서 잠겨있는 완료 항목도 조회·상태 변경·수정·강제 삭제할 수 있습니다.</p>
                       </div>
                     </div>
                   </div>
@@ -5354,7 +5398,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">최근 데이터 관리 이력 (감사 로그)</h3>
-                        <p class="card-subtitle">사용자별 주요 작업(삭제·확정·해제·상태변경·권한변경·초기화·복원) 이력이 최근 180일(최대 300건)까지 보관됩니다.</p>
                       </div>
                     </div>
                     <button type="button" class="btn btn-sm btn-ghost text-danger" id="btn-admin-clear-audit">이력 비우기</button>
@@ -5386,7 +5429,6 @@
                       </div>
                       <div>
                         <h3 class="card-title">생산계획 변경이력 보관함</h3>
-                        <p class="card-subtitle">변경이력 사이드바에서 확인·원복 처리된 내역을 포함해 최근 90일(최대 400묶음)까지 보관됩니다.</p>
                       </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -5432,6 +5474,7 @@
                   <select id="admin-edit-cert-status" class="form-select">
                     <option value="등록완료">등록완료</option>
                     <option value="검정신청">검정신청</option>
+                    <option value="실적완료">실적완료</option>
                     <option value="일정완료">일정완료</option>
                     <option value="불합격">불합격</option>
                   </select>
@@ -5594,6 +5637,7 @@
         <div class="status-indicator" id="db-status-badge">
           <span class="status-dot" id="db-status-dot"></span>
           <span class="status-text" id="db-status-text">DB 연결됨</span>
+          <div class="db-usage-popover" id="db-usage-popover" hidden></div>
         </div>
         <div class="clock-display" id="clock-display">2026-10-27 12:00</div>
       </div>
@@ -6120,7 +6164,6 @@
         <div class="auth-checks-row">
           <div class="auth-checks-left">
             <label class="auth-chk-label"><input type="checkbox" id="auth-save-id" checked> 아이디 저장</label>
-            <label class="auth-chk-label"><input type="checkbox" id="auth-keep-login" checked> 로그인 유지</label>
           </div>
           <button type="button" class="auth-guest-btn" id="btn-auth-guest-login" title="가입 없이 조회 전용으로 접속 (창 닫기 또는 10분간 화면 전환 없을 시 자동 종료)">Guest 접속</button>
         </div>
@@ -6864,13 +6907,15 @@
   <!-- 문서관리: 부적합관리대장 모듈 -->
   <script src="ncr-ledger.js?v=2.36"></script>
   <!-- 사업계획 모듈 -->
-  <script src="biz-plan.js?v=1.3"></script>
+  <script src="biz-plan.js?v=1.4"></script>
   <script src="biz-plan-reports.js?v=1.3"></script>
   <!-- 물류관리 모듈 -->
-  <script src="logistics.js?v=1.8"></script>
-  <script src="smt-plan.js?v=1.4"></script>
-  <script src="coating-plan.js?v=2.10"></script>
-  <script src="app.js?v=14.13"></script>
+  <script src="logistics.js?v=1.9"></script>
+  <script src="smt-plan.js?v=1.14"></script>
+  <script src="smt-lot-inventory.js?v=1.14"></script>
+  <script src="coating-plan.js?v=2.11"></script>
+  <script src="dashboard-v2.js?v=1.22"></script>
+  <script src="app.js?v=14.29"></script>
   <script src="sheet-migration-2612.js?v=1.5"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <script src="mobile.js?v=1.56"></script>
